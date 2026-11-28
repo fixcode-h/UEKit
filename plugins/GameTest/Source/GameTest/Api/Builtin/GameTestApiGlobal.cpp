@@ -18,6 +18,7 @@
 #include "Observe/Sources/GameTestPathText.h"
 #include "Observe/Sources/GameTestReflectValue.h"
 #include "Engine/World.h"
+#include "GameTestCompat.h" // FStringOutputDevice 的头在 5.4 和之后的版本里位置不同
 
 #if WITH_EDITOR
 #include "Editor.h"

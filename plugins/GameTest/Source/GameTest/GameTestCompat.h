@@ -14,6 +14,8 @@
 
 // FStringOutputDevice：5.4 声明在 Containers/UnrealString.h（Core 头里已带上），之后单独搬进 Misc/StringOutputDevice.h。
 // 按头文件在不在来 include，不猜具体是哪一版搬的（5.4 上 include 新路径会 C1083）。
+// 用到它的文件要自己 include 本头（scripts/compat-include.mjs 会查）：
+// compat-provides: FStringOutputDevice
 #if __has_include("Misc/StringOutputDevice.h")
 	#include "Misc/StringOutputDevice.h"
 #else
