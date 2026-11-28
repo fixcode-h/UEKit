@@ -4,6 +4,8 @@
 // GameTestRpcVars.cpp 的 FGroup 和 GameTestRpcProps.cpp 的 GameTestRpcPropsImpl::FGroup 就是这样）。
 // 哪些文件拼在一起随文件数变化，以前编过不代表以后编得过，所以按模块整体查：
 // 匿名命名空间（或文件级 using 的命名空间）里的名字 ∩ 被 `using namespace` 的命名空间里的名字 = 不许有。
+// 匿名命名空间里的变量也不许和模块里任何函数的局部变量、参数同名：拼起来后局部的遮住它，UE 把 C4459 当错误
+// （GameTest 2.9.0 的 GameTestClock.cpp 的 Offset 和 GameTestRpc*.cpp 里的局部 Offset 就是这样）。
 import { readFileSync } from 'node:fs'
 
 const DECL =
@@ -16,8 +18,8 @@ function strip(text) {
     .replace(/"(?:\\.|[^"\\\n])*"/g, '""')
 }
 
-/** 命名空间体里最外层声明的名字 */
-function topNames(body) {
+/** 命名空间体里最外层声明的名字；vars 给了时把其中的变量（不是函数、类型）另记一份 */
+function topNames(body, vars) {
   const out = new Set()
   let depth = 0
   let line = ''
@@ -25,10 +27,11 @@ function topNames(body) {
     const m = DECL.exec(s.replace(/\s+/g, ' ').trim())
     const name = m && (m[1] ?? m[2])
     if (name) out.add(name)
+    if (vars && m?.[2] && !/\(\s*$/.test(m[0]) && !/^(?:return|using|typedef|friend)\b/.test(m[0])) vars.add(m[2])
   }
   for (const ch of body) {
     if (ch === '{') {
-      if (depth === 0) take(line)
+      if (depth === 0) take(line + '{')
       depth++
       line = ''
     } else if (ch === '}') {
@@ -63,9 +66,12 @@ export const ENGINE_NAMES = new Set(
 export function findUnityClashes(files, rel) {
   const local = new Map() // 名字 → 文件（匿名命名空间、文件级 using 的命名空间）
   const used = new Map() // 名字 → 文件（函数里 using 的命名空间）
+  const anonVars = new Map() // 变量名 → 文件（匿名命名空间里的变量）
   const add = (map, name, file) => map.set(name, [...(map.get(name) ?? []), file])
+  const sources = []
   for (const f of files) {
     const src = strip(readFileSync(f, 'utf8'))
+    sources.push([f, src])
     const fileUsing = new Set([...src.matchAll(/^using namespace (\w+);/gm)].map((m) => m[1]))
     const anyUsing = new Set([...src.matchAll(/using namespace (\w+);/g)].map((m) => m[1]))
     for (const m of src.matchAll(/^namespace(?:[ \t]+(\w+))?\s*\{/gm)) {
@@ -78,12 +84,23 @@ export function findUnityClashes(files, rel) {
         i++
       }
       const ns = m[1]
-      const names = topNames(src.slice(start, i - 1))
+      const vars = new Set()
+      const names = topNames(src.slice(start, i - 1), ns ? undefined : vars)
+      for (const v of vars) add(anonVars, v, rel(f))
       const target = !ns || fileUsing.has(ns) ? local : anyUsing.has(ns) ? used : null
       if (target) for (const n of names) add(target, n, rel(f))
     }
   }
   const out = []
+  // 局部变量、参数：缩进过的行里「类型 名字 =/;/{/,/)」（类型至少一个词、和名字在同一行，排除 return 这类语句；模板实参里的逗号不认）
+  for (const [name, at] of anonVars) {
+    const re = new RegExp(`(?:^[ \\t]+(?:const[ \\t]+)?|[(,][ \\t]*(?:const[ \\t]+)?)(?!return\\b|delete\\b|else\\b)[A-Za-z_][\\w:<>]*[ \\t*&]+${name}\\s*(?:=|;|\\{|,|\\)|\\[)`, 'gm')
+    // 匿名命名空间里那一行本身也长这样，按声明次数扣掉
+    const hit = sources.flatMap(([f, src]) => [...src.matchAll(re)].map(() => rel(f)))
+    const extra = [...hit]
+    for (const f of at) extra.splice(extra.indexOf(f), extra.indexOf(f) < 0 ? 0 : 1)
+    if (extra.length) out.push(`${name}：${at.join('、')} 匿名命名空间里的变量 和 ${[...new Set(extra)].join('、')} 里的局部变量或参数同名（拼起来编译时 C4459）`)
+  }
   for (const map of [local, used])
     for (const [name, at] of map)
       if (ENGINE_NAMES.has(name)) out.push(`${name}：${[...new Set(at)].join('、')} 里的 ${name} 和引擎的全局类型同名`)
