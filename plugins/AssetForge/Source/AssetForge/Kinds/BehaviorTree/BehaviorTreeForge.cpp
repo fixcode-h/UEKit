@@ -24,10 +24,10 @@ namespace BehaviorTreeForge
 
 namespace
 {
-	const TCHAR* const FieldBlackboard = TEXT("blackboard");
-	const TCHAR* const FieldDecorators = TEXT("decorators");
-	const TCHAR* const FieldServices = TEXT("services");
-	const TCHAR* const FieldNodeName = TEXT("NodeName");
+	const TCHAR* const GFieldBlackboard = TEXT("blackboard");
+	const TCHAR* const GFieldDecorators = TEXT("decorators");
+	const TCHAR* const GFieldServices = TEXT("services");
+	const TCHAR* const GFieldNodeName = TEXT("NodeName");
 
 	UBehaviorTree* FindBehaviorTree(const FString& InAssetPath)
 	{
@@ -97,7 +97,7 @@ namespace
 			ForgePropertyCodec::ExportDeltaProperties(Node, Props, OutDiagnostics, InNodePath);
 			if (Props.IsValid())
 			{
-				Props->RemoveField(FieldNodeName);
+				Props->RemoveField(GFieldNodeName);
 				if (Props->Values.Num() > 0)
 				{
 					NodeJson->SetObjectField(TEXT("props"), Props);
@@ -123,7 +123,7 @@ namespace
 		// NodeName 是匹配键，已经写在 name 里了，不该在 props 里重复出现。
 		if (OutNode.Props.IsValid())
 		{
-			OutNode.Props->RemoveField(FieldNodeName);
+			OutNode.Props->RemoveField(GFieldNodeName);
 		}
 
 		const UBTCompositeNode* Composite = Cast<UBTCompositeNode>(InNode);
@@ -138,7 +138,7 @@ namespace
 		{
 			TArray<TSharedPtr<FJsonValue>> Services;
 			ReadAttachedNodes(Composite->Services, Services, OutDiagnostics, InNodePath);
-			Extra->SetArrayField(FieldServices, Services);
+			Extra->SetArrayField(GFieldServices, Services);
 		}
 
 		for (const FBTCompositeChild& Child : Composite->Children)
@@ -169,7 +169,7 @@ namespace
 				{
 					ChildConfig.Extra = MakeShared<FJsonObject>();
 				}
-				ChildConfig.Extra->SetArrayField(FieldDecorators, Decorators);
+				ChildConfig.Extra->SetArrayField(GFieldDecorators, Decorators);
 			}
 
 			OutNode.Children.Add(MoveTemp(ChildConfig));
@@ -307,7 +307,7 @@ namespace
 
 		// 服务挂在节点自己身上。
 		TArray<TSharedPtr<FJsonObject>> ServiceDefinitions;
-		ReadAttachedDefinitions(InTarget.Extra, FieldServices, ServiceDefinitions);
+		ReadAttachedDefinitions(InTarget.Extra, GFieldServices, ServiceDefinitions);
 		RebuildAttachedNodes<UBTService>(InTree, Composite->Services, ServiceDefinitions, OutReport, InNodePath);
 
 		// 子节点**按位置匹配**：行为树的节点没有稳定名字（`NodeName` 不落盘，
@@ -376,7 +376,7 @@ namespace
 
 			// 装饰器挂在边上——配置写在子节点身上。
 			TArray<TSharedPtr<FJsonObject>> DecoratorDefinitions;
-			ReadAttachedDefinitions(ChildTarget.Extra, FieldDecorators, DecoratorDefinitions);
+			ReadAttachedDefinitions(ChildTarget.Extra, GFieldDecorators, DecoratorDefinitions);
 			RebuildAttachedNodes<UBTDecorator>(InTree, NewChild.Decorators, DecoratorDefinitions, OutReport, ChildPath);
 
 			NewChildren.Add(MoveTemp(NewChild));
@@ -410,8 +410,8 @@ namespace
 
 		ForgePropertyCodec::ValidateProperties(NodeClass, InNode.Props, OutReport.Diagnostics, InNodePath);
 
-		ValidateAttachedDefinitions(InNode.Extra, FieldDecorators, UBTDecorator::StaticClass(), InNodePath, OutReport);
-		ValidateAttachedDefinitions(InNode.Extra, FieldServices, UBTService::StaticClass(), InNodePath, OutReport);
+		ValidateAttachedDefinitions(InNode.Extra, GFieldDecorators, UBTDecorator::StaticClass(), InNodePath, OutReport);
+		ValidateAttachedDefinitions(InNode.Extra, GFieldServices, UBTService::StaticClass(), InNodePath, OutReport);
 
 		for (const FForgeNode& Child : InNode.Children)
 		{
@@ -478,7 +478,7 @@ bool ExportAsset(const FString& InAssetPath, FForgeDocument& OutDocument, FForge
 	if (Tree->BlackboardAsset != nullptr)
 	{
 		OutDocument.Extra = MakeShared<FJsonObject>();
-		OutDocument.Extra->SetStringField(FieldBlackboard, Tree->BlackboardAsset->GetPathName());
+		OutDocument.Extra->SetStringField(GFieldBlackboard, Tree->BlackboardAsset->GetPathName());
 	}
 
 	ReadNodeInto(Tree->RootNode, OutDocument.Root, OutReport.Diagnostics, TEXT("root"));
@@ -583,7 +583,7 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 	FString BlackboardPath;
 	if (InDocument.Extra.IsValid())
 	{
-		InDocument.Extra->TryGetStringField(FieldBlackboard, BlackboardPath);
+		InDocument.Extra->TryGetStringField(GFieldBlackboard, BlackboardPath);
 	}
 
 	if (!BlackboardPath.IsEmpty())
@@ -592,7 +592,7 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 		if (Blackboard == nullptr)
 		{
 			OutReport.AddError(
-				FieldBlackboard,
+				GFieldBlackboard,
 				FString::Printf(TEXT("找不到黑板资产 `%s`"), *BlackboardPath));
 			return false;
 		}

@@ -20,7 +20,7 @@ namespace DataTableForge
 
 namespace
 {
-	const TCHAR* const FieldRowStruct = TEXT("rowStruct");
+	const TCHAR* const GFieldRowStruct = TEXT("rowStruct");
 
 	UDataTable* FindDataTable(const FString& InAssetPath)
 	{
@@ -38,7 +38,7 @@ namespace
 		{
 			OutError = FString::Printf(
 				TEXT("缺少 `props.%s`：DataTable 必须指明行结构体（如 /Script/MyGame.FDamageRow）"),
-				FieldRowStruct);
+				GFieldRowStruct);
 			return nullptr;
 		}
 
@@ -131,7 +131,7 @@ bool ExportAsset(const FString& InAssetPath, FForgeDocument& OutDocument, FForge
 	OutDocument.Root.ClassName = DataTableClassPath;
 	OutDocument.Root.Name = Table->GetName();
 	OutDocument.Root.Props = MakeShared<FJsonObject>();
-	OutDocument.Root.Props->SetStringField(FieldRowStruct, RowStruct->GetPathName());
+	OutDocument.Root.Props->SetStringField(GFieldRowStruct, RowStruct->GetPathName());
 
 	// 行按名字排序写出：`GetRowMap()` 是 TMap，迭代顺序不定，而配置文件要能稳定 diff。
 	TArray<FName> RowNames = Table->GetRowNames();
@@ -163,15 +163,15 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 	FString RowStructPath;
 	if (InDocument.Root.Props.IsValid())
 	{
-		InDocument.Root.Props->TryGetStringField(FieldRowStruct, RowStructPath);
-		InDocument.Root.Props->RemoveField(FieldRowStruct);
+		InDocument.Root.Props->TryGetStringField(GFieldRowStruct, RowStructPath);
+		InDocument.Root.Props->RemoveField(GFieldRowStruct);
 	}
 
 	FString StructError;
 	UScriptStruct* RowStruct = ResolveRowStruct(RowStructPath, StructError);
 	if (RowStruct == nullptr)
 	{
-		OutReport.AddError(FString::Printf(TEXT("root.props.%s"), FieldRowStruct), StructError);
+		OutReport.AddError(FString::Printf(TEXT("root.props.%s"), GFieldRowStruct), StructError);
 		return false;
 	}
 

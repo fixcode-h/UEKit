@@ -74,7 +74,7 @@ namespace
 		const TCHAR* Notes = nullptr;
 	};
 
-	const TCHAR* const PropsByClass = TEXT("属性名用 UE 属性名原样（只写想改的，结构体可只写部分字段）；属性表用 forge.kinds class=<类> 取");
+	const TCHAR* const GPropsByClass = TEXT("属性名用 UE 属性名原样（只写想改的，结构体可只写部分字段）；属性表用 forge.kinds class=<类> 取");
 
 	const TArray<FShape>& Shapes()
 	{
@@ -86,7 +86,7 @@ namespace
 				FShape& S = Out.AddDefaulted_GetRef();
 				S.Kind = UmgForge::Kind;
 				S.RootClassHint = TEXT("根控件类：短名按 /Script/UMG.、/Script/CommonUI. 解析（CanvasPanel），也可写全路径；嵌套别的 WBP 时用 ref 指向那份 umg 配置、省掉 class");
-				S.PropsHint = PropsByClass;
+				S.PropsHint = GPropsByClass;
 				S.ChildrenHint = TEXT("子控件，结构同根节点；按 name 匹配（缺的建、有的改、多的删、顺序变的重排），整棵树里 name 不能重名；slot 写父面板槽的属性（CanvasPanelSlot 的 LayoutData 等）");
 				S.ParentHint = TEXT("控件蓝图父类，缺省 /Script/UMG.UserWidget");
 				S.Sections = {{TEXT("animations"), TEXT("array"), TEXT("控件动画；没写等于资产里不该有动画。关键帧可写简写 [时间, 值, 插值?]")}};
@@ -441,10 +441,10 @@ namespace
 		Props->SetObjectField(TEXT("ref"), Prop(TEXT("string"), TEXT("引用另一份配置（嵌套资产时用），给了可以省 class")));
 		Props->SetObjectField(TEXT("style"), StyleRefSchema());
 
-		FString PropsHint = InShape != nullptr && InShape->PropsHint != nullptr ? InShape->PropsHint : PropsByClass;
+		FString PropsHint = InShape != nullptr && InShape->PropsHint != nullptr ? InShape->PropsHint : GPropsByClass;
 		if (!bRoot)
 		{
-			PropsHint = PropsByClass;
+			PropsHint = GPropsByClass;
 		}
 		Props->SetObjectField(TEXT("props"), Prop(TEXT("object"), PropsHint));
 

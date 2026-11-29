@@ -43,7 +43,7 @@ namespace AnimBlueprintForge
 namespace
 {
 	/** 引擎给转移的默认混合时长（`UAnimStateTransitionNode` 构造值），也是配置的规范缺省。 */
-	constexpr float DefaultCrossfade = 0.2f;
+	constexpr float GDefaultCrossfade = 0.2f;
 
 	// ---- 中间表示 ----
 
@@ -59,7 +59,7 @@ namespace
 	{
 		FString From;
 		FString To;
-		float Crossfade = DefaultCrossfade;
+		float Crossfade = GDefaultCrossfade;
 		bool bAutomaticRule = true;
 	};
 
@@ -432,7 +432,7 @@ namespace
 					TSharedPtr<FJsonObject> TransitionObject = MakeShared<FJsonObject>();
 					TransitionObject->SetStringField(TEXT("from"), TransitionSpec.From);
 					TransitionObject->SetStringField(TEXT("to"), TransitionSpec.To);
-					if (!FMath::IsNearlyEqual(TransitionSpec.Crossfade, DefaultCrossfade))
+					if (!FMath::IsNearlyEqual(TransitionSpec.Crossfade, GDefaultCrossfade))
 					{
 						TransitionObject->SetNumberField(TEXT("crossfade"), TransitionSpec.Crossfade);
 					}

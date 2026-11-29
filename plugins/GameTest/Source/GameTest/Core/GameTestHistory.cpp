@@ -17,7 +17,7 @@
 namespace
 {
 	/** 历史里失败原因的长度：列表的提示里放得下一两句就够，完整的看报告。 */
-	constexpr int32 HistoryMaxMessageChars = 200;
+	constexpr int32 GHistoryMaxMessageChars = 200;
 }
 
 FString GameTestHistory::FilePath()
@@ -87,7 +87,7 @@ TSharedPtr<FJsonObject> GameTestHistory::MakeEntry(const FGameTestReport& InRepo
 			{
 				Entry->SetStringField(TEXT("failedPath"), Record.Step.Path);
 			}
-			Entry->SetStringField(TEXT("message"), Record.Message.Left(HistoryMaxMessageChars));
+			Entry->SetStringField(TEXT("message"), Record.Message.Left(GHistoryMaxMessageChars));
 			break;
 		}
 	}

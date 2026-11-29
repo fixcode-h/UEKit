@@ -16,16 +16,16 @@ namespace ForgePropertySchema
 namespace
 {
 	// 枚举取值和结构体字段名最多列这么多：返回整体要在 12000 字以内（读结构的上限，面板 ADR 0067）
-	constexpr int32 MaxEnumValues = 24;
-	constexpr int32 MaxStructFields = 16;
-	constexpr int32 MaxLimit = 150;
+	constexpr int32 GMaxEnumValues = 24;
+	constexpr int32 GMaxStructFields = 16;
+	constexpr int32 GMaxLimit = 150;
 
 	TArray<TSharedPtr<FJsonValue>> EnumNames(const UEnum* InEnum)
 	{
 		TArray<TSharedPtr<FJsonValue>> Out;
 		// 最后一项常是自动生成的 _MAX，不能写进配置
 		const int32 Count = InEnum->NumEnums() - (InEnum->ContainsExistingMax() ? 1 : 0);
-		for (int32 Index = 0; Index < Count && Out.Num() < MaxEnumValues; ++Index)
+		for (int32 Index = 0; Index < Count && Out.Num() < GMaxEnumValues; ++Index)
 		{
 #if WITH_METADATA
 			if (InEnum->HasMetaData(TEXT("Hidden"), Index))
@@ -43,7 +43,7 @@ namespace
 	{
 		TArray<TSharedPtr<FJsonValue>> Names = EnumNames(InEnum);
 		const int32 Total = InEnum->NumEnums() - (InEnum->ContainsExistingMax() ? 1 : 0);
-		if (Names.Num() >= MaxEnumValues && Total > Names.Num())
+		if (Names.Num() >= GMaxEnumValues && Total > Names.Num())
 		{
 			// 超长的枚举不列全，标出类型名让人去查
 			Out->SetStringField(TEXT("description"), FString::Printf(TEXT("%s 共 %d 个取值，只列了前 %d 个"), *InEnum->GetName(), Total, Names.Num()));
@@ -103,13 +103,13 @@ namespace
 			int32 Total = 0;
 			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
 			{
-				if (++Total <= MaxStructFields)
+				if (++Total <= GMaxStructFields)
 				{
 					Fields.Add(It->GetName());
 				}
 			}
 			FString Description = FString::Printf(TEXT("%s：%s"), *StructProperty->Struct->GetName(), *FString::Join(Fields, TEXT(", ")));
-			if (Total > MaxStructFields)
+			if (Total > GMaxStructFields)
 			{
 				Description += FString::Printf(TEXT(" …共 %d 个字段"), Total);
 			}
@@ -192,7 +192,7 @@ bool Describe(const FQuery& InQuery, const TSharedPtr<FJsonObject>& OutJson, FSt
 	}
 
 	const int32 Offset = FMath::Clamp(InQuery.Offset, 0, Matched.Num());
-	const int32 Limit = FMath::Clamp(InQuery.Limit, 1, MaxLimit);
+	const int32 Limit = FMath::Clamp(InQuery.Limit, 1, GMaxLimit);
 	const int32 End = FMath::Min(Matched.Num(), Offset + Limit);
 	const TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
 	for (int32 Index = Offset; Index < End; ++Index)

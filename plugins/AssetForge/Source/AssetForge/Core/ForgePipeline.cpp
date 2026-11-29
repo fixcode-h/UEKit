@@ -21,18 +21,18 @@ namespace ForgePipeline
 
 namespace
 {
-	const TCHAR* const FieldSucceeded = TEXT("succeeded");
-	const TCHAR* const FieldDryRun = TEXT("dryRun");
-	const TCHAR* const FieldSourcePath = TEXT("sourcePath");
-	const TCHAR* const FieldAssetPath = TEXT("assetPath");
-	const TCHAR* const FieldCreated = TEXT("created");
-	const TCHAR* const FieldUpdated = TEXT("updated");
-	const TCHAR* const FieldDeleted = TEXT("deleted");
-	const TCHAR* const FieldActions = TEXT("actions");
-	const TCHAR* const FieldDiagnostics = TEXT("diagnostics");
-	const TCHAR* const FieldSeverity = TEXT("severity");
-	const TCHAR* const FieldFieldPath = TEXT("fieldPath");
-	const TCHAR* const FieldMessage = TEXT("message");
+	const TCHAR* const GFieldSucceeded = TEXT("succeeded");
+	const TCHAR* const GFieldDryRun = TEXT("dryRun");
+	const TCHAR* const GFieldSourcePath = TEXT("sourcePath");
+	const TCHAR* const GFieldAssetPath = TEXT("assetPath");
+	const TCHAR* const GFieldCreated = TEXT("created");
+	const TCHAR* const GFieldUpdated = TEXT("updated");
+	const TCHAR* const GFieldDeleted = TEXT("deleted");
+	const TCHAR* const GFieldActions = TEXT("actions");
+	const TCHAR* const GFieldDiagnostics = TEXT("diagnostics");
+	const TCHAR* const GFieldSeverity = TEXT("severity");
+	const TCHAR* const GFieldFieldPath = TEXT("fieldPath");
+	const TCHAR* const GFieldMessage = TEXT("message");
 
 	bool ResolveRefs(FForgeNode& InOutNode, const FString& InNodePath, const FString& InFromConfigPath, TSet<FString>& InVisiting, FForgeReport& OutReport);
 
@@ -442,13 +442,13 @@ bool Export(const FString& InAssetPath, FForgeDocument& OutDocument, FForgeRepor
 TSharedPtr<FJsonObject> ReportToJson(const FForgeReport& InReport)
 {
 	const TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
-	Json->SetBoolField(FieldSucceeded, InReport.bSucceeded);
-	Json->SetBoolField(FieldDryRun, InReport.bDryRun);
-	Json->SetStringField(FieldSourcePath, InReport.SourcePath);
-	Json->SetStringField(FieldAssetPath, InReport.AssetPath);
-	Json->SetNumberField(FieldCreated, InReport.Created);
-	Json->SetNumberField(FieldUpdated, InReport.Updated);
-	Json->SetNumberField(FieldDeleted, InReport.Deleted);
+	Json->SetBoolField(GFieldSucceeded, InReport.bSucceeded);
+	Json->SetBoolField(GFieldDryRun, InReport.bDryRun);
+	Json->SetStringField(GFieldSourcePath, InReport.SourcePath);
+	Json->SetStringField(GFieldAssetPath, InReport.AssetPath);
+	Json->SetNumberField(GFieldCreated, InReport.Created);
+	Json->SetNumberField(GFieldUpdated, InReport.Updated);
+	Json->SetNumberField(GFieldDeleted, InReport.Deleted);
 
 	TArray<TSharedPtr<FJsonValue>> Actions;
 	Actions.Reserve(InReport.Actions.Num());
@@ -464,19 +464,19 @@ TSharedPtr<FJsonObject> ReportToJson(const FForgeReport& InReport)
 		}
 		Actions.Add(MakeShared<FJsonValueObject>(ActionJson));
 	}
-	Json->SetArrayField(FieldActions, Actions);
+	Json->SetArrayField(GFieldActions, Actions);
 
 	TArray<TSharedPtr<FJsonValue>> Diagnostics;
 	Diagnostics.Reserve(InReport.Diagnostics.Num());
 	for (const FForgeDiagnostic& Diagnostic : InReport.Diagnostics)
 	{
 		const TSharedPtr<FJsonObject> DiagnosticJson = MakeShared<FJsonObject>();
-		DiagnosticJson->SetStringField(FieldSeverity, SeverityToString(Diagnostic.Severity));
-		DiagnosticJson->SetStringField(FieldFieldPath, Diagnostic.FieldPath);
-		DiagnosticJson->SetStringField(FieldMessage, Diagnostic.Message);
+		DiagnosticJson->SetStringField(GFieldSeverity, SeverityToString(Diagnostic.Severity));
+		DiagnosticJson->SetStringField(GFieldFieldPath, Diagnostic.FieldPath);
+		DiagnosticJson->SetStringField(GFieldMessage, Diagnostic.Message);
 		Diagnostics.Add(MakeShared<FJsonValueObject>(DiagnosticJson));
 	}
-	Json->SetArrayField(FieldDiagnostics, Diagnostics);
+	Json->SetArrayField(GFieldDiagnostics, Diagnostics);
 
 	return Json;
 }

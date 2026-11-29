@@ -19,7 +19,7 @@ namespace UmgWidgetCodec
 namespace
 {
 	/** 短名按这个顺序找。引擎自带控件的家在 UMG，CommonUI 的控件是第二个常见来源。 */
-	const TArray<FString> ShortNamePrefixes =
+	const TArray<FString> GShortNamePrefixes =
 	{
 		TEXT("/Script/UMG."),
 		TEXT("/Script/CommonUI."),
@@ -63,7 +63,7 @@ UClass* ResolveWidgetClass(const FString& InClassName, FString& OutError)
 		return FForgeClassResolver::Resolve(InClassName, UWidget::StaticClass(), OutError);
 	}
 
-	return FForgeClassResolver::ResolveShortName(InClassName, ShortNamePrefixes, UWidget::StaticClass(), OutError);
+	return FForgeClassResolver::ResolveShortName(InClassName, GShortNamePrefixes, UWidget::StaticClass(), OutError);
 }
 
 void ExportWidget(UWidget* InWidget, FForgeNode& OutNode, TArray<FForgeDiagnostic>& OutDiagnostics, const FString& InNodePath)

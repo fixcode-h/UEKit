@@ -27,7 +27,7 @@ namespace TextureForge
 namespace
 {
 	/** 配置里 root.source 的字段名——它住在节点的扩展字段里（管道不认识，原样保留）。 */
-	const TCHAR* const SourceField = TEXT("source");
+	const TCHAR* const GSourceField = TEXT("source");
 
 	/**
 	 * 关键参数：导出时显式写出来（哪怕等于默认），归一化时也不许删。
@@ -53,10 +53,10 @@ namespace
 	}
 
 	/** root.class 的短名写法；解析时补上脚本前缀。 */
-	const TCHAR* const Texture2DClassShort = TEXT("Texture2D");
+	const TCHAR* const GTexture2DClassShort = TEXT("Texture2D");
 
 	/** 短类名补全用的脚本前缀。 */
-	const TCHAR* const EngineScriptPrefix = TEXT("/Script/Engine.");
+	const TCHAR* const GEngineScriptPrefix = TEXT("/Script/Engine.");
 
 	/** 目标资产的尾名（新建时的对象名）。 */
 	FString AssetNameOf(const FString& InAssetPath)
@@ -73,7 +73,7 @@ namespace
 		FString FullName = InClassName;
 		if (!FullName.StartsWith(TEXT("/")))
 		{
-			FullName = FString(EngineScriptPrefix) + FullName;
+			FullName = FString(GEngineScriptPrefix) + FullName;
 		}
 
 		UClass* Class = LoadClass<UObject>(nullptr, *FullName);
@@ -215,7 +215,7 @@ namespace
 	/** 把纹理读成节点（导出方向；导入的比对也读它）。 */
 	void ReadTextureInto(const UTexture2D* InTexture, FForgeNode& OutNode, TArray<FForgeDiagnostic>& OutDiagnostics)
 	{
-		OutNode.ClassName = Texture2DClassShort;
+		OutNode.ClassName = GTexture2DClassShort;
 		OutNode.Name = InTexture->GetName();
 		ForgePropertyCodec::ExportDeltaProperties(InTexture, OutNode.Props, OutDiagnostics, TEXT("root.props"));
 
@@ -233,7 +233,7 @@ namespace
 		}
 
 		FString Source;
-		if (!InRoot.Extra->TryGetStringField(SourceField, Source) || Source.IsEmpty())
+		if (!InRoot.Extra->TryGetStringField(GSourceField, Source) || Source.IsEmpty())
 		{
 			return FString();
 		}
@@ -292,7 +292,7 @@ bool ExportAsset(const FString& InAssetPath, FForgeDocument& OutDocument, FForge
 		{
 			OutDocument.Root.Extra = MakeShared<FJsonObject>();
 		}
-		OutDocument.Root.Extra->SetStringField(SourceField, ForgePaths::MakeProjectRelative(SourcePath));
+		OutDocument.Root.Extra->SetStringField(GSourceField, ForgePaths::MakeProjectRelative(SourcePath));
 	}
 
 	OutReport.bSucceeded = true;

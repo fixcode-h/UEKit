@@ -12,10 +12,10 @@
 
 namespace
 {
-	constexpr int32 ApiDefaultLimit = 60;
-	constexpr int32 ApiMaxLimit = 200;
+	constexpr int32 GApiDefaultLimit = 60;
+	constexpr int32 GApiMaxLimit = 200;
 	/** 返回预算（协议：默认约 4000 字，列表类最多 12000）：接口说明长，超了截断给 nextOffset。 */
-	constexpr int32 ApiMaxChars = 12000;
+	constexpr int32 GApiMaxChars = 12000;
 
 	bool ApiMatches(const FGameTestApiDesc& InDesc, const FString& InQuery, const FString& InCategory, const FString& InSrc, int32 InReadOnly)
 	{
@@ -49,11 +49,11 @@ namespace GameTestRpcScript
 		InArgs->TryGetStringField(TEXT("src"), Src);
 		bool bReadOnly = false;
 		const int32 ReadOnly = InArgs->TryGetBoolField(TEXT("readOnly"), bReadOnly) ? (bReadOnly ? 1 : 0) : -1;
-		int32 Offset = 0, Limit = ApiDefaultLimit;
+		int32 Offset = 0, Limit = GApiDefaultLimit;
 		InArgs->TryGetNumberField(TEXT("offset"), Offset);
 		InArgs->TryGetNumberField(TEXT("limit"), Limit);
 		Offset = FMath::Max(0, Offset);
-		Limit = FMath::Clamp(Limit, 1, ApiMaxLimit);
+		Limit = FMath::Clamp(Limit, 1, GApiMaxLimit);
 
 		TArray<const FGameTestApiDesc*> Found;
 		for (const TSharedRef<IGameTestApi>& Api : GameTestApis::Get().GetAll())
@@ -82,7 +82,7 @@ namespace GameTestRpcScript
 		{
 			const TSharedPtr<FJsonObject> Item = Found[Index]->ToJson();
 			Chars += GameTestJson::ToCompactString(Item).Len();
-			if (Chars > ApiMaxChars && Items.Num() > 0)
+			if (Chars > GApiMaxChars && Items.Num() > 0)
 			{
 				bTruncated = true;
 				break;

@@ -26,7 +26,7 @@ namespace MapForge
 namespace
 {
 	/** 配置里 root.name 的固定写法：世界设置这个对象在地图里没有别的名字可言。 */
-	const TCHAR* const WorldSettingsNodeName = TEXT("WorldSettings");
+	const TCHAR* const GWorldSettingsNodeName = TEXT("WorldSettings");
 
 	/**
 	 * 找地图：优先内存里已加载的那份（用户正开着这张图时，它才是"现在的样子"），否则从磁盘加载。
@@ -79,7 +79,7 @@ namespace
 	/** 把一份世界设置读成节点（导出方向；导入的比对也读它）。 */
 	void ReadSettingsInto(const AWorldSettings* InSettings, FForgeNode& OutNode, TArray<FForgeDiagnostic>& OutDiagnostics)
 	{
-		OutNode.Name = WorldSettingsNodeName;
+		OutNode.Name = GWorldSettingsNodeName;
 		OutNode.ClassName = InSettings->GetClass()->GetPathName();
 		ForgePropertyCodec::ExportDeltaProperties(InSettings, OutNode.Props, OutDiagnostics, TEXT("root.props"));
 	}
@@ -284,7 +284,7 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 	// 计划：新地图是全量创建，已有地图按世界设置的属性差异算更新。
 	if (World == nullptr)
 	{
-		OutReport.Actions.Add({ EForgeAction::Create, TEXT("root"), WorldSettingsNodeName, FString() });
+		OutReport.Actions.Add({ EForgeAction::Create, TEXT("root"), GWorldSettingsNodeName, FString() });
 	}
 	else
 	{

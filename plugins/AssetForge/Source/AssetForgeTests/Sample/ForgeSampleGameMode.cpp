@@ -14,7 +14,7 @@ const TCHAR* AForgeSampleGameMode::DefaultScreenClassPath = TEXT("/Game/AgentTes
 
 namespace
 {
-	const TCHAR* const MissingHint = TEXT("AssetForge 示例界面还没生成：在 Agent 面板 UE 页的 AssetForge 页导入 Test/ 下的配置（WBP_ForgeSample）");
+	const TCHAR* const GMissingHint = TEXT("AssetForge 示例界面还没生成：在 Agent 面板 UE 页的 AssetForge 页导入 Test/ 下的配置（WBP_ForgeSample）");
 
 	UUserWidget* ShowScreen(APlayerController* InPlayer, const TSoftClassPtr<UUserWidget>& InClass)
 	{
@@ -25,10 +25,10 @@ namespace
 		UClass* Class = InClass.LoadSynchronous();
 		if (Class == nullptr)
 		{
-			UE_LOG(LogForgeSampleMode, Warning, TEXT("%s"), MissingHint);
+			UE_LOG(LogForgeSampleMode, Warning, TEXT("%s"), GMissingHint);
 			if (GEngine != nullptr)
 			{
-				GEngine->AddOnScreenDebugMessage(INDEX_NONE, 15.f, FColor::Orange, MissingHint);
+				GEngine->AddOnScreenDebugMessage(INDEX_NONE, 15.f, FColor::Orange, GMissingHint);
 			}
 			return nullptr;
 		}
@@ -41,17 +41,17 @@ namespace
 	}
 
 	/** 手动打开 / 关掉示例界面：在别的地图里 PIE 时，控制台敲 AssetForge.Sample */
-	TWeakObjectPtr<UUserWidget> ConsoleScreen;
+	TWeakObjectPtr<UUserWidget> GConsoleScreen;
 
 	FAutoConsoleCommandWithWorld SampleCommand(
 		TEXT("AssetForge.Sample"),
 		TEXT("在当前游戏世界里打开 / 关掉 AssetForge 示例测试界面（WBP_ForgeSample），用来练习 GameTest 录制"),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* InWorld)
 		{
-			if (UUserWidget* Existing = ConsoleScreen.Get())
+			if (UUserWidget* Existing = GConsoleScreen.Get())
 			{
 				Existing->RemoveFromParent();
-				ConsoleScreen.Reset();
+				GConsoleScreen.Reset();
 				return;
 			}
 			APlayerController* Player = InWorld != nullptr ? InWorld->GetFirstPlayerController() : nullptr;
@@ -60,7 +60,7 @@ namespace
 				UE_LOG(LogForgeSampleMode, Warning, TEXT("AssetForge.Sample 要在游戏世界里用（先 PIE）"));
 				return;
 			}
-			ConsoleScreen = ShowScreen(Player, TSoftClassPtr<UUserWidget>(FSoftObjectPath(AForgeSampleGameMode::DefaultScreenClassPath)));
+			GConsoleScreen = ShowScreen(Player, TSoftClassPtr<UUserWidget>(FSoftObjectPath(AForgeSampleGameMode::DefaultScreenClassPath)));
 		}));
 }
 

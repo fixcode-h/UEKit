@@ -13,22 +13,22 @@ namespace ForgeDocSource
 
 namespace
 {
-	const TCHAR* const FieldInclude = TEXT("include");
-	const TCHAR* const FieldFragment = TEXT("fragment");
-	const TCHAR* const FieldKind = TEXT("kind");
-	const TCHAR* const FieldRoot = TEXT("root");
-	const TCHAR* const FieldChildren = TEXT("children");
-	const TCHAR* const FieldName = TEXT("name");
-	const TCHAR* const FieldComment = TEXT("//");
+	const TCHAR* const GFieldInclude = TEXT("include");
+	const TCHAR* const GFieldFragment = TEXT("fragment");
+	const TCHAR* const GFieldKind = TEXT("kind");
+	const TCHAR* const GFieldRoot = TEXT("root");
+	const TCHAR* const GFieldChildren = TEXT("children");
+	const TCHAR* const GFieldName = TEXT("name");
+	const TCHAR* const GFieldComment = TEXT("//");
 	const TCHAR* const FieldSchemaRef = TEXT("$schema");
 	/** 节点片段的 fragment 值，内容放在同名字段 `node` 里。 */
-	const TCHAR* const FragmentNode = TEXT("node");
+	const TCHAR* const GFragmentNode = TEXT("node");
 
 	/** 头字段不能 include（它们短，而且 kind / asset 决定这份文件是什么，必须在主文件里一眼可见）。 */
 	bool IsHeaderField(const FString& InKey)
 	{
-		return InKey == FieldKind
-			|| InKey == FieldComment
+		return InKey == GFieldKind
+			|| InKey == GFieldComment
 			|| InKey == FieldSchemaRef
 			|| InKey == TEXT("schemaVersion")
 			|| InKey == TEXT("revision")
@@ -72,7 +72,7 @@ namespace
 		FString Name;
 		if (InNode.IsValid())
 		{
-			InNode->TryGetStringField(FieldName, Name);
+			InNode->TryGetStringField(GFieldName, Name);
 		}
 		return Name;
 	}
@@ -111,11 +111,11 @@ namespace
 	EIncludeForm ReadInclude(const TSharedPtr<FJsonValue>& InValue, const FString& InPath, FString& OutRef, TArray<FForgeDiagnostic>& OutDiagnostics)
 	{
 		const TSharedPtr<FJsonObject> Object = ObjectOf(InValue);
-		if (!Object.IsValid() || !Object->HasField(FieldInclude))
+		if (!Object.IsValid() || !Object->HasField(GFieldInclude))
 		{
 			return EIncludeForm::None;
 		}
-		if (!Object->TryGetStringField(FieldInclude, OutRef) || OutRef.IsEmpty())
+		if (!Object->TryGetStringField(GFieldInclude, OutRef) || OutRef.IsEmpty())
 		{
 			OutDiagnostics.Emplace(EForgeSeverity::Error, InPath, TEXT("include 写片段文件的路径（字符串，相对本文件）"));
 			return EIncludeForm::Invalid;
@@ -123,7 +123,7 @@ namespace
 		for (const auto& Pair : Object->Values)
 		{
 			const FString Key(ASSETFORGE_JSON_KEY(Pair.Key));
-			if (Key != FieldInclude && Key != FieldComment)
+			if (Key != GFieldInclude && Key != GFieldComment)
 			{
 				OutDiagnostics.Emplace(
 					EForgeSeverity::Error,
@@ -205,13 +205,13 @@ namespace
 			Ctx.Error(InPath, FString::Printf(TEXT("读不了片段 %s：%s"), *Ctx.Label(OutPath), *LoadError));
 			return false;
 		}
-		if (Json->HasField(FieldKind))
+		if (Json->HasField(GFieldKind))
 		{
 			Ctx.Error(InPath, FString::Printf(TEXT("%s 是一份资源配置（有 kind），不是片段：嵌套另一个资产用 ref，include 只引用片段（顶层写 fragment）"), *Ctx.Label(OutPath)));
 			return false;
 		}
 		FString Fragment;
-		if (!Json->TryGetStringField(FieldFragment, Fragment) || Fragment.IsEmpty())
+		if (!Json->TryGetStringField(GFieldFragment, Fragment) || Fragment.IsEmpty())
 		{
 			Ctx.Error(InPath, FString::Printf(TEXT("%s 不是片段：片段顶层要写 fragment（node 或段名）和同名字段"), *Ctx.Label(OutPath)));
 			return false;
@@ -224,7 +224,7 @@ namespace
 		for (const auto& Pair : Json->Values)
 		{
 			const FString Key(ASSETFORGE_JSON_KEY(Pair.Key));
-			if (Key != FieldFragment && Key != FieldComment && Key != FieldSchemaRef && !Key.Equals(Fragment, ESearchCase::CaseSensitive))
+			if (Key != GFieldFragment && Key != GFieldComment && Key != FieldSchemaRef && !Key.Equals(Fragment, ESearchCase::CaseSensitive))
 			{
 				Ctx.Error(InPath, FString::Printf(TEXT("片段 %s 只能写 fragment 和 %s 两个字段，多了 %s"), *Ctx.Label(OutPath), *Fragment, *Key));
 				return false;
@@ -261,7 +261,7 @@ namespace
 			{
 				FString FragmentPath;
 				TSharedPtr<FJsonValue> Content;
-				if (!LoadFragment(Ctx, Ref, InFromFile, FragmentNode, ItemPath, FragmentPath, Content))
+				if (!LoadFragment(Ctx, Ref, InFromFile, GFragmentNode, ItemPath, FragmentPath, Content))
 				{
 					bOk = false;
 					continue;
@@ -300,7 +300,7 @@ namespace
 	bool ExpandNode(FExpandContext& Ctx, const TSharedPtr<FJsonObject>& InNode, const FString& InPath, const FString& InFromFile, TSharedPtr<FJsonObject>& OutNode)
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Children = nullptr;
-		if (!InNode->TryGetArrayField(FieldChildren, Children) || Children == nullptr)
+		if (!InNode->TryGetArrayField(GFieldChildren, Children) || Children == nullptr)
 		{
 			OutNode = InNode;
 			return true;
@@ -314,7 +314,7 @@ namespace
 		}
 		TArray<TSharedPtr<FJsonValue>> ExpandedChildren;
 		const bool bOk = ExpandList(Ctx, *Children, InPath, InFromFile, ExpandedChildren);
-		OutNode->SetArrayField(FieldChildren, ExpandedChildren);
+		OutNode->SetArrayField(GFieldChildren, ExpandedChildren);
 		return bOk;
 	}
 
@@ -342,13 +342,13 @@ namespace
 			return bSectionOk;
 		}
 
-		if (InSection == FieldRoot)
+		if (InSection == GFieldRoot)
 		{
 			const TSharedPtr<FJsonObject> RootObject = ObjectOf(InValue);
 			if (RootObject.IsValid())
 			{
 				TSharedPtr<FJsonObject> Expanded;
-				const bool bRootOk = ExpandNode(Ctx, RootObject, FieldRoot, InFromFile, Expanded);
+				const bool bRootOk = ExpandNode(Ctx, RootObject, GFieldRoot, InFromFile, Expanded);
 				OutValue = MakeShared<FJsonValueObject>(Expanded);
 				return bRootOk;
 			}
@@ -399,8 +399,8 @@ namespace
 		FString Fragment;
 		if (!Ctx.Loader(OutPath, OutFragment, LoadError)
 			|| !OutFragment.IsValid()
-			|| OutFragment->HasField(FieldKind)
-			|| !OutFragment->TryGetStringField(FieldFragment, Fragment)
+			|| OutFragment->HasField(GFieldKind)
+			|| !OutFragment->TryGetStringField(GFieldFragment, Fragment)
 			|| !Fragment.Equals(InExpected, ESearchCase::CaseSensitive))
 		{
 			return false;
@@ -413,11 +413,11 @@ namespace
 	TSharedPtr<FJsonObject> MakeFragmentJson(const TSharedPtr<FJsonObject>& InRawFragment, const FString& InFragment, const TSharedPtr<FJsonValue>& InContent)
 	{
 		const TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
-		if (const TSharedPtr<FJsonValue> Comment = ValueOf(InRawFragment, FieldComment); Comment.IsValid())
+		if (const TSharedPtr<FJsonValue> Comment = ValueOf(InRawFragment, GFieldComment); Comment.IsValid())
 		{
-			Json->SetField(FieldComment, Comment);
+			Json->SetField(GFieldComment, Comment);
 		}
-		Json->SetStringField(FieldFragment, InFragment);
+		Json->SetStringField(GFieldFragment, InFragment);
 		Json->SetField(InFragment, InContent);
 		return Json;
 	}
@@ -435,7 +435,7 @@ namespace
 				TSharedPtr<FJsonObject> RawFragment;
 				TSharedPtr<FJsonValue> Content;
 				TArray<TSharedPtr<FJsonValue>> FragmentItems;
-				if (ReadRawFragment(Ctx, Ref, InFromFile, FragmentNode, FragmentPath, RawFragment, Content) && ToNodeList(Content, FragmentItems))
+				if (ReadRawFragment(Ctx, Ref, InFromFile, GFragmentNode, FragmentPath, RawFragment, Content) && ToNodeList(Content, FragmentItems))
 				{
 					Ctx.Stack.Push(FragmentPath);
 					CollectNames(Ctx, FragmentItems, FragmentPath, OutNames);
@@ -484,7 +484,7 @@ namespace
 				FIncludeSlot Slot;
 				Slot.RawItem = Item;
 				TSharedPtr<FJsonValue> Content;
-				if (ReadRawFragment(Ctx, Ref, InFromFile, FragmentNode, Slot.Path, Slot.RawFragment, Content) && ToNodeList(Content, Slot.RawItems))
+				if (ReadRawFragment(Ctx, Ref, InFromFile, GFragmentNode, Slot.Path, Slot.RawFragment, Content) && ToNodeList(Content, Slot.RawItems))
 				{
 					Slot.bSingle = Content->Type == EJson::Object;
 					Ctx.Stack.Push(Slot.Path);
@@ -559,7 +559,7 @@ namespace
 			const TSharedPtr<FJsonValue> Content = (Slot.bSingle && FragmentItems.Num() == 1)
 				? FragmentItems[0]
 				: TSharedPtr<FJsonValue>(MakeShared<FJsonValueArray>(FragmentItems));
-			Ctx.AddWrite(Slot.Path, MakeFragmentJson(Slot.RawFragment, FragmentNode, Content), /*bInFragment=*/true);
+			Ctx.AddWrite(Slot.Path, MakeFragmentJson(Slot.RawFragment, GFragmentNode, Content), /*bInFragment=*/true);
 		}
 		return Out;
 	}
@@ -567,13 +567,13 @@ namespace
 	TSharedPtr<FJsonObject> CollapseNode(FCollapseContext& Ctx, const TSharedPtr<FJsonObject>& InRawNode, const TSharedPtr<FJsonObject>& InNewNode, const FString& InFromFile)
 	{
 		const TArray<TSharedPtr<FJsonValue>>* NewChildren = nullptr;
-		if (!InNewNode->TryGetArrayField(FieldChildren, NewChildren) || NewChildren == nullptr)
+		if (!InNewNode->TryGetArrayField(GFieldChildren, NewChildren) || NewChildren == nullptr)
 		{
 			return InNewNode;
 		}
 		TArray<TSharedPtr<FJsonValue>> NoRawChildren;
 		const TArray<TSharedPtr<FJsonValue>>* RawChildren = nullptr;
-		if (!InRawNode.IsValid() || !InRawNode->TryGetArrayField(FieldChildren, RawChildren) || RawChildren == nullptr)
+		if (!InRawNode.IsValid() || !InRawNode->TryGetArrayField(GFieldChildren, RawChildren) || RawChildren == nullptr)
 		{
 			RawChildren = &NoRawChildren;
 		}
@@ -583,7 +583,7 @@ namespace
 		{
 			Out->SetField(ASSETFORGE_JSON_KEY(Pair.Key), Pair.Value);
 		}
-		Out->SetArrayField(FieldChildren, CollapseList(Ctx, *RawChildren, *NewChildren, InFromFile));
+		Out->SetArrayField(GFieldChildren, CollapseList(Ctx, *RawChildren, *NewChildren, InFromFile));
 		return Out;
 	}
 
@@ -614,7 +614,7 @@ namespace
 			}
 		}
 
-		if (InSection == FieldRoot)
+		if (InSection == GFieldRoot)
 		{
 			const TSharedPtr<FJsonObject> NewRoot = ObjectOf(InNew);
 			if (NewRoot.IsValid())
@@ -641,7 +641,7 @@ FString ResolveIncludePath(const FString& InInclude, const FString& InFromFile)
 
 bool IsFragment(const TSharedPtr<FJsonObject>& InJson)
 {
-	return InJson.IsValid() && InJson->HasField(FieldFragment) && !InJson->HasField(FieldKind);
+	return InJson.IsValid() && InJson->HasField(GFieldFragment) && !InJson->HasField(GFieldKind);
 }
 
 bool IsFragmentFile(const FString& InPath)
@@ -659,12 +659,12 @@ bool Expand(const TSharedPtr<FJsonObject>& InMain, const FString& InMainPath, co
 		OutDiagnostics.Emplace(EForgeSeverity::Error, FString(), TEXT("配置文件的顶层必须是 JSON 对象"));
 		return false;
 	}
-	if (InMain->HasField(FieldFragment))
+	if (InMain->HasField(GFieldFragment))
 	{
 		OutDiagnostics.Emplace(
 			EForgeSeverity::Error,
-			FieldFragment,
-			InMain->HasField(FieldKind)
+			GFieldFragment,
+			InMain->HasField(GFieldKind)
 				? TEXT("顶层同时有 kind 和 fragment：资源配置写 kind，被 include 的片段写 fragment，两者只能有一个")
 				: TEXT("这是片段文件（fragment），不是资源配置：它的内容由 include 它的那份配置导入，不能单独导入"));
 		return false;

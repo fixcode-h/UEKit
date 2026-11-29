@@ -6,6 +6,8 @@
 // 匿名命名空间（或文件级 using 的命名空间）里的名字 ∩ 被 `using namespace` 的命名空间里的名字 = 不许有。
 // 匿名命名空间里的变量也不许和模块里任何函数的局部变量、参数同名：拼起来后局部的遮住它，UE 把 C4459 当错误
 // （GameTest 2.9.0 的 GameTestClock.cpp 的 Offset 和 GameTestRpc*.cpp 里的局部 Offset 就是这样）。
+// 引擎头里的参数名也会撞（UELink 2.25.0 的 AgentPanelPerf.cpp 的 Capacity 在 UE 5.9 上撞了 MovieSceneComponentDebug.h 的参数），
+// 引擎头查不全，所以匿名命名空间里的变量一律按 UE 全局变量的写法加 G 前缀（GMaxChars、GIsRecording），引擎的参数不会这样起名。
 import { readFileSync } from 'node:fs'
 
 const DECL =
@@ -27,7 +29,7 @@ function topNames(body, vars) {
     const m = DECL.exec(s.replace(/\s+/g, ' ').trim())
     const name = m && (m[1] ?? m[2])
     if (name) out.add(name)
-    if (vars && m?.[2] && !/\(\s*$/.test(m[0]) && !/^(?:return|using|typedef|friend)\b/.test(m[0])) vars.add(m[2])
+    if (vars && m?.[2] && !/\(\s*$/.test(m[0]) && !/^(?:return|using|typedef|friend|namespace)\b/.test(m[0])) vars.add(m[2])
   }
   for (const ch of body) {
     if (ch === '{') {
@@ -92,6 +94,8 @@ export function findUnityClashes(files, rel) {
     }
   }
   const out = []
+  for (const [name, at] of anonVars)
+    if (!/^G[A-Z]/.test(name)) out.push(`${name}：${at.join('、')} 匿名命名空间里的变量要加 G 前缀（G${name.replace(/^b(?=[A-Z])/, 'Is')}），免得撞上引擎头里的同名参数（C4459）`)
   // 局部变量、参数：缩进过的行里「类型 名字 =/;/{/,/)」（类型至少一个词、和名字在同一行，排除 return 这类语句；模板实参里的逗号不认）
   for (const [name, at] of anonVars) {
     const re = new RegExp(`(?:^[ \\t]+(?:const[ \\t]+)?|[(,][ \\t]*(?:const[ \\t]+)?)(?!return\\b|delete\\b|else\\b)[A-Za-z_][\\w:<>]*[ \\t*&]+${name}\\s*(?:=|;|\\{|,|\\)|\\[)`, 'gm')

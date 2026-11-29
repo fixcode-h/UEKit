@@ -35,14 +35,14 @@ using namespace AgentPanelEd;
 namespace
 {
 	/** 单个属性值不截断：快照写文件，截成摘要的话两版不同的值会被比成一样 */
-	constexpr int32 SnapshotMaxChars = 0;
+	constexpr int32 GSnapshotMaxChars = 0;
 
 	TSharedPtr<FJsonObject> ObjectSnap(UObject* Obj)
 	{
 		TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
 		O->SetStringField(TEXT("name"), Obj->GetName());
 		O->SetStringField(TEXT("class"), Obj->GetClass()->GetName());
-		O->SetArrayField(TEXT("props"), ListSavedProps(Obj, SnapshotMaxChars));
+		O->SetArrayField(TEXT("props"), ListSavedProps(Obj, GSnapshotMaxChars));
 		return O;
 	}
 
@@ -196,7 +196,7 @@ namespace
 		UObject* CDO = BP->GeneratedClass ? BP->GeneratedClass->GetDefaultObject() : nullptr;
 		if (CDO)
 		{
-			Props = ListSavedProps(CDO, SnapshotMaxChars);
+			Props = ListSavedProps(CDO, GSnapshotMaxChars);
 			// C++ 父类里的组件：类默认对象的默认子对象
 			TArray<UObject*> Subs;
 			CDO->GetDefaultSubobjects(Subs);
@@ -253,7 +253,7 @@ namespace
 		// 控件蓝图（2.21）：控件树和动画，面板按控件树比（增删控件、插槽和外观属性），不只给一张类默认值
 		if (UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(BP))
 		{
-			O->SetArrayField(TEXT("widgets"), UELinkUmgView::WidgetSnaps(WBP, SnapshotMaxChars));
+			O->SetArrayField(TEXT("widgets"), UELinkUmgView::WidgetSnaps(WBP, GSnapshotMaxChars));
 			O->SetArrayField(TEXT("anims"), UELinkUmgView::AnimSnaps(WBP));
 		}
 		return O;
@@ -275,7 +275,7 @@ namespace
 		}
 		else
 		{
-			Props = ListSavedProps(Asset, SnapshotMaxChars);
+			Props = ListSavedProps(Asset, GSnapshotMaxChars);
 			TArray<UObject*> Subs;
 			GetObjectsWithOuter(Asset, Subs, UELINK_OUTER_NESTED(true));
 			Subs.RemoveAll([](const UObject* S) { return !S || S->HasAnyFlags(RF_Transient); });

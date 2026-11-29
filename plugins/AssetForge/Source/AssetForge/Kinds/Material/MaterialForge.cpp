@@ -34,9 +34,9 @@ namespace
 	using MaterialGraphCodec::FMaterialLink;
 	using MaterialGraphCodec::FMaterialNodeSpec;
 	/** 没连任何东西的表达式（孤儿节点）的摆放：四行一列，列往左。 */
-	constexpr int32 OrphanRowsPerColumn = 4;
-	constexpr int32 OrphanRowSpacing = 200;
-	constexpr int32 OrphanColumnSpacing = 320;
+	constexpr int32 GOrphanRowsPerColumn = 4;
+	constexpr int32 GOrphanRowSpacing = 200;
+	constexpr int32 GOrphanColumnSpacing = 320;
 
 	/** 两个属性集合是否等价——「没写」与「空的」视为同一件事，理由见 ForgeDiff 里的同款判定。 */
 	bool ArePropsEquivalent(const TSharedPtr<FJsonObject>& InLeft, const TSharedPtr<FJsonObject>& InRight)
@@ -314,10 +314,10 @@ namespace
 		int32 Row = 0;
 		for (UMaterialExpression* Orphan : Orphans)
 		{
-			Orphan->MaterialExpressionEditorX = LeftmostX - OrphanColumnSpacing * Column;
-			Orphan->MaterialExpressionEditorY = Row * OrphanRowSpacing;
+			Orphan->MaterialExpressionEditorX = LeftmostX - GOrphanColumnSpacing * Column;
+			Orphan->MaterialExpressionEditorY = Row * GOrphanRowSpacing;
 
-			if (++Row >= OrphanRowsPerColumn)
+			if (++Row >= GOrphanRowsPerColumn)
 			{
 				Row = 0;
 				++Column;

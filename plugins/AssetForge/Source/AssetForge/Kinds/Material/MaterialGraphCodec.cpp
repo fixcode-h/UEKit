@@ -22,23 +22,23 @@ namespace MaterialGraphCodec
 
 namespace
 {
-	const TCHAR* const FieldInputs = TEXT("inputs");
-	const TCHAR* const FieldNodes = TEXT("nodes");
-	const TCHAR* const FieldFrom = TEXT("from");
-	const TCHAR* const FieldOutput = TEXT("output");
+	const TCHAR* const GFieldInputs = TEXT("inputs");
+	const TCHAR* const GFieldNodes = TEXT("nodes");
+	const TCHAR* const GFieldFrom = TEXT("from");
+	const TCHAR* const GFieldOutput = TEXT("output");
 
 	/** 结构路径的分隔符：与字段路径一致（`BaseColor.A`）。 */
-	const TCHAR PathSeparator = TEXT('.');
+	const TCHAR GPathSeparator = TEXT('.');
 
 	/** 没有名字的引脚（引擎把 `Input` 映射成 NAME_None）改用序号引用。 */
-	const TCHAR* const IndexPinPrefix = TEXT("#");
+	const TCHAR* const GIndexPinPrefix = TEXT("#");
 
 	/** 类的短名形如 `TextureSample`：按这个前缀补成引擎里的类名。 */
-	const TCHAR* const ExpressionPrefix = TEXT("MaterialExpression");
+	const TCHAR* const GExpressionPrefix = TEXT("MaterialExpression");
 
 	FString JoinPath(const FString& InPrefix, const FString& InSegment)
 	{
-		return InPrefix.IsEmpty() ? InSegment : FString::Printf(TEXT("%s%c%s"), *InPrefix, PathSeparator, *InSegment);
+		return InPrefix.IsEmpty() ? InSegment : FString::Printf(TEXT("%s%c%s"), *InPrefix, GPathSeparator, *InSegment);
 	}
 
 	/** 类的短名：引擎类去掉 `MaterialExpression` 前缀（`Multiply`），其余写全路径。 */
@@ -53,7 +53,7 @@ namespace
 		if (InClass->GetOutermost() == nullptr || InClass->GetOutermost()->GetName() == TEXT("/Script/Engine"))
 		{
 			FString Short = Name;
-			if (Short.RemoveFromStart(ExpressionPrefix) || Short.RemoveFromStart(TEXT("UMaterialExpression")))
+			if (Short.RemoveFromStart(GExpressionPrefix) || Short.RemoveFromStart(TEXT("UMaterialExpression")))
 			{
 				return Short;
 			}
@@ -101,16 +101,16 @@ namespace
 			return false;
 		}
 
-		if (!(*Object)->TryGetStringField(FieldFrom, OutLink.NodeName) || OutLink.NodeName.IsEmpty())
+		if (!(*Object)->TryGetStringField(GFieldFrom, OutLink.NodeName) || OutLink.NodeName.IsEmpty())
 		{
 			OutDiagnostics.Emplace(
 				EForgeSeverity::Error,
-				FString::Printf(TEXT("%s.%s"), *InFieldPath, FieldFrom),
+				FString::Printf(TEXT("%s.%s"), *InFieldPath, GFieldFrom),
 				TEXT("连线的 `from` 必填，且是非空的源节点名"));
 			return false;
 		}
 
-		(*Object)->TryGetStringField(FieldOutput, OutLink.OutputName);
+		(*Object)->TryGetStringField(GFieldOutput, OutLink.OutputName);
 		return true;
 	}
 
@@ -123,8 +123,8 @@ namespace
 		}
 
 		const TSharedPtr<FJsonObject> Object = MakeShared<FJsonObject>();
-		Object->SetStringField(FieldFrom, InLink.NodeName);
-		Object->SetStringField(FieldOutput, InLink.OutputName);
+		Object->SetStringField(GFieldFrom, InLink.NodeName);
+		Object->SetStringField(GFieldOutput, InLink.OutputName);
 		return MakeShared<FJsonValueObject>(Object);
 	}
 
@@ -220,7 +220,7 @@ UClass* ResolveExpressionClass(const FString& InClassName, FString& OutError)
 
 	// 短名：`TextureSample` → /Script/Engine.MaterialExpressionTextureSample。
 	// 先试补前缀的写法，再试原样——后者覆盖少数不带前缀的名字。
-	const FString Prefixed = FString::Printf(TEXT("/Script/Engine.%s%s"), ExpressionPrefix, *InClassName);
+	const FString Prefixed = FString::Printf(TEXT("/Script/Engine.%s%s"), GExpressionPrefix, *InClassName);
 	const FString AsIs = FString::Printf(TEXT("/Script/Engine.%s"), *InClassName);
 	for (const FString& Candidate : { Prefixed, AsIs })
 	{
@@ -300,13 +300,13 @@ FString GetInputPinName(UMaterialExpression* InExpression, int32 InInputIndex)
 	if (const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(InExpression))
 	{
 		const FString TypeLess = FunctionCall->GetInputNameWithType(InInputIndex, /*bWithType=*/false).ToString();
-		return TypeLess.IsEmpty() ? FString::Printf(TEXT("%s%d"), IndexPinPrefix, InInputIndex) : TypeLess;
+		return TypeLess.IsEmpty() ? FString::Printf(TEXT("%s%d"), GIndexPinPrefix, InInputIndex) : TypeLess;
 	}
 
 	const FString Shortened = UMaterialGraphNode::GetShortenPinName(InExpression->GetInputName(InInputIndex)).ToString();
 
 	// 引擎把少数长名字缩成 NAME_None（`Input` → 无），那些引脚没有可写的名字，用序号引用。
-	return Shortened.IsEmpty() ? FString::Printf(TEXT("%s%d"), IndexPinPrefix, InInputIndex) : Shortened;
+	return Shortened.IsEmpty() ? FString::Printf(TEXT("%s%d"), GIndexPinPrefix, InInputIndex) : Shortened;
 }
 
 FString GetOutputPinName(const UMaterialExpression* InExpression, int32 InOutputIndex)
@@ -352,7 +352,7 @@ int32 ResolveInputIndex(UMaterialExpression* InExpression, const FString& InPinN
 	}
 
 	// `#序号`：引擎把少数长名字缩成 NAME_None，那些引脚没有可写的名字。
-	if (InPinName.StartsWith(IndexPinPrefix))
+	if (InPinName.StartsWith(GIndexPinPrefix))
 	{
 		const FString Digits = InPinName.RightChop(1);
 		if (Digits.IsEmpty() || !Digits.IsNumeric())
@@ -440,9 +440,9 @@ bool ParseGraph(const TSharedPtr<FJsonObject>& InExtra, FMaterialGraph& OutGraph
 	}
 
 	bool bOk = true;
-	const FString InputsPath = JoinPath(InFieldPath, FieldInputs);
+	const FString InputsPath = JoinPath(InFieldPath, GFieldInputs);
 
-	if (const TSharedPtr<FJsonObject>* InputsObject = nullptr; InExtra->TryGetObjectField(FieldInputs, InputsObject))
+	if (const TSharedPtr<FJsonObject>* InputsObject = nullptr; InExtra->TryGetObjectField(GFieldInputs, InputsObject))
 	{
 		for (const auto& Pair : (*InputsObject)->Values)
 		{
@@ -488,15 +488,15 @@ bool ParseGraph(const TSharedPtr<FJsonObject>& InExtra, FMaterialGraph& OutGraph
 			OutGraph.PropertyInputs.Emplace(NormalizedKey, MoveTemp(Link));
 		}
 	}
-	else if (InExtra->HasField(FieldInputs))
+	else if (InExtra->HasField(GFieldInputs))
 	{
 		OutDiagnostics.Emplace(EForgeSeverity::Error, InputsPath, TEXT("`inputs` 必须是对象：键是材质属性名，值是连线"));
 		bOk = false;
 	}
 
-	const FString NodesPath = JoinPath(InFieldPath, FieldNodes);
+	const FString NodesPath = JoinPath(InFieldPath, GFieldNodes);
 
-	if (const TArray<TSharedPtr<FJsonValue>>* NodesArray = nullptr; InExtra->TryGetArrayField(FieldNodes, NodesArray))
+	if (const TArray<TSharedPtr<FJsonValue>>* NodesArray = nullptr; InExtra->TryGetArrayField(GFieldNodes, NodesArray))
 	{
 		int32 Index = 0;
 		for (const TSharedPtr<FJsonValue>& NodeValue : *NodesArray)
@@ -540,12 +540,12 @@ bool ParseGraph(const TSharedPtr<FJsonObject>& InExtra, FMaterialGraph& OutGraph
 				Node.Props = *PropsObject;
 			}
 
-			if (const TSharedPtr<FJsonObject>* NodeInputs = nullptr; (*NodeObject)->TryGetObjectField(FieldInputs, NodeInputs))
+			if (const TSharedPtr<FJsonObject>* NodeInputs = nullptr; (*NodeObject)->TryGetObjectField(GFieldInputs, NodeInputs))
 			{
 				for (const auto& Pair : (*NodeInputs)->Values)
 				{
 					const FString PinName(ASSETFORGE_JSON_KEY(Pair.Key));
-					const FString LinkPath = JoinPath(JoinPath(NodePath, FieldInputs), PinName);
+					const FString LinkPath = JoinPath(JoinPath(NodePath, GFieldInputs), PinName);
 
 					FMaterialLink Link;
 					if (!ParseLink(Pair.Value, Link, OutDiagnostics, LinkPath))
@@ -563,7 +563,7 @@ bool ParseGraph(const TSharedPtr<FJsonObject>& InExtra, FMaterialGraph& OutGraph
 			for (const auto& Pair : (*NodeObject)->Values)
 			{
 				const FString Key(ASSETFORGE_JSON_KEY(Pair.Key));
-				if (Key != TEXT("name") && Key != TEXT("class") && Key != TEXT("props") && Key != FieldInputs)
+				if (Key != TEXT("name") && Key != TEXT("class") && Key != TEXT("props") && Key != GFieldInputs)
 				{
 					OutDiagnostics.Emplace(
 						EForgeSeverity::Warning,
@@ -575,7 +575,7 @@ bool ParseGraph(const TSharedPtr<FJsonObject>& InExtra, FMaterialGraph& OutGraph
 			OutGraph.Nodes.Add(MoveTemp(Node));
 		}
 	}
-	else if (InExtra->HasField(FieldNodes))
+	else if (InExtra->HasField(GFieldNodes))
 	{
 		OutDiagnostics.Emplace(EForgeSeverity::Error, NodesPath, TEXT("`nodes` 必须是数组"));
 		bOk = false;
@@ -588,7 +588,7 @@ void WriteGraph(const FMaterialGraph& InGraph, TSharedPtr<FJsonObject>& OutExtra
 {
 	if (const TSharedPtr<FJsonObject> InputsObject = LinksToJson(InGraph.PropertyInputs))
 	{
-		OutExtra->SetObjectField(FieldInputs, InputsObject);
+		OutExtra->SetObjectField(GFieldInputs, InputsObject);
 	}
 
 	if (InGraph.Nodes.Num() == 0)
@@ -607,7 +607,7 @@ void WriteGraph(const FMaterialGraph& InGraph, TSharedPtr<FJsonObject>& OutExtra
 
 		if (const TSharedPtr<FJsonObject> NodeInputs = LinksToJson(Node.Inputs))
 		{
-			NodeObject->SetObjectField(FieldInputs, NodeInputs);
+			NodeObject->SetObjectField(GFieldInputs, NodeInputs);
 		}
 
 		if (Node.Props.IsValid() && Node.Props->Values.Num() > 0)
@@ -618,7 +618,7 @@ void WriteGraph(const FMaterialGraph& InGraph, TSharedPtr<FJsonObject>& OutExtra
 		NodesArray.Add(MakeShared<FJsonValueObject>(NodeObject));
 	}
 
-	OutExtra->SetArrayField(FieldNodes, NodesArray);
+	OutExtra->SetArrayField(GFieldNodes, NodesArray);
 }
 
 bool ReadGraph(UMaterial* InMaterial, FMaterialGraph& OutGraph, TArray<FForgeDiagnostic>& OutDiagnostics)
@@ -798,7 +798,7 @@ void CanonicalizeNames(FMaterialGraph& InOutGraph)
 		if (!bNamed[Index])
 		{
 			bNamed[Index] = true;
-			NewNames[Index] = FString::Printf(TEXT("%s%d"), IndexPinPrefix, OrphanIndex);
+			NewNames[Index] = FString::Printf(TEXT("%s%d"), GIndexPinPrefix, OrphanIndex);
 			++OrphanIndex;
 		}
 	}
@@ -833,7 +833,7 @@ void CanonicalizeNames(FMaterialGraph& InOutGraph)
 
 void ValidateGraph(FMaterialGraph& InOutGraph, TArray<FForgeDiagnostic>& OutDiagnostics, const FString& InFieldPath)
 {
-	const FString NodesPath = JoinPath(InFieldPath, FieldNodes);
+	const FString NodesPath = JoinPath(InFieldPath, GFieldNodes);
 
 	/** 类都解析出来之后，引用的输出引脚名要靠**源节点**的类来查，所以顺手记一张表。 */
 	TMap<FString, UMaterialExpression*> DefaultByName;
@@ -902,7 +902,7 @@ void ValidateGraph(FMaterialGraph& InOutGraph, TArray<FForgeDiagnostic>& OutDiag
 			// 引脚取决于属性或引用的资产（Custom 的输入数组、函数调用的函数签名），计划阶段问不出来。
 			OutDiagnostics.Emplace(
 				EForgeSeverity::Warning,
-				JoinPath(NodePath, FieldInputs),
+				JoinPath(NodePath, GFieldInputs),
 				FString::Printf(
 					TEXT("`%s` 的输入引脚由属性或引用的资产决定，计划阶段无法校验：连不上会在导入时报错"),
 					*ExpressionClass->GetName()));
@@ -925,7 +925,7 @@ void ValidateGraph(FMaterialGraph& InOutGraph, TArray<FForgeDiagnostic>& OutDiag
 
 			OutDiagnostics.Emplace(
 				EForgeSeverity::Error,
-				JoinPath(JoinPath(NodePath, FieldInputs), Pair.Key),
+				JoinPath(JoinPath(NodePath, GFieldInputs), Pair.Key),
 				FString::Printf(
 					TEXT("`%s` 上没有叫 `%s` 的输入引脚；可用：%s"),
 					*ExpressionClass->GetName(),
@@ -940,7 +940,7 @@ void ValidateGraph(FMaterialGraph& InOutGraph, TArray<FForgeDiagnostic>& OutDiag
 		const FMaterialNodeSpec& Node = InOutGraph.Nodes[Index];
 		for (const TPair<FString, FMaterialLink>& Pair : Node.Inputs)
 		{
-			const FString LinkPath = JoinPath(JoinPath(FString::Printf(TEXT("%s[%d]"), *NodesPath, Index), FieldInputs), Pair.Key);
+			const FString LinkPath = JoinPath(JoinPath(FString::Printf(TEXT("%s[%d]"), *NodesPath, Index), GFieldInputs), Pair.Key);
 
 			if (!SeenNames.Contains(Pair.Value.NodeName))
 			{
@@ -960,7 +960,7 @@ void ValidateGraph(FMaterialGraph& InOutGraph, TArray<FForgeDiagnostic>& OutDiag
 				{
 					OutDiagnostics.Emplace(
 						EForgeSeverity::Error,
-						JoinPath(LinkPath, FieldOutput),
+						JoinPath(LinkPath, GFieldOutput),
 						FString::Printf(
 							TEXT("节点 `%s` 上没有叫 `%s` 的输出引脚（留空表示第一个输出；多输出节点写 R/G/B/A 或它自己的引脚名）"),
 							*Pair.Value.NodeName,
@@ -987,7 +987,7 @@ void ValidateGraph(FMaterialGraph& InOutGraph, TArray<FForgeDiagnostic>& OutDiag
 		{
 			OutDiagnostics.Emplace(
 				EForgeSeverity::Error,
-				JoinPath(InFieldPath, FieldInputs),
+				JoinPath(InFieldPath, GFieldInputs),
 				FString::Printf(TEXT("材质属性连到了不存在的节点 `%s`"), *NodeName));
 		}
 	}
@@ -1010,7 +1010,7 @@ void ValidateGraph(FMaterialGraph& InOutGraph, TArray<FForgeDiagnostic>& OutDiag
 			Stack.Add(InOutGraph.Nodes[InIndex].Name);
 			OutDiagnostics.Emplace(
 				EForgeSeverity::Error,
-				JoinPath(InFieldPath, FieldNodes),
+				JoinPath(InFieldPath, GFieldNodes),
 				FString::Printf(TEXT("连线成环：%s；材质图必须是有向无环图"), *FString::Join(Stack, TEXT(" → "))));
 			Stack.Pop();
 			return false;

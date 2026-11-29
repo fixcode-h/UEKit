@@ -16,7 +16,7 @@
 namespace
 {
 	/** 一次 Next 里最多连着处理多少件不用等的事：写错的块（每次都 Done 却不前进）不能把编辑器卡死。 */
-	constexpr int32 MaxWorkPerNext = 512;
+	constexpr int32 GMaxWorkPerNext = 512;
 
 	const TCHAR* StatusWord(EGameTestStepStatus InStatus)
 	{
@@ -167,7 +167,7 @@ EGameTestFlowNext FGameTestFlow::Next(double InNowSeconds, FGameTestFlowLeaf& Ou
 		bFailurePending = false;
 		PropagateFailure(PendingFailureFrame, PendingFailureMessage, InNowSeconds, false);
 	}
-	for (int32 Work = 0; Work < MaxWorkPerNext; ++Work)
+	for (int32 Work = 0; Work < GMaxWorkPerNext; ++Work)
 	{
 		if (bFinished)
 		{

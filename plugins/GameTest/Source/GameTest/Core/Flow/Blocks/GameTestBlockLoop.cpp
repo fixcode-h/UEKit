@@ -32,9 +32,9 @@ namespace
 	};
 
 	/** 写了正数时的上限，只防手误；要更多轮写 0（不限） */
-	constexpr int32 LoopMaxLimit = 1000000;
+	constexpr int32 GLoopMaxLimit = 1000000;
 	/** 条目没生成时最多等多久（秒）：滚过去后列表下一帧才生成控件，慢的界面要几帧。 */
-	constexpr double EntryWaitSeconds = 3.0;
+	constexpr double GEntryWaitSeconds = 3.0;
 
 	struct FLoopData : FGameTestNodeData
 	{
@@ -127,9 +127,9 @@ namespace
 				FString Text;
 				if (Data->Times->TryGetNumber(Number))
 				{
-					if (Number < 0 || Number > LoopMaxLimit)
+					if (Number < 0 || Number > GLoopMaxLimit)
 					{
-						Sink.Error(TEXT("bad_type"), FString::Printf(TEXT("times 要在 0–%d 之间"), LoopMaxLimit));
+						Sink.Error(TEXT("bad_type"), FString::Printf(TEXT("times 要在 0–%d 之间"), GLoopMaxLimit));
 					}
 				}
 				else if (!Data->Times->TryGetString(Text))
@@ -183,11 +183,11 @@ namespace
 			// max：0 或不写 = 不限轮数（用户 2026-11-19 定）。不限时靠整块的 timeoutMs 或面板的「停止」收住，
 			// 每轮至少让出一帧，不会卡住编辑器。
 			Json.TryGetNumberField(TEXT("max"), Data->Max);
-			if (Data->Max < 0 || Data->Max > LoopMaxLimit)
+			if (Data->Max < 0 || Data->Max > GLoopMaxLimit)
 			{
-				Sink.Error(TEXT("bad_type"), FString::Printf(TEXT("max 要在 0–%d 之间（0 = 不限），写的是 %d"), LoopMaxLimit, Data->Max));
+				Sink.Error(TEXT("bad_type"), FString::Printf(TEXT("max 要在 0–%d 之间（0 = 不限），写的是 %d"), GLoopMaxLimit, Data->Max));
 			}
-			Data->Max = FMath::Clamp(Data->Max, 0, LoopMaxLimit);
+			Data->Max = FMath::Clamp(Data->Max, 0, GLoopMaxLimit);
 			Json.TryGetNumberField(TEXT("gapMs"), Data->GapMs);
 			Data->GapMs = FMath::Clamp(Data->GapMs, 0, 600000);
 			FString OnMax;
@@ -426,7 +426,7 @@ namespace
 					OutError = FString::Printf(TEXT("times 取不到整数：%s"), Value.IsUnresolved() ? *Value.GetString() : *Value.ToDisplay());
 					return false;
 				}
-				InState.Count = FMath::Clamp(FMath::FloorToInt(Number), 0, LoopMaxLimit);
+				InState.Count = FMath::Clamp(FMath::FloorToInt(Number), 0, GLoopMaxLimit);
 			}
 			else if (InData.Mode == ELoopMode::In)
 			{
@@ -483,7 +483,7 @@ namespace
 				{
 					InState.ContainerWaitSince = InNowSeconds;
 				}
-				if (InNowSeconds - InState.ContainerWaitSince < EntryWaitSeconds)
+				if (InNowSeconds - InState.ContainerWaitSince < GEntryWaitSeconds)
 				{
 					OutWait = true;
 					return true;
@@ -515,13 +515,13 @@ namespace
 						InState.EntryWaitSince = InNowSeconds;
 						List->ScrollIndexIntoView(InState.Iter);
 					}
-					if (InNowSeconds - InState.EntryWaitSince < EntryWaitSeconds)
+					if (InNowSeconds - InState.EntryWaitSince < GEntryWaitSeconds)
 					{
 						OutWait = true;
 						return true;
 					}
 				}
-				OutError = FString::Printf(TEXT("%s 的第 %d 个条目滚过去 %.0f 秒还没生成控件"), *GameTestHandlers::DescribeTarget(InState.Container), InState.Iter + 1, EntryWaitSeconds);
+				OutError = FString::Printf(TEXT("%s 的第 %d 个条目滚过去 %.0f 秒还没生成控件"), *GameTestHandlers::DescribeTarget(InState.Container), InState.Iter + 1, GEntryWaitSeconds);
 				return false;
 			}
 			InState.EntryWaitSince = -1.0;

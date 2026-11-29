@@ -45,10 +45,10 @@
 namespace
 {
 	/** 最后一步之后高亮还留多久：run 结束时不会"啪"地消失，让人来得及看最后一眼。 */
-	constexpr double HighlightLingerSeconds = 2.5;
+	constexpr double GHighlightLingerSeconds = 2.5;
 
 	/** 高亮层的 Z 序：盖在游戏自己的 UMG 之上（UMG 的 zOrder 通常是个位数）。 */
-	constexpr int32 HighlightZOrder = 1000;
+	constexpr int32 GHighlightZOrder = 1000;
 
 	const FLinearColor HighlightSuccessColor(0.35f, 1.0f, 0.45f, 1.0f);
 	const FLinearColor HighlightFailureColor(1.0f, 0.35f, 0.35f, 1.0f);
@@ -376,7 +376,7 @@ void UGameTestSubsystem::UpdateHighlight(double InNowSeconds)
 					SNew(SGameTestHighlightOverlay).Paint(Highlight->Paint)
 				];
 
-			ViewportClient->AddViewportWidgetContent(Highlight->Overlay.ToSharedRef(), HighlightZOrder);
+			ViewportClient->AddViewportWidgetContent(Highlight->Overlay.ToSharedRef(), GHighlightZOrder);
 			Highlight->Viewport = ViewportClient;
 		}
 
@@ -400,7 +400,7 @@ void UGameTestSubsystem::UpdateHighlight(double InNowSeconds)
 
 		HighlightedSerial = Serial;
 		Highlight->Paint->bSucceeded = Runner->WasTouchSuccessful();
-		Highlight->ExpiresAt = InNowSeconds + HighlightLingerSeconds;
+		Highlight->ExpiresAt = InNowSeconds + GHighlightLingerSeconds;
 	}
 
 	// 到点了就摘掉：覆盖层只在"还有东西可看"的时候存在。

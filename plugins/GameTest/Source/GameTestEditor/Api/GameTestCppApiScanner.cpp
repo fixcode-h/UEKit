@@ -21,7 +21,7 @@
 namespace
 {
 	/** 项目接口名的前缀：脚本里一眼分得清自带接口和项目接口。 */
-	const TCHAR* const ProjectPrefix = TEXT("项目.");
+	const TCHAR* const GProjectPrefix = TEXT("项目.");
 
 	FString NormalizeFolder(FString InFolder)
 	{
@@ -212,7 +212,7 @@ TSharedRef<FJsonObject> GameTestCppApiScanner::Scan(const TArray<FString>& InFol
 				RejectedItems.Add(MakeShared<FJsonValueObject>(Rejected(*Class, *Function, Why)));
 				continue;
 			}
-			const FString Name = FString::Printf(TEXT("%s%s.%s"), ProjectPrefix, *Short, *Function->GetName());
+			const FString Name = FString::Printf(TEXT("%s%s.%s"), GProjectPrefix, *Short, *Function->GetName());
 			if (Names.Contains(Name))
 			{
 				RejectedItems.Add(MakeShared<FJsonValueObject>(Rejected(*Class, *Function,

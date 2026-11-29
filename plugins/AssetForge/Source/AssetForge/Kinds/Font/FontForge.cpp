@@ -29,18 +29,18 @@ namespace FontForge
 namespace
 {
 	/** 配置里 root.children[i] 的扩展字段——它们不是资产属性，管道不认识、只负责保留。 */
-	const TCHAR* const FaceSourceField = TEXT("source");
-	const TCHAR* const FaceTypefaceField = TEXT("typeface");
+	const TCHAR* const GFaceSourceField = TEXT("source");
+	const TCHAR* const GFaceTypefaceField = TEXT("typeface");
 
 	/** root.class / children[i].class 的短名写法；解析时补上脚本前缀。 */
-	const TCHAR* const FontClassShort = TEXT("Font");
-	const TCHAR* const FontFaceClassShort = TEXT("FontFace");
-	const TCHAR* const EngineScriptPrefix = TEXT("/Script/Engine.");
+	const TCHAR* const GFontClassShort = TEXT("Font");
+	const TCHAR* const GFontFaceClassShort = TEXT("FontFace");
+	const TCHAR* const GEngineScriptPrefix = TEXT("/Script/Engine.");
 
-	const TCHAR* const CompositeFontProperty = TEXT("CompositeFont");
-	const TCHAR* const LegacyFontNameProperty = TEXT("LegacyFontName");
-	const TCHAR* const SourceFilenameProperty = TEXT("SourceFilename");
-	const TCHAR* const FontCacheTypeProperty = TEXT("FontCacheType");
+	const TCHAR* const GCompositeFontProperty = TEXT("CompositeFont");
+	const TCHAR* const GLegacyFontNameProperty = TEXT("LegacyFontName");
+	const TCHAR* const GSourceFilenameProperty = TEXT("SourceFilename");
+	const TCHAR* const GFontCacheTypeProperty = TEXT("FontCacheType");
 
 	/** 关键参数：导出时显式写出来（哪怕等于默认），归一化时也不许删。 */
 	const TArray<FName>& FontKeyPropertyNames()
@@ -65,13 +65,13 @@ namespace
 	 */
 	const TArray<FName>& FontExcludedPropertyNames()
 	{
-		static const TArray<FName> Names = { FName(CompositeFontProperty), FName(LegacyFontNameProperty) };
+		static const TArray<FName> Names = { FName(GCompositeFontProperty), FName(GLegacyFontNameProperty) };
 		return Names;
 	}
 
 	const TArray<FName>& FaceExcludedPropertyNames()
 	{
-		static const TArray<FName> Names = { FName(SourceFilenameProperty) };
+		static const TArray<FName> Names = { FName(GSourceFilenameProperty) };
 		return Names;
 	}
 
@@ -133,7 +133,7 @@ namespace
 		FString FullName = InClassName;
 		if (!FullName.StartsWith(TEXT("/")))
 		{
-			FullName = FString(EngineScriptPrefix) + FullName;
+			FullName = FString(GEngineScriptPrefix) + FullName;
 		}
 
 		UClass* Class = LoadClass<UObject>(nullptr, *FullName);
@@ -224,7 +224,7 @@ namespace
 	/** 把 UFont 读成节点（导出方向；导入时比对当前状态也读它）。 */
 	void ReadFontRootInto(const UFont* InFont, FForgeNode& OutNode, TArray<FForgeDiagnostic>& OutDiagnostics)
 	{
-		OutNode.ClassName = FontClassShort;
+		OutNode.ClassName = GFontClassShort;
 		OutNode.Name = InFont->GetName();
 		ForgePropertyCodec::ExportDeltaProperties(
 			InFont, OutNode.Props, OutDiagnostics, TEXT("root.props"), &FontExcludedPropertyNames());
@@ -236,7 +236,7 @@ namespace
 	/** 把 UFontFace 读成节点（source 写回扩展字段；调用方补 typeface 名）。 */
 	void ReadFaceInto(const UFontFace* InFace, const FString& InNodePath, FForgeNode& OutNode, TArray<FForgeDiagnostic>& OutDiagnostics)
 	{
-		OutNode.ClassName = FontFaceClassShort;
+		OutNode.ClassName = GFontFaceClassShort;
 		OutNode.Name = InFace->GetName();
 
 		const FString PropsPath = FString::Printf(TEXT("%s.props"), *InNodePath);
@@ -252,7 +252,7 @@ namespace
 			{
 				OutNode.Extra = MakeShared<FJsonObject>();
 			}
-			OutNode.Extra->SetStringField(FaceSourceField, ForgePaths::MakeProjectRelative(InFace->SourceFilename));
+			OutNode.Extra->SetStringField(GFaceSourceField, ForgePaths::MakeProjectRelative(InFace->SourceFilename));
 		}
 	}
 
@@ -307,8 +307,8 @@ namespace
 
 		if (InNode.Extra.IsValid())
 		{
-			InNode.Extra->TryGetStringField(FaceTypefaceField, OutSpec.TypefaceName);
-			InNode.Extra->TryGetStringField(FaceSourceField, OutSpec.SourceConfig);
+			InNode.Extra->TryGetStringField(GFaceTypefaceField, OutSpec.TypefaceName);
+			InNode.Extra->TryGetStringField(GFaceSourceField, OutSpec.SourceConfig);
 		}
 
 		if (OutSpec.TypefaceName.IsEmpty())
@@ -717,7 +717,7 @@ bool ExportAsset(const FString& InAssetPath, FForgeDocument& OutDocument, FForge
 		{
 			Child.Extra = MakeShared<FJsonObject>();
 		}
-		Child.Extra->SetStringField(FaceTypefaceField, Entry.Name.ToString());
+		Child.Extra->SetStringField(GFaceTypefaceField, Entry.Name.ToString());
 	}
 
 	OutReport.bSucceeded = true;
@@ -759,7 +759,7 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 			}
 
 			OutReport.AddError(FString::Printf(TEXT("root.props.%s"), *Key),
-				Key == LegacyFontNameProperty
+				Key == GLegacyFontNameProperty
 					? TEXT("FName 属性不被 JSON 属性通道支持；字体面的选择走 UMG 里的 Typeface 名")
 					: TEXT("字体结构由 children 表达；不要在 props 里直接写复合字体"));
 		}
@@ -770,7 +770,7 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 		FString CacheType;
 		if (InDocument.Root.Props.IsValid())
 		{
-			InDocument.Root.Props->TryGetStringField(FontCacheTypeProperty, CacheType);
+			InDocument.Root.Props->TryGetStringField(GFontCacheTypeProperty, CacheType);
 		}
 
 		if (!CacheType.Equals(TEXT("Runtime"), ESearchCase::IgnoreCase))

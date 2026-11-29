@@ -30,9 +30,9 @@
 
 namespace
 {
-	constexpr int32 VarsDefaultLimit = 60;
-	constexpr int32 VarsMaxLimit = 200;
-	constexpr int32 VarsMaxChars = 12000;
+	constexpr int32 GVarsDefaultLimit = 60;
+	constexpr int32 GVarsMaxLimit = 200;
+	constexpr int32 GVarsMaxChars = 12000;
 
 	/** 要列的对象：类一定有，实例只有游戏开着（或范围本身是实例）时有。 */
 	struct FOwner
@@ -564,11 +564,11 @@ namespace GameTestRpcScript
 		OutResult->SetObjectField(TEXT("owner"), OwnerJson);
 
 		// 分页跨组：先按 offset / limit 取条目，再把条目放回各自的组（空组不输出）
-		int32 Offset = 0, Limit = VarsDefaultLimit;
+		int32 Offset = 0, Limit = GVarsDefaultLimit;
 		InArgs->TryGetNumberField(TEXT("offset"), Offset);
 		InArgs->TryGetNumberField(TEXT("limit"), Limit);
 		Offset = FMath::Max(0, Offset);
-		Limit = FMath::Clamp(Limit, 1, VarsMaxLimit);
+		Limit = FMath::Clamp(Limit, 1, GVarsMaxLimit);
 		TArray<TArray<TSharedPtr<FJsonValue>>> PerGroup;
 		PerGroup.SetNum(Collect.Groups.Num());
 		int32 Chars = 0, Taken = 0, Index = Offset;
@@ -577,7 +577,7 @@ namespace GameTestRpcScript
 		{
 			const FEntry& Entry = Collect.Entries[Index];
 			Chars += GameTestJson::ToCompactString(Entry.Json).Len();
-			if (Chars > VarsMaxChars && Taken > 0)
+			if (Chars > GVarsMaxChars && Taken > 0)
 			{
 				bTruncated = true;
 				break;

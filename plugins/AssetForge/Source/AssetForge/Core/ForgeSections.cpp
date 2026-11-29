@@ -9,7 +9,7 @@ namespace ForgeSections
 namespace
 {
 	/** 头段里固定排在最前的字段，按这个顺序写（`$schema` 是给编辑器的格式指针，和内容无关，放最前不打扰后面的头字段）。 */
-	const TCHAR* const FixedHeaderFields[] = {
+	const TCHAR* const GFixedHeaderFields[] = {
 		TEXT("$schema"),
 		TEXT("//"),
 		TEXT("kind"),
@@ -21,7 +21,7 @@ namespace
 
 	bool IsFixedHeaderField(const FString& InKey)
 	{
-		for (const TCHAR* Field : FixedHeaderFields)
+		for (const TCHAR* Field : GFixedHeaderFields)
 		{
 			if (InKey.Equals(Field, ESearchCase::CaseSensitive))
 			{
@@ -46,7 +46,7 @@ namespace
 	TSharedPtr<FJsonObject> HeaderOf(const TSharedPtr<FJsonObject>& InDocument, const TArray<FString>& InBodySections)
 	{
 		const TSharedPtr<FJsonObject> Header = MakeShared<FJsonObject>();
-		for (const TCHAR* Field : FixedHeaderFields)
+		for (const TCHAR* Field : GFixedHeaderFields)
 		{
 			if (const TSharedPtr<FJsonValue> Value = ValueOf(InDocument, Field); Value.IsValid())
 			{

@@ -12,9 +12,9 @@
 namespace
 {
 	/** 一次读表最多列多少项：条件、取值用不到更多，免得大表拖慢每帧判断。 */
-	constexpr int32 MaxFields = 200;
+	constexpr int32 GMaxFields = 200;
 	/** Lua 函数调用的时限（毫秒）：脚本里调的应该是马上返回的函数，死循环由 UELink 的钩子中止。 */
-	constexpr int32 CallTimeoutMs = 10000;
+	constexpr int32 GCallTimeoutMs = 10000;
 
 	TSharedRef<FJsonObject> BaseArgs(UWorld* InWorld, UObject* InSelf)
 	{
@@ -167,7 +167,7 @@ bool GameTestLuaBridge::Read(UWorld* InWorld, UObject* InSelf, const TArray<TSha
 	}
 	const TSharedRef<FJsonObject> Args = BaseArgs(InWorld, InSelf);
 	Args->SetArrayField(TEXT("keys"), InKeys);
-	Args->SetNumberField(TEXT("limit"), MaxFields);
+	Args->SetNumberField(TEXT("limit"), GMaxFields);
 	Args->SetBoolField(TEXT("functions"), bInFunctions);
 	TSharedPtr<FJsonObject> Out;
 	if (!FAgentPanelBridge::Get().CallOp(TEXT("lua.get"), Args, Out, OutError))
@@ -252,7 +252,7 @@ bool GameTestLuaBridge::Call(UWorld* InWorld, UObject* InSelf, const FString& In
 	Args->SetArrayField(TEXT("args"), InArgs);
 	// 实例表上的函数按方法调：Lua 里写的是 self:Fn()
 	Args->SetBoolField(TEXT("self"), InSelf != nullptr && InModule.IsEmpty());
-	Args->SetNumberField(TEXT("timeoutMs"), CallTimeoutMs);
+	Args->SetNumberField(TEXT("timeoutMs"), GCallTimeoutMs);
 	TSharedPtr<FJsonObject> Out;
 	if (!FAgentPanelBridge::Get().CallOp(TEXT("lua.call"), Args, Out, OutError))
 	{
