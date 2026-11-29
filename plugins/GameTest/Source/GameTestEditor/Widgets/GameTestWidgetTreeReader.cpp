@@ -20,9 +20,9 @@
 namespace
 {
 	/** 返回最多这么多字（协议：读结构的最多 12000 字），超了截断、标 truncated。 */
-	constexpr int32 MaxChars = 12000;
+	constexpr int32 GMaxChars = 12000;
 	/** 子类 WBP 继承父类的控件树时最多往上找几层。 */
-	constexpr int32 MaxParentHops = 8;
+	constexpr int32 GMaxParentHops = 8;
 
 	FString StripClassSuffix(FString InName)
 	{
@@ -38,7 +38,7 @@ namespace
 	UWidgetTree* TreeOf(UWidgetBlueprint* InBlueprint, UWidgetBlueprint*& OutOwner)
 	{
 		UWidgetBlueprint* Current = InBlueprint;
-		for (int32 Hop = 0; Current != nullptr && Hop < MaxParentHops; ++Hop)
+		for (int32 Hop = 0; Current != nullptr && Hop < GMaxParentHops; ++Hop)
 		{
 			if (Current->WidgetTree != nullptr && Current->WidgetTree->RootWidget != nullptr)
 			{
@@ -283,7 +283,7 @@ bool GameTestWidgetTreeReader::Read(const FGameTestWidgetTreeQuery& InQuery, TSh
 			FString Value;
 			Size += Pair.Value.IsValid() && Pair.Value->TryGetString(Value) ? Value.Len() : 8;
 		}
-		if (Chars + Size > MaxChars && Nodes.Num() > 0)
+		if (Chars + Size > GMaxChars && Nodes.Num() > 0)
 		{
 			bTruncated = true;
 			break;

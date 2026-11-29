@@ -19,7 +19,7 @@
 namespace
 {
 	/** 示例里配套 GameTest 场景的子目录（`_` 开头：留在配置根里时 AssetForge 不把它当配置扫） */
-	const TCHAR* const GameTestSubDir = TEXT("_GameTest");
+	const TCHAR* const GGameTestSubDir = TEXT("_GameTest");
 
 	FString RecordPath()
 	{
@@ -174,7 +174,7 @@ namespace ForgeSamples
 		const FString ConfigTestDir = ForgePipeline::GetConfigRootDir() / TEXT("Test");
 		const bool bGameTest = IsGameTestEnabled();
 		const FString GameTestDir = bGameTest ? ResolveGameTestRoot() / TEXT("AssetForgeSample") : FString();
-		const FString GameTestPrefix = FString(GameTestSubDir) + TEXT("/");
+		const FString GameTestPrefix = FString(GGameTestSubDir) + TEXT("/");
 
 		TMap<FString, FString> Record = LoadRecord();
 		int32 Written = 0;

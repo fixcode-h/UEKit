@@ -38,10 +38,10 @@ namespace
 	};
 
 	/** 约 1 分钟（60 帧/秒）的环形缓冲，每条几十字节，总共几百 KB */
-	constexpr int32 Capacity = 3600;
-	constexpr double IdleSeconds = 10.0;
+	constexpr int32 GCapacity = 3600;
+	constexpr double GIdleSeconds = 10.0;
 	/** 读内存要进系统调用：不每帧读，隔 0.25 秒读一次，中间的帧沿用上一次的值 */
-	constexpr double MemEvery = 0.25;
+	constexpr double GMemEvery = 0.25;
 
 	class FPerfLive
 	{
@@ -66,7 +66,7 @@ namespace
 		TSharedPtr<FJsonObject> Read(uint64 Since, int32 Limit)
 		{
 			TSharedPtr<FJsonObject> R = MakeShared<FJsonObject>();
-			const uint64 Oldest = Seq > (uint64)Capacity ? Seq - Capacity : 0;
+			const uint64 Oldest = Seq > (uint64)GCapacity ? Seq - GCapacity : 0;
 			uint64 From = FMath::Max(Since, Oldest);
 			// 一次最多给 Limit 帧：落后太多时只给最近的，网页不需要补齐历史
 			if (Seq - From > (uint64)Limit)
@@ -77,7 +77,7 @@ namespace
 			const double Now = FPlatformTime::Seconds();
 			for (uint64 I = From; I < Seq; ++I)
 			{
-				const FSample& S = Ring[I % Capacity];
+				const FSample& S = Ring[I % GCapacity];
 				// 时间给「距现在多少秒前」：网页不用知道 UE 进程的时钟
 				At.Add(MakeShared<FJsonValueNumber>(FMath::RoundToDouble((S.At - Now) * 1000.0) / 1000.0));
 				auto Ms = [](float V) { return MakeShared<FJsonValueNumber>(FMath::RoundToDouble(V * 100.0) / 100.0); };
@@ -129,7 +129,7 @@ namespace
 		}
 
 	private:
-		FSample Ring[Capacity];
+		FSample Ring[GCapacity];
 		uint64 Seq = 0;
 		FDelegateHandle Handle;
 		double LastPoll = 0;
@@ -148,19 +148,19 @@ namespace
 		void OnEndFrame()
 		{
 			const double Now = FPlatformTime::Seconds();
-			if (Now - LastPoll > IdleSeconds)
+			if (Now - LastPoll > GIdleSeconds)
 			{
 				// 没人看了：摘掉回调，下次有人来取再挂上（缓冲留着，重新开始时游标接着往后走）
 				FCoreDelegates::OnEndFrame.Remove(Handle);
 				Handle.Reset();
 				return;
 			}
-			if (Now - LastMemAt >= MemEvery)
+			if (Now - LastMemAt >= GMemEvery)
 			{
 				LastMemAt = Now;
 				LastMemMB = (float)((double)FPlatformMemory::GetStats().UsedPhysical / (1024.0 * 1024.0));
 			}
-			FSample& S = Ring[Seq % Capacity];
+			FSample& S = Ring[Seq % GCapacity];
 			S.At = Now;
 			S.Frame = (float)(FApp::GetDeltaTime() * 1000.0);
 			// 和 stat unit 读的是同一批变量（引擎里 FStatUnitData），单位是周期数
@@ -187,7 +187,7 @@ void AgentPanel::RegisterPerfOps(FAgentPanelBridge& Bridge)
 		L.Touch();
 		double Since = 0;
 		A->TryGetNumberField(TEXT("since"), Since);
-		TSharedPtr<FJsonObject> R = L.Read((uint64)FMath::Max(0.0, Since), FMath::Clamp(Int(A, TEXT("limit"), 600), 1, Capacity));
+		TSharedPtr<FJsonObject> R = L.Read((uint64)FMath::Max(0.0, Since), FMath::Clamp(Int(A, TEXT("limit"), 600), 1, GCapacity));
 		for (const auto& P : R->Values)
 		{
 			Out->SetField(FString(*P.Key), P.Value);

@@ -22,28 +22,28 @@ namespace
 		return Held;
 	}
 
-	bool bSendingSynthetic = false;
+	bool GIsSendingSynthetic = false;
 
 	/**
 	 * 虚拟光标（1.2.3 起默认开）：回放的光标位置只记在这里、带进发给 Slate 的事件，不调 SetCursorPos，
 	 * 系统光标留给人用。run 的点击方式是 pointer（真实鼠标）时关掉，照旧移真实光标。
 	 */
-	bool bVirtualCursor = true;
-	TOptional<FVector2D> VirtualCursorPos;
+	bool GUseVirtualCursor = true;
+	TOptional<FVector2D> GVirtualCursorPos;
 
 	/** 鼠标事件该用的位置：虚拟光标摆过就用它，否则用真实光标。 */
 	FVector2D CursorForEvents(const FSlateApplication& InApp)
 	{
-		return bVirtualCursor && VirtualCursorPos.IsSet() ? VirtualCursorPos.GetValue() : FVector2D(InApp.GetCursorPos());
+		return GUseVirtualCursor && GVirtualCursorPos.IsSet() ? GVirtualCursorPos.GetValue() : FVector2D(InApp.GetCursorPos());
 	}
 
 	/** 把光标摆到 InPosition：虚拟时只记下来，真实时移系统光标。返回移动前的位置（移动事件要用）。 */
 	FVector2D PlaceCursor(FSlateApplication& InApp, const FVector2D& InPosition)
 	{
 		const FVector2D Last = CursorForEvents(InApp);
-		if (bVirtualCursor)
+		if (GUseVirtualCursor)
 		{
-			VirtualCursorPos = InPosition;
+			GVirtualCursorPos = InPosition;
 		}
 		else
 		{
@@ -55,8 +55,8 @@ namespace
 	/** 发合成事件期间置位，录制器看到就跳过；作用域结束自动复位，提前返回也不会漏。 */
 	struct FSyntheticScope
 	{
-		FSyntheticScope() { bSendingSynthetic = true; }
-		~FSyntheticScope() { bSendingSynthetic = false; }
+		FSyntheticScope() { GIsSendingSynthetic = true; }
+		~FSyntheticScope() { GIsSendingSynthetic = false; }
 	};
 
 	/**
@@ -122,7 +122,7 @@ bool GameTestInput::MoveCursor(UWorld& InWorld, const FVector2D& InNormalizedPoi
 		FSlateApplication& App = FSlateApplication::Get();
 		const FSyntheticScope Scope;
 		const FVector2D LastPosition = PlaceCursor(App, AbsolutePosition);
-		if (bVirtualCursor)
+		if (GUseVirtualCursor)
 		{
 			// 虚拟光标没有系统光标移动带出来的事件：补一次移动，悬停、游戏里读鼠标事件的逻辑才看得到新位置
 			const FPointerEvent Move(
@@ -134,7 +134,7 @@ bool GameTestInput::MoveCursor(UWorld& InWorld, const FVector2D& InNormalizedPoi
 	OutScreenPosition = AbsolutePosition;
 
 	OutMessage = FString::Printf(TEXT("%s到视口归一化 (%.2f, %.2f) → 屏幕 (%.0f, %.0f)；视口 %.0f×%.0f"),
-		bVirtualCursor ? TEXT("虚拟光标已移") : TEXT("光标已移"), Clamped.X, Clamped.Y, AbsolutePosition.X, AbsolutePosition.Y, LocalSize.X, LocalSize.Y);
+		GUseVirtualCursor ? TEXT("虚拟光标已移") : TEXT("光标已移"), Clamped.X, Clamped.Y, AbsolutePosition.X, AbsolutePosition.Y, LocalSize.X, LocalSize.Y);
 	return true;
 }
 
@@ -343,13 +343,13 @@ bool GameTestInput::SendSelectAll(FString& OutMessage)
 
 void GameTestInput::SetVirtualCursor(bool bInVirtual)
 {
-	bVirtualCursor = bInVirtual;
-	VirtualCursorPos.Reset();
+	GUseVirtualCursor = bInVirtual;
+	GVirtualCursorPos.Reset();
 }
 
 bool GameTestInput::IsVirtualCursor()
 {
-	return bVirtualCursor;
+	return GUseVirtualCursor;
 }
 
 void GameTestInput::ReleaseHeldKeys()
@@ -365,7 +365,7 @@ void GameTestInput::ReleaseHeldKeys()
 
 bool GameTestInput::IsSendingSynthetic()
 {
-	return bSendingSynthetic;
+	return GIsSendingSynthetic;
 }
 
 FString GameTestInput::DescribeHeldKeys()

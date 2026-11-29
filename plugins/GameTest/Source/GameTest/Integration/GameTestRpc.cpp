@@ -39,15 +39,15 @@ namespace
 {
 	// 返回长度的上限（和面板 ADR 0067 一致）：默认 4000 字，读结构的（快照、报告）最多 12000 字，
 	// 超了把完整内容写进 Saved/GameTest/responses/，只回路径。
-	constexpr int32 DefaultMaxChars = 4000;
-	constexpr int32 StructureMaxChars = 12000;
-	constexpr int32 DefaultPageSize = 200;
-	constexpr int32 DefaultJobSteps = 50;
+	constexpr int32 GDefaultMaxChars = 4000;
+	constexpr int32 GStructureMaxChars = 12000;
+	constexpr int32 GDefaultPageSize = 200;
+	constexpr int32 GDefaultJobSteps = 50;
 
-	TArray<FString> RegisteredOps;
-	FDelegateHandle JobHandle;
-	FDelegateHandle RecordHandle;
-	FDelegateHandle FlowHandle;
+	TArray<FString> GRegisteredOps;
+	FDelegateHandle GJobHandle;
+	FDelegateHandle GRecordHandle;
+	FDelegateHandle GFlowHandle;
 
 	FString RpcStr(const TSharedPtr<FJsonObject>& Args, const TCHAR* Name)
 	{
@@ -180,7 +180,7 @@ namespace
 		{
 			return false;
 		}
-		Out = Capped(Subsystem->BuildActionsJson(), TEXT("actions"), StructureMaxChars);
+		Out = Capped(Subsystem->BuildActionsJson(), TEXT("actions"), GStructureMaxChars);
 		return true;
 	}
 
@@ -195,7 +195,7 @@ namespace
 		const TSharedPtr<FJsonObject> All = Subsystem->BuildScenariosJson();
 		const FString Query = RpcStr(Args, TEXT("query"));
 		const int32 Offset = FMath::Max(0, Int(Args, TEXT("offset"), 0));
-		const int32 Limit = FMath::Clamp(Int(Args, TEXT("limit"), DefaultPageSize), 1, 1000);
+		const int32 Limit = FMath::Clamp(Int(Args, TEXT("limit"), GDefaultPageSize), 1, 1000);
 
 		TArray<TSharedPtr<FJsonValue>> Matched;
 		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
@@ -228,7 +228,7 @@ namespace
 		Out->SetArrayField(TEXT("scenarios"), Page);
 		Out->SetNumberField(TEXT("total"), Matched.Num());
 		Out->SetNumberField(TEXT("offset"), Offset);
-		Out = Capped(Out, TEXT("scenarios"), StructureMaxChars);
+		Out = Capped(Out, TEXT("scenarios"), GStructureMaxChars);
 		return true;
 	}
 
@@ -279,7 +279,7 @@ namespace
 		Out->SetStringField(TEXT("batchId"), Result->GetStringField(TEXT("batchId")));
 		Out->SetNumberField(TEXT("scenarios"), Scenarios.Num());
 		Out->SetStringField(TEXT("hint"), TEXT("批量在后台一个接一个跑：进度和每个场景的结果在 gt.job 的 batch 里（也推送 gt.job 事件），某个场景的细节用 gt.report 查它的 runId"));
-		Out = Capped(Out, TEXT("run"), DefaultMaxChars);
+		Out = Capped(Out, TEXT("run"), GDefaultMaxChars);
 		return true;
 	}
 
@@ -437,14 +437,14 @@ namespace
 				Error = Started.IsValid() && Started->TryGetStringField(TEXT("error"), Reason) ? Reason : TEXT("步骤没能开始");
 				return false;
 			}
-			Out = Capped(Started, TEXT("step"), StructureMaxChars);
+			Out = Capped(Started, TEXT("step"), GStructureMaxChars);
 			return true;
 		}
 
 		TSharedPtr<FJsonObject> Result;
 		Subsystem->RunStepInline(StepJson, Result);
 		// 步骤本身失败（断言没过）是业务结论，照常返回 ok=false 和原因；超长的（快照）写文件。
-		Out = Capped(Result, TEXT("step"), StructureMaxChars);
+		Out = Capped(Result, TEXT("step"), GStructureMaxChars);
 		return true;
 	}
 
@@ -455,8 +455,8 @@ namespace
 		{
 			return false;
 		}
-		const int32 Keep = FMath::Clamp(Int(Args, TEXT("steps"), DefaultJobSteps), 0, 500);
-		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), StructureMaxChars);
+		const int32 Keep = FMath::Clamp(Int(Args, TEXT("steps"), GDefaultJobSteps), 0, 500);
+		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), GStructureMaxChars);
 		return true;
 	}
 
@@ -467,7 +467,7 @@ namespace
 		{
 			return false;
 		}
-		Out = Capped(Subsystem->BuildRunsJson(), TEXT("runs"), DefaultMaxChars);
+		Out = Capped(Subsystem->BuildRunsJson(), TEXT("runs"), GDefaultMaxChars);
 		return true;
 	}
 
@@ -506,7 +506,7 @@ namespace
 			Error = FString::Printf(TEXT("运行 %s 还没有报告，稍后再查"), *RunId);
 			return false;
 		}
-		Out = Capped(*ReportJson, TEXT("report"), StructureMaxChars);
+		Out = Capped(*ReportJson, TEXT("report"), GStructureMaxChars);
 		return true;
 	}
 
@@ -612,14 +612,14 @@ namespace
 		{
 			return false;
 		}
-		Out = Capped(Out, TEXT("record"), DefaultMaxChars);
+		Out = Capped(Out, TEXT("record"), GDefaultMaxChars);
 		return true;
 	}
 
 	bool RecordStatus(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		const int32 Last = FMath::Clamp(Int(Args, TEXT("last"), 10), 0, 50);
-		Out = Capped(FGameTestRecorder::Get().DescribeStatus(Last), TEXT("record"), DefaultMaxChars);
+		Out = Capped(FGameTestRecorder::Get().DescribeStatus(Last), TEXT("record"), GDefaultMaxChars);
 		return true;
 	}
 
@@ -635,7 +635,7 @@ namespace
 		{
 			return false;
 		}
-		Out = Capped(Result, TEXT("inspect"), DefaultMaxChars);
+		Out = Capped(Result, TEXT("inspect"), GDefaultMaxChars);
 		return true;
 	}
 
@@ -688,7 +688,7 @@ namespace
 		}
 		Out = MakeShared<FJsonObject>();
 		Out->SetArrayField(TEXT("checks"), Items);
-		Out = Capped(Out, TEXT("resolve"), DefaultMaxChars);
+		Out = Capped(Out, TEXT("resolve"), GDefaultMaxChars);
 		return true;
 	}
 
@@ -708,7 +708,7 @@ namespace
 			{
 				return false;
 			}
-			Out = Capped(Out, TEXT("resolve"), StructureMaxChars);
+			Out = Capped(Out, TEXT("resolve"), GStructureMaxChars);
 			return true;
 		}
 
@@ -719,7 +719,7 @@ namespace
 			{
 				return false;
 			}
-			Out = Capped(Out, TEXT("resolve"), StructureMaxChars);
+			Out = Capped(Out, TEXT("resolve"), GStructureMaxChars);
 			return true;
 		}
 
@@ -773,7 +773,7 @@ namespace
 		{
 			return false;
 		}
-		Out = Capped(Result, TEXT("resolve"), StructureMaxChars);
+		Out = Capped(Result, TEXT("resolve"), GStructureMaxChars);
 		return true;
 	}
 
@@ -795,11 +795,11 @@ namespace
 			const bool bHas = All.IsValid() && All->TryGetObjectField(TEXT("scenarios"), Scenarios) && Scenarios != nullptr && Scenarios->IsValid()
 				&& (*Scenarios)->TryGetArrayField(Scenario, Runs) && Runs != nullptr;
 			Out->SetArrayField(TEXT("runs"), bHas ? *Runs : TArray<TSharedPtr<FJsonValue>>());
-			Out = Capped(Out, TEXT("history"), DefaultMaxChars);
+			Out = Capped(Out, TEXT("history"), GDefaultMaxChars);
 			return true;
 		}
 		Out->SetObjectField(TEXT("scenarios"), GameTestHistory::Compact(*All));
-		Out = Capped(Out, TEXT("history"), StructureMaxChars);
+		Out = Capped(Out, TEXT("history"), GStructureMaxChars);
 		return true;
 	}
 
@@ -859,7 +859,7 @@ namespace
 	{
 		if (FAgentPanelBridge::Get().AddExtensionOp(Name, Op))
 		{
-			RegisteredOps.Add(Name);
+			GRegisteredOps.Add(Name);
 		}
 	}
 
@@ -926,12 +926,12 @@ void Register()
 	Add(TEXT("gt.refFor"), &GameTestRpcRef::RefFor);
 	Add(TEXT("gt.classes"), &GameTestRpcRef::Classes);
 
-	JobHandle = GameTestHooks::OnJobChanged().AddStatic(&PublishJob);
-	RecordHandle = GameTestHooks::OnRecordChanged().AddLambda([](const TSharedRef<FJsonObject>& InEvent)
+	GJobHandle = GameTestHooks::OnJobChanged().AddStatic(&PublishJob);
+	GRecordHandle = GameTestHooks::OnRecordChanged().AddLambda([](const TSharedRef<FJsonObject>& InEvent)
 	{
 		FAgentPanelBridge::Get().PublishEvent(TEXT("gt.record"), InEvent);
 	});
-	FlowHandle = GameTestHooks::OnFlowEvent().AddLambda([](const TSharedRef<FJsonObject>& InEvent)
+	GFlowHandle = GameTestHooks::OnFlowEvent().AddLambda([](const TSharedRef<FJsonObject>& InEvent)
 	{
 		FAgentPanelBridge::Get().PublishEvent(TEXT("gt.flow"), InEvent);
 	});
@@ -941,13 +941,13 @@ void Unregister()
 {
 	GameTestLive::Shutdown();
 	GameTestRpcRef::Shutdown();
-	GameTestHooks::OnJobChanged().Remove(JobHandle);
-	GameTestHooks::OnRecordChanged().Remove(RecordHandle);
-	GameTestHooks::OnFlowEvent().Remove(FlowHandle);
-	for (const FString& Name : RegisteredOps)
+	GameTestHooks::OnJobChanged().Remove(GJobHandle);
+	GameTestHooks::OnRecordChanged().Remove(GRecordHandle);
+	GameTestHooks::OnFlowEvent().Remove(GFlowHandle);
+	for (const FString& Name : GRegisteredOps)
 	{
 		FAgentPanelBridge::Get().RemoveOp(Name);
 	}
-	RegisteredOps.Reset();
+	GRegisteredOps.Reset();
 }
 }

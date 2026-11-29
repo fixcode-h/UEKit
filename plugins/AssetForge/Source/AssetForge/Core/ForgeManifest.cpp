@@ -10,12 +10,12 @@ namespace ForgeManifest
 
 namespace
 {
-	const TCHAR* const FieldEntries = TEXT("entries");
-	const TCHAR* const FieldConfigPath = TEXT("configPath");
-	const TCHAR* const FieldContentHash = TEXT("contentHash");
-	const TCHAR* const FieldAssetPath = TEXT("assetPath");
-	const TCHAR* const FieldImportedAt = TEXT("importedAtUtc");
-	const TCHAR* const FieldAssetMTime = TEXT("assetMTimeUtc");
+	const TCHAR* const GFieldEntries = TEXT("entries");
+	const TCHAR* const GFieldConfigPath = TEXT("configPath");
+	const TCHAR* const GFieldContentHash = TEXT("contentHash");
+	const TCHAR* const GFieldAssetPath = TEXT("assetPath");
+	const TCHAR* const GFieldImportedAt = TEXT("importedAtUtc");
+	const TCHAR* const GFieldAssetMTime = TEXT("assetMTimeUtc");
 }
 
 bool Load(const FString& InManifestPath, TMap<FString, FManifestEntry>& OutEntries, FString& OutError)
@@ -35,7 +35,7 @@ bool Load(const FString& InManifestPath, TMap<FString, FManifestEntry>& OutEntri
 	}
 
 	const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
-	if (!Json->TryGetArrayField(FieldEntries, Entries))
+	if (!Json->TryGetArrayField(GFieldEntries, Entries))
 	{
 		return true;
 	}
@@ -49,11 +49,11 @@ bool Load(const FString& InManifestPath, TMap<FString, FManifestEntry>& OutEntri
 		}
 
 		FManifestEntry Entry;
-		(*EntryObject)->TryGetStringField(FieldConfigPath, Entry.ConfigPath);
-		(*EntryObject)->TryGetStringField(FieldContentHash, Entry.ContentHash);
-		(*EntryObject)->TryGetStringField(FieldAssetPath, Entry.AssetPath);
-		(*EntryObject)->TryGetStringField(FieldImportedAt, Entry.ImportedAtUtc);
-		(*EntryObject)->TryGetStringField(FieldAssetMTime, Entry.AssetMTimeUtc);
+		(*EntryObject)->TryGetStringField(GFieldConfigPath, Entry.ConfigPath);
+		(*EntryObject)->TryGetStringField(GFieldContentHash, Entry.ContentHash);
+		(*EntryObject)->TryGetStringField(GFieldAssetPath, Entry.AssetPath);
+		(*EntryObject)->TryGetStringField(GFieldImportedAt, Entry.ImportedAtUtc);
+		(*EntryObject)->TryGetStringField(GFieldAssetMTime, Entry.AssetMTimeUtc);
 
 		if (!Entry.ConfigPath.IsEmpty())
 		{
@@ -81,20 +81,20 @@ bool Save(const FString& InManifestPath, const TMap<FString, FManifestEntry>& In
 		const FManifestEntry& Entry = InEntries[Key];
 
 		const TSharedPtr<FJsonObject> EntryObject = MakeShared<FJsonObject>();
-		EntryObject->SetStringField(FieldConfigPath, Entry.ConfigPath);
-		EntryObject->SetStringField(FieldContentHash, Entry.ContentHash);
-		EntryObject->SetStringField(FieldAssetPath, Entry.AssetPath);
-		EntryObject->SetStringField(FieldImportedAt, Entry.ImportedAtUtc);
+		EntryObject->SetStringField(GFieldConfigPath, Entry.ConfigPath);
+		EntryObject->SetStringField(GFieldContentHash, Entry.ContentHash);
+		EntryObject->SetStringField(GFieldAssetPath, Entry.AssetPath);
+		EntryObject->SetStringField(GFieldImportedAt, Entry.ImportedAtUtc);
 
 		// 老条目（还没重新导入过）没有这个字段：不写空值——它们继续走 dry-run 精判。
 		if (!Entry.AssetMTimeUtc.IsEmpty())
 		{
-			EntryObject->SetStringField(FieldAssetMTime, Entry.AssetMTimeUtc);
+			EntryObject->SetStringField(GFieldAssetMTime, Entry.AssetMTimeUtc);
 		}
 		Entries.Add(MakeShared<FJsonValueObject>(EntryObject));
 	}
 
-	Json->SetArrayField(FieldEntries, Entries);
+	Json->SetArrayField(GFieldEntries, Entries);
 	return ForgeJsonText::SaveObject(InManifestPath, Json, OutError);
 }
 

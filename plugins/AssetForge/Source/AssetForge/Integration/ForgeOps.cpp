@@ -29,14 +29,14 @@ namespace ForgeOps
 namespace
 {
 	// 返回长度的上限（和面板 ADR 0067 一致）：列表默认一页 200 条，结构内容最多 12000 字
-	constexpr int32 DefaultPageSize = 200;
-	constexpr int32 MaxPageSize = 1000;
-	constexpr int32 MaxConfigTextChars = 12000;
-	constexpr int32 MaxReportItems = 200;
-	constexpr int32 MaxDiffChanges = 300;
-	constexpr int32 MaxJobReports = 50;
+	constexpr int32 GDefaultPageSize = 200;
+	constexpr int32 GMaxPageSize = 1000;
+	constexpr int32 GMaxConfigTextChars = 12000;
+	constexpr int32 GMaxReportItems = 200;
+	constexpr int32 GMaxDiffChanges = 300;
+	constexpr int32 GMaxJobReports = 50;
 
-	TArray<FString> RegisteredOps;
+	TArray<FString> GRegisteredOps;
 
 	FString Str(const TSharedPtr<FJsonObject>& Args, const TCHAR* Name)
 	{
@@ -93,10 +93,10 @@ namespace
 		for (const TCHAR* Field : {TEXT("actions"), TEXT("diagnostics")})
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
-			if (Json->TryGetArrayField(Field, Items) && Items->Num() > MaxReportItems)
+			if (Json->TryGetArrayField(Field, Items) && Items->Num() > GMaxReportItems)
 			{
-				TArray<TSharedPtr<FJsonValue>> Kept(Items->GetData(), MaxReportItems);
-				const int32 Omitted = Items->Num() - MaxReportItems;
+				TArray<TSharedPtr<FJsonValue>> Kept(Items->GetData(), GMaxReportItems);
+				const int32 Omitted = Items->Num() - GMaxReportItems;
 				Json->SetArrayField(Field, Kept);
 				Json->SetNumberField(FString(Field) + TEXT("Omitted"), Omitted);
 			}
@@ -145,7 +145,7 @@ namespace
 	{
 		if (FAgentPanelBridge::Get().AddExtensionOp(Name, MoveTemp(Op)))
 		{
-			RegisteredOps.Add(Name);
+			GRegisteredOps.Add(Name);
 		}
 	}
 
@@ -235,7 +235,7 @@ namespace
 		const FString State = Str(Args, TEXT("state"));
 		const FString Query = Str(Args, TEXT("query"));
 		const int32 Offset = FMath::Max(0, Int(Args, TEXT("offset"), 0));
-		const int32 Limit = FMath::Clamp(Int(Args, TEXT("limit"), DefaultPageSize), 1, MaxPageSize);
+		const int32 Limit = FMath::Clamp(Int(Args, TEXT("limit"), GDefaultPageSize), 1, GMaxPageSize);
 
 		TMap<FString, int32> StateCounts;
 		TMap<FString, int32> KindCounts;
@@ -350,9 +350,9 @@ namespace
 					return false;
 				}
 				const FString SectionText = ForgeJsonText::ToPrettyString(Part);
-				const bool bSectionTruncated = SectionText.Len() > MaxConfigTextChars;
+				const bool bSectionTruncated = SectionText.Len() > GMaxConfigTextChars;
 				Out->SetStringField(TEXT("section"), Section);
-				Out->SetStringField(TEXT("sectionText"), bSectionTruncated ? SectionText.Left(MaxConfigTextChars) : SectionText);
+				Out->SetStringField(TEXT("sectionText"), bSectionTruncated ? SectionText.Left(GMaxConfigTextChars) : SectionText);
 				if (bSectionTruncated)
 				{
 					Out->SetBoolField(TEXT("sectionTextTruncated"), true);
@@ -372,8 +372,8 @@ namespace
 		FString Text;
 		if (FFileHelper::LoadFileToString(Text, *ConfigPath))
 		{
-			const bool bTruncated = Text.Len() > MaxConfigTextChars;
-			Out->SetStringField(TEXT("configText"), bTruncated ? Text.Left(MaxConfigTextChars) : Text);
+			const bool bTruncated = Text.Len() > GMaxConfigTextChars;
+			Out->SetStringField(TEXT("configText"), bTruncated ? Text.Left(GMaxConfigTextChars) : Text);
 			if (bTruncated)
 			{
 				// 截断的原文不能拿去编辑：网页上提示用外部编辑器打开文件
@@ -432,7 +432,7 @@ namespace
 		}
 
 		const TSharedRef<FJsonObject> Diff = ForgeDiffSnapshot::DiffProperties(
-			ForgeState::NormalizeAssetPath(Current.Asset), Current, BaselineText.IsEmpty() ? nullptr : &Baseline, MaxDiffChanges);
+			ForgeState::NormalizeAssetPath(Current.Asset), Current, BaselineText.IsEmpty() ? nullptr : &Baseline, GMaxDiffChanges);
 		Out->SetStringField(TEXT("asset"), Current.Asset);
 		Out->SetObjectField(TEXT("diff"), Diff);
 		return true;
@@ -496,7 +496,7 @@ namespace
 	bool Job(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		const FString Id = Str(Args, TEXT("id"));
-		const TSharedPtr<FJsonObject> Json = FForgeJobs::Get().Describe(Id, FMath::Clamp(Int(Args, TEXT("reports"), MaxJobReports), 0, MaxJobReports));
+		const TSharedPtr<FJsonObject> Json = FForgeJobs::Get().Describe(Id, FMath::Clamp(Int(Args, TEXT("reports"), GMaxJobReports), 0, GMaxJobReports));
 		if (!Json.IsValid())
 		{
 			Error = Id.IsEmpty() ? TEXT("还没有作业") : FString::Printf(TEXT("没有作业 %s（编辑器重启后作业记录会清空）"), *Id);
@@ -535,11 +535,11 @@ void Register()
 
 void Unregister()
 {
-	for (const FString& Name : RegisteredOps)
+	for (const FString& Name : GRegisteredOps)
 	{
 		FAgentPanelBridge::Get().RemoveOp(Name);
 	}
-	RegisteredOps.Reset();
+	GRegisteredOps.Reset();
 	FForgeJobs::Get().Shutdown();
 }
 }

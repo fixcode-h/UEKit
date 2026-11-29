@@ -16,7 +16,7 @@
 namespace
 {
 	/** 报告里的值截到多长（协议：值超长截到 500 字）。 */
-	constexpr int32 PayloadChars = 500;
+	constexpr int32 GPayloadChars = 500;
 
 	/** UELink 返回的 JSON 转回值：对象属性的路径还原成对象，其余照 JSON。 */
 	FGameTestValue FromCallJson(const FProperty* InProp, const TSharedPtr<FJsonValue>& InJson)
@@ -114,7 +114,7 @@ namespace
 		{
 			Invoke->SetObjectField(TEXT("args"), InArgs);
 		}
-		Invoke->SetStringField(TEXT("returned"), InReturned.ToDisplay(PayloadChars));
+		Invoke->SetStringField(TEXT("returned"), InReturned.ToDisplay(GPayloadChars));
 		// 带类型的返回值（对象、数组、Lua 表）：面板「输出」按它画成可展开的树，returned 留给旧客户端和报告
 		Invoke->SetField(TEXT("value"), InReturned.ToTypedJson());
 		Invoke->SetNumberField(TEXT("ms"), InMs);

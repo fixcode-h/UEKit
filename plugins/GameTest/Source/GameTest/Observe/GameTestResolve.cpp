@@ -18,7 +18,7 @@
 namespace
 {
 	/** 找不到时候选清单的长度：够看出该怎么改，几十个目标的结果放在一起也不超长。 */
-	constexpr int32 ResolveMaxErrorChars = 600;
+	constexpr int32 GResolveMaxErrorChars = 600;
 }
 
 TArray<GameTestResolve::FTarget> GameTestResolve::CollectTargets(const TArray<TSharedPtr<FJsonObject>>& InSteps)
@@ -93,7 +93,7 @@ bool GameTestResolve::Resolve(const TArray<FTarget>& InTargets, TMap<FString, TW
 		{
 			Resolved = MakeShared<FJsonObject>();
 			Resolved->SetBoolField(TEXT("found"), false);
-			Resolved->SetStringField(TEXT("error"), Target.Error.Left(ResolveMaxErrorChars));
+			Resolved->SetStringField(TEXT("error"), Target.Error.Left(GResolveMaxErrorChars));
 		}
 		else if (!Resolved.IsValid())
 		{
@@ -116,7 +116,7 @@ bool GameTestResolve::Resolve(const TArray<FTarget>& InTargets, TMap<FString, TW
 			}
 			else
 			{
-				Resolved->SetStringField(TEXT("error"), Error.Left(ResolveMaxErrorChars));
+				Resolved->SetStringField(TEXT("error"), Error.Left(GResolveMaxErrorChars));
 			}
 			Cache.Add(Target.Target, Resolved);
 		}

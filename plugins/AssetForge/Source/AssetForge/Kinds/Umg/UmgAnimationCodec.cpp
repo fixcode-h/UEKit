@@ -42,7 +42,7 @@ namespace
 		bool bOnSlot;
 	};
 
-	const FChannelSpec SupportedChannels[] =
+	const FChannelSpec GSupportedChannels[] =
 	{
 		{ TEXT("RenderOpacity"), TEXT("RenderOpacity"), false },
 		{ TEXT("RenderTransform.Translation.X"), TEXT("RenderTransform.Translation.X"), false },
@@ -60,7 +60,7 @@ namespace
 
 	const FChannelSpec* FindChannelSpec(const FString& InChannel)
 	{
-		for (const FChannelSpec& Spec : SupportedChannels)
+		for (const FChannelSpec& Spec : GSupportedChannels)
 		{
 			if (InChannel == Spec.ConfigPath)
 			{
@@ -72,7 +72,7 @@ namespace
 
 	const FChannelSpec* FindChannelSpecByPropertyPath(const FString& InPropertyPath, bool bInOnSlot)
 	{
-		for (const FChannelSpec& Spec : SupportedChannels)
+		for (const FChannelSpec& Spec : GSupportedChannels)
 		{
 			if (Spec.bOnSlot == bInOnSlot && InPropertyPath == Spec.PropertyPath)
 			{
@@ -688,7 +688,7 @@ namespace
 TArray<FString> GetChannelNames()
 {
 	TArray<FString> Out;
-	for (const FChannelSpec& Spec : SupportedChannels)
+	for (const FChannelSpec& Spec : GSupportedChannels)
 	{
 		Out.Add(Spec.ConfigPath);
 	}

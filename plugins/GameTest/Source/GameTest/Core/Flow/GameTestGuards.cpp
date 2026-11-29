@@ -16,7 +16,7 @@
 namespace
 {
 	/** 处理完 when 还成立连续几次算处理不掉（协议第 5 节）。 */
-	constexpr int32 StuckLimit = 3;
+	constexpr int32 GStuckLimit = 3;
 
 	/**
 	 * 引用 → 比较用的键（2.0.0）：内联写的按类（去掉 _C、忽略大小写），`objects` 里的名字按名字，`$变量` 不比。
@@ -447,10 +447,10 @@ bool FGameTestGuardMonitor::EndHandle(const FGameTestGuardDef& InGuard, FGameTes
 		return true;
 	}
 	OutStillThere = true;
-	if (++State.StillThere >= StuckLimit)
+	if (++State.StillThere >= GStuckLimit)
 	{
 		OutError = FString::Printf(TEXT("守护「%s」连续 %d 次处理完界面还在：do 没能处理掉它（%s）。检查 do 的步骤，或换一种关法"),
-			*InGuard.Label(), StuckLimit, *Result.Summary());
+			*InGuard.Label(), GStuckLimit, *Result.Summary());
 		return false;
 	}
 	return true;

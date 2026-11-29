@@ -12,9 +12,9 @@ namespace ForgeStyles
 
 namespace
 {
-	const TCHAR* const FieldProps = TEXT("props");
-	const TCHAR* const FieldSlot = TEXT("slot");
-	const TCHAR* const FieldComment = TEXT("//");
+	const TCHAR* const GFieldProps = TEXT("props");
+	const TCHAR* const GFieldSlot = TEXT("slot");
+	const TCHAR* const GFieldComment = TEXT("//");
 
 	/** 值是对象就取出来，否则空（不链式 ->：类型不对时 TryGetObject 给的是空指针）。 */
 	TSharedPtr<FJsonObject> ObjectOf(const TSharedPtr<FJsonValue>& InValue)
@@ -143,12 +143,12 @@ namespace
 			}
 
 			const TSharedPtr<FJsonObject>* StyleProps = nullptr;
-			if ((*StyleObject)->TryGetObjectField(FieldProps, StyleProps) && StyleProps != nullptr && StyleProps->IsValid())
+			if ((*StyleObject)->TryGetObjectField(GFieldProps, StyleProps) && StyleProps != nullptr && StyleProps->IsValid())
 			{
 				OutProps = MergeObjects(OutProps, *StyleProps);
 			}
 			const TSharedPtr<FJsonObject>* StyleSlot = nullptr;
-			if ((*StyleObject)->TryGetObjectField(FieldSlot, StyleSlot) && StyleSlot != nullptr && StyleSlot->IsValid())
+			if ((*StyleObject)->TryGetObjectField(GFieldSlot, StyleSlot) && StyleSlot != nullptr && StyleSlot->IsValid())
 			{
 				OutSlot = MergeObjects(OutSlot, *StyleSlot);
 			}
@@ -247,7 +247,7 @@ bool ValidateStyles(const TSharedPtr<FJsonObject>& InStyles, TArray<FForgeDiagno
 	for (const auto& StylePair : InStyles->Values)
 	{
 		const FString StyleName(ASSETFORGE_JSON_KEY(StylePair.Key));
-		if (StyleName == FieldComment)
+		if (StyleName == GFieldComment)
 		{
 			continue;
 		}
@@ -263,11 +263,11 @@ bool ValidateStyles(const TSharedPtr<FJsonObject>& InStyles, TArray<FForgeDiagno
 		for (const auto& FieldPair : Style->Values)
 		{
 			const FString Field(ASSETFORGE_JSON_KEY(FieldPair.Key));
-			if (Field == FieldComment)
+			if (Field == GFieldComment)
 			{
 				continue;
 			}
-			if (Field != FieldProps && Field != FieldSlot)
+			if (Field != GFieldProps && Field != GFieldSlot)
 			{
 				OutDiagnostics.Emplace(
 					EForgeSeverity::Error,

@@ -23,7 +23,7 @@ namespace
 	using EState = EGameTestCallState;
 
 	/** Lua GM 的时限（毫秒）：GM 应该马上返回，死循环由 UELink 的超时钩子中止。 */
-	constexpr int32 LuaGmTimeoutMs = 10000;
+	constexpr int32 GLuaGmTimeoutMs = 10000;
 
 	/** UELink 的回包（output、results）原样当返回值：saveAs 存下来，附带 GM 的 $ret 也是它。 */
 	FGameTestValue ResultOf(const TSharedPtr<FJsonObject>& InOut)
@@ -93,7 +93,7 @@ namespace
 			Op->SetStringField(TEXT("world"), FAgentPanelBridge::WorldId(X.World));
 		}
 		Op->SetStringField(TEXT("code"), Code);
-		Op->SetNumberField(TEXT("timeoutMs"), LuaGmTimeoutMs);
+		Op->SetNumberField(TEXT("timeoutMs"), GLuaGmTimeoutMs);
 		TSharedPtr<FJsonObject> Out;
 		FString Error;
 		if (!FAgentPanelBridge::Get().CallOp(TEXT("lua.exec"), Op, Out, Error))

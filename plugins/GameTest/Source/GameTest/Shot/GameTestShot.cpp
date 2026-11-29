@@ -20,13 +20,13 @@
 namespace
 {
 	/** 画框用的调色板：够区分十几个控件，颜色饱和、在深浅背景上都看得见。 */
-	const FColor BoxPalette[] = {
+	const FColor GBoxPalette[] = {
 		FColor(255, 80, 80), FColor(80, 255, 80), FColor(80, 160, 255), FColor(255, 220, 60),
 		FColor(255, 100, 255), FColor(60, 255, 240), FColor(255, 160, 40), FColor(160, 120, 255),
 		FColor(255, 255, 255), FColor(0, 200, 120),
 	};
 
-	constexpr int32 BoxThickness = 2;
+	constexpr int32 GBoxThickness = 2;
 
 	void DrawHorizontalLine(TArray<FColor>& InPixels, const FIntPoint& InSize, int32 InX0, int32 InX1, int32 InY, const FColor& InColor)
 	{
@@ -217,7 +217,7 @@ bool GameTestShot::CaptureGameWindow(UWorld* InWorld, const FString& InAbsoluteP
 		for (int32 RectIndex = 0; RectIndex < Rects.Num(); ++RectIndex)
 		{
 			const FIntRect& Rect = Rects[RectIndex];
-			const FColor Color = BoxPalette[RectIndex % UE_ARRAY_COUNT(BoxPalette)];
+			const FColor Color = GBoxPalette[RectIndex % UE_ARRAY_COUNT(GBoxPalette)];
 
 			DrawHorizontalLine(Pixels, PixelSize, Rect.Min.X, Rect.Max.X, Rect.Min.Y, Color);
 			DrawHorizontalLine(Pixels, PixelSize, Rect.Min.X, Rect.Max.X, Rect.Max.Y, Color);

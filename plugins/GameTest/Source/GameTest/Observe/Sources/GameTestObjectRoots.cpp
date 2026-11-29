@@ -23,7 +23,7 @@
 namespace
 {
 	/** 报歧义时最多列几个候选：够人认出是哪几个，又不至于把返回撑爆。 */
-	constexpr int32 MaxListed = 8;
+	constexpr int32 GMaxListed = 8;
 
 	FString StripClassDecor(FString InName)
 	{
@@ -312,12 +312,12 @@ AActor* GameTestObjectRoots::UniqueActor(UWorld& InWorld, const FString& InBy, c
 		return nullptr;
 	}
 	TArray<FString> Names;
-	for (int32 Index = 0; Index < Hits.Num() && Index < MaxListed; ++Index)
+	for (int32 Index = 0; Index < Hits.Num() && Index < GMaxListed; ++Index)
 	{
 		Names.Add(DisplayName(Hits[Index]));
 	}
 	OutError = FString::Printf(TEXT("%s=%s 命中 %d 个 Actor（要唯一）：%s%s；改用对象定位器（objects）加标识或 near"),
-		*By, *InValue, Hits.Num(), *FString::Join(Names, TEXT("、")), Hits.Num() > MaxListed ? TEXT("…") : TEXT(""));
+		*By, *InValue, Hits.Num(), *FString::Join(Names, TEXT("、")), Hits.Num() > GMaxListed ? TEXT("…") : TEXT(""));
 	return nullptr;
 }
 

@@ -10,7 +10,7 @@
 namespace
 {
 	/** 批量结果里每项消息的长度：几十个场景的批量也要能装进一次推送。 */
-	constexpr int32 BatchMaxMessageChars = 200;
+	constexpr int32 GBatchMaxMessageChars = 200;
 }
 
 void FGameTestBatch::Start(const FString& InId, const FString& InLabel, const TArray<FString>& InScenarios)
@@ -73,7 +73,7 @@ void FGameTestBatch::MarkError(int32 InIndex, const FString& InMessage)
 		return;
 	}
 	Items[InIndex].Status = TEXT("error");
-	Items[InIndex].Message = InMessage.Left(BatchMaxMessageChars);
+	Items[InIndex].Message = InMessage.Left(GBatchMaxMessageChars);
 	++Serial;
 }
 
@@ -95,7 +95,7 @@ void FGameTestBatch::OnRunFinished(const FGameTestReport& InReport)
 		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
 		{
 			Item.FailedStep = Record.Step.bSetup ? 0 : Record.Step.Index + 1;
-			Item.Message = Record.Message.Left(BatchMaxMessageChars);
+			Item.Message = Record.Message.Left(GBatchMaxMessageChars);
 			break;
 		}
 	}

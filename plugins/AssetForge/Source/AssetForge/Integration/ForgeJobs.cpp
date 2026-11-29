@@ -13,10 +13,10 @@
 namespace
 {
 	/** 内存里留几个已经结束的作业：面板只关心最近的，留多了只是占内存。 */
-	constexpr int32 MaxKeptJobs = 10;
+	constexpr int32 GMaxKeptJobs = 10;
 
 	/** 一帧里最多用多少毫秒：一项导入可能就超过它，所以至少做一项。 */
-	constexpr double FrameBudgetMs = 30.0;
+	constexpr double GFrameBudgetMs = 30.0;
 
 	const TCHAR* ModeName(const FForgeBatchRunner& InRunner)
 	{
@@ -52,9 +52,9 @@ FString FForgeJobs::Start(FForgeBatchRunner InRunner, const FString& InTitle, FS
 	Job.Title = InTitle;
 	Job.StartedAt = FDateTime::UtcNow();
 	Job.Runner = MoveTemp(InRunner);
-	if (Jobs.Num() > MaxKeptJobs)
+	if (Jobs.Num() > GMaxKeptJobs)
 	{
-		Jobs.RemoveAt(0, Jobs.Num() - MaxKeptJobs);
+		Jobs.RemoveAt(0, Jobs.Num() - GMaxKeptJobs);
 	}
 
 	if (!TickHandle.IsValid())
@@ -96,7 +96,7 @@ bool FForgeJobs::Tick(float InDeltaTime)
 	{
 		Job.Runner.Step();
 	}
-	while (!Job.Runner.IsDone() && (FPlatformTime::Seconds() - Start) * 1000.0 < FrameBudgetMs);
+	while (!Job.Runner.IsDone() && (FPlatformTime::Seconds() - Start) * 1000.0 < GFrameBudgetMs);
 
 	if (!Job.Runner.IsDone())
 	{

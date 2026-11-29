@@ -23,19 +23,19 @@
 namespace
 {
 	/** 「之后」的日志最多等多久：Stop 模式下失败后马上收尾，等不来 50 行也要把文件写完整。 */
-	constexpr double EvidenceLogWaitSeconds = 3.0;
+	constexpr double GEvidenceLogWaitSeconds = 3.0;
 
 	/** 控件快照的节点上限：够看清失败时屏上有什么，又不至于整棵树几 MB。 */
-	constexpr int32 EvidenceMaxNodes = 3000;
+	constexpr int32 GEvidenceMaxNodes = 3000;
 
 	/** 用到的对象的属性最多读几项：gt.props 的上限，够看清失败那一刻它的状态。 */
-	constexpr int32 EvidenceMaxProps = 400;
+	constexpr int32 GEvidenceMaxProps = 400;
 
 	/** 选择器候选的说明截断：候选清单可能很长，证据里放够判断的那一段。 */
-	constexpr int32 EvidenceMaxSelectorChars = 2000;
+	constexpr int32 GEvidenceMaxSelectorChars = 2000;
 
 	/** 一段日志里某个类别超过这么多行就算刷屏：只留它的警告和错误，其余折成一句「省略了几行」。 */
-	constexpr int32 EvidenceSpamLines = 20;
+	constexpr int32 GEvidenceSpamLines = 20;
 
 	/** 日志行「类别: 内容」或「类别: 级别: 内容」→ 类别。 */
 	FString EvidenceCategoryOf(const FString& InLine)
@@ -65,7 +65,7 @@ namespace
 		for (const FString& Line : InLines)
 		{
 			const FString Category = EvidenceCategoryOf(Line);
-			const bool bSpam = Category != TEXT("LogGameTest") && Counts.FindRef(Category) > EvidenceSpamLines
+			const bool bSpam = Category != TEXT("LogGameTest") && Counts.FindRef(Category) > GEvidenceSpamLines
 				&& !EvidenceIsWarningOrError(Line, Category);
 			if (bSpam)
 			{
@@ -137,7 +137,7 @@ void FGameTestEvidence::Capture(FGameTestStepRecord& InOutRecord, const FString&
 		TArray<TSharedPtr<FGameTestWidgetNode>> Screens;
 		GameTestSnapshot::CaptureScreens(World, Screens, /*bInLight=*/true);
 		const FString WidgetsPath = FPaths::Combine(Dir, TEXT("widgets.json"));
-		const TSharedPtr<FJsonObject> Tree = GameTestSnapshot::ScreensToJson(Screens, /*bInIncludeGeometry=*/true, /*bInIncludeProps=*/false, EvidenceMaxNodes);
+		const TSharedPtr<FJsonObject> Tree = GameTestSnapshot::ScreensToJson(Screens, /*bInIncludeGeometry=*/true, /*bInIncludeProps=*/false, GEvidenceMaxNodes);
 		if (FFileHelper::SaveStringToFile(GameTestJson::ToPrettyString(Tree), *WidgetsPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
 			Evidence->SetStringField(TEXT("widgets"), GameTestShot::ToProjectRelative(WidgetsPath));
@@ -165,7 +165,7 @@ void FGameTestEvidence::Capture(FGameTestStepRecord& InOutRecord, const FString&
 		}
 		else
 		{
-			Evidence->SetStringField(TEXT("selectorError"), Error.Left(EvidenceMaxSelectorChars));
+			Evidence->SetStringField(TEXT("selectorError"), Error.Left(GEvidenceMaxSelectorChars));
 		}
 	}
 
@@ -181,7 +181,7 @@ void FGameTestEvidence::Capture(FGameTestStepRecord& InOutRecord, const FString&
 		Pending.FailSeq = LogTap.GetSeq();
 		Pending.Before = LogTap.Range(Pending.FailSeq > RawLogLines ? Pending.FailSeq - RawLogLines : 0, Pending.FailSeq);
 		Pending.ImportantFrom = RunStartedAt;
-		Pending.Deadline = GameTestClock::Now() + EvidenceLogWaitSeconds;
+		Pending.Deadline = GameTestClock::Now() + GEvidenceLogWaitSeconds;
 		WriteLog(Pending, /*bInFinal=*/false);
 		PendingLogs.Add(MoveTemp(Pending));
 		Evidence->SetStringField(TEXT("log"), GameTestShot::ToProjectRelative(PendingLogs.Last().Path));
@@ -227,7 +227,7 @@ void FGameTestEvidence::CaptureObject(const FGameTestStepRecord& InRecord, const
 	const TSharedPtr<FJsonObject> Args = MakeShared<FJsonObject>();
 	Args->SetStringField(TEXT("path"), ObjectPath);
 	Args->SetBoolField(TEXT("siblings"), false);
-	Args->SetNumberField(TEXT("limit"), EvidenceMaxProps);
+	Args->SetNumberField(TEXT("limit"), GEvidenceMaxProps);
 	TSharedPtr<FJsonObject> Props;
 	FString Error;
 	if (GameTestRpcRef::Props(Args, Props, Error) && Props.IsValid())
@@ -244,7 +244,7 @@ void FGameTestEvidence::CaptureObject(const FGameTestStepRecord& InRecord, const
 	}
 	else
 	{
-		Found->SetStringField(TEXT("error"), Error.IsEmpty() ? FString(TEXT("读不到这个对象的属性")) : Error.Left(EvidenceMaxSelectorChars));
+		Found->SetStringField(TEXT("error"), Error.IsEmpty() ? FString(TEXT("读不到这个对象的属性")) : Error.Left(GEvidenceMaxSelectorChars));
 	}
 	InOutEvidence->SetObjectField(TEXT("object"), Found);
 }

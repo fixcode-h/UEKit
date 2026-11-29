@@ -52,7 +52,7 @@ using namespace TraceServices;
 namespace
 {
 	/** 时间轴一次最多回这么多块（设计 6）：再多网页画不过来，也说明范围太大、该放大了 */
-	constexpr int32 MaxBlocks = 20000;
+	constexpr int32 GMaxBlocks = 20000;
 
 	/**
 	 * 一份 trace 的读取进度，分析线程（写）和查询（游戏线程，读）共用，所以全是原子量。
@@ -77,7 +77,7 @@ namespace
 	using FFollowRef = TSharedRef<FTraceFollow, ESPMode::ThreadSafe>;
 
 	/** 没人查了还跟多久：网页录制中每 1.5–3 秒问一次 info，留足余量；过了就把现有数据读完、分析结束 */
-	constexpr double FollowGrace = 30.0;
+	constexpr double GFollowGrace = 30.0;
 
 	/**
 	 * 给分析器的数据流：从文件读，读到末尾时按 FTraceFollow 决定结束还是等新数据。
@@ -211,7 +211,7 @@ namespace
 		const double Now = FPlatformTime::Seconds();
 		if (FEntry* Hit = Cache.Map.Find(File))
 		{
-			Hit->Follow->FollowUntil.store(bLive ? Now + FollowGrace : 0.0);
+			Hit->Follow->FollowUntil.store(bLive ? Now + GFollowGrace : 0.0);
 			const bool bChanged = Hit->Follow->ReadBytes.load() != Size;
 			if (!Hit->Session->IsAnalysisComplete() || !bChanged)
 			{
@@ -229,7 +229,7 @@ namespace
 			return nullptr;
 		}
 		FFollowRef Follow = MakeShared<FTraceFollow, ESPMode::ThreadSafe>();
-		Follow->FollowUntil.store(bLive ? Now + FollowGrace : 0.0);
+		Follow->FollowUntil.store(bLive ? Now + GFollowGrace : 0.0);
 		Follow->FileBytes.store(Size);
 		// StartAnalysis 在自己的线程里分析，马上返回；查询时没分析完就回 analyzing 和已经分析到的部分。
 		// 数据流自己给（不用按文件路径的重载）：那样录制中读到末尾能等新数据，还知道读到了第几个字节
@@ -583,7 +583,7 @@ namespace
 					++Hidden;
 					return;
 				}
-				if (Total >= MaxBlocks)
+				if (Total >= GMaxBlocks)
 				{
 					bCut = true;
 					return;

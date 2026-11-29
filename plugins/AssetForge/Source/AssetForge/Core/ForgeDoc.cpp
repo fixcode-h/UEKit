@@ -10,22 +10,22 @@ namespace ForgeDoc
 
 namespace
 {
-	const TCHAR* const FieldKind = TEXT("kind");
-	const TCHAR* const FieldSchemaVersion = TEXT("schemaVersion");
-	const TCHAR* const FieldRevision = TEXT("revision");
-	const TCHAR* const FieldAsset = TEXT("asset");
-	const TCHAR* const FieldParent = TEXT("parent");
-	const TCHAR* const FieldRoot = TEXT("root");
-	const TCHAR* const FieldClass = TEXT("class");
-	const TCHAR* const FieldName = TEXT("name");
-	const TCHAR* const FieldRef = TEXT("ref");
-	const TCHAR* const FieldProps = TEXT("props");
-	const TCHAR* const FieldSlot = TEXT("slot");
-	const TCHAR* const FieldChildren = TEXT("children");
-	const TCHAR* const FieldStyle = TEXT("style");
-	const TCHAR* const FieldStyles = TEXT("styles");
+	const TCHAR* const GFieldKind = TEXT("kind");
+	const TCHAR* const GFieldSchemaVersion = TEXT("schemaVersion");
+	const TCHAR* const GFieldRevision = TEXT("revision");
+	const TCHAR* const GFieldAsset = TEXT("asset");
+	const TCHAR* const GFieldParent = TEXT("parent");
+	const TCHAR* const GFieldRoot = TEXT("root");
+	const TCHAR* const GFieldClass = TEXT("class");
+	const TCHAR* const GFieldName = TEXT("name");
+	const TCHAR* const GFieldRef = TEXT("ref");
+	const TCHAR* const GFieldProps = TEXT("props");
+	const TCHAR* const GFieldSlot = TEXT("slot");
+	const TCHAR* const GFieldChildren = TEXT("children");
+	const TCHAR* const GFieldStyle = TEXT("style");
+	const TCHAR* const GFieldStyles = TEXT("styles");
 	/** 编辑器用的 JSON Schema 指针：写回时由管道按配置位置重新算，读的时候忽略。 */
-	const TCHAR* const FieldSchemaRef = TEXT("$schema");
+	const TCHAR* const GFieldSchemaRef = TEXT("$schema");
 
 	FString MakeChildPath(const FString& InParentPath, const FString& InField)
 	{
@@ -70,37 +70,37 @@ bool ParseNode(const TSharedPtr<FJsonObject>& InJson, const FString& InNodePath,
 	}
 
 	bool bOk = true;
-	bOk &= ReadRequiredString(InJson, FieldName, InNodePath, OutNode.Name, OutDiagnostics);
+	bOk &= ReadRequiredString(InJson, GFieldName, InNodePath, OutNode.Name, OutDiagnostics);
 
-	InJson->TryGetStringField(FieldRef, OutNode.Ref);
+	InJson->TryGetStringField(GFieldRef, OutNode.Ref);
 
-	if (InJson->HasField(FieldRef))
+	if (InJson->HasField(GFieldRef))
 	{
 		// 给了 ref 就可以省掉 class：那个类名由被引用的配置解析出来（见 ForgePipeline::ResolveRefs）。
-		InJson->TryGetStringField(FieldClass, OutNode.ClassName);
+		InJson->TryGetStringField(GFieldClass, OutNode.ClassName);
 	}
 	else
 	{
-		bOk &= ReadRequiredString(InJson, FieldClass, InNodePath, OutNode.ClassName, OutDiagnostics);
+		bOk &= ReadRequiredString(InJson, GFieldClass, InNodePath, OutNode.ClassName, OutDiagnostics);
 	}
 
-	if (const TSharedPtr<FJsonObject>* PropsObject = nullptr; InJson->TryGetObjectField(FieldProps, PropsObject))
+	if (const TSharedPtr<FJsonObject>* PropsObject = nullptr; InJson->TryGetObjectField(GFieldProps, PropsObject))
 	{
 		OutNode.Props = *PropsObject;
 	}
 
-	if (const TSharedPtr<FJsonObject>* SlotObject = nullptr; InJson->TryGetObjectField(FieldSlot, SlotObject))
+	if (const TSharedPtr<FJsonObject>* SlotObject = nullptr; InJson->TryGetObjectField(GFieldSlot, SlotObject))
 	{
 		OutNode.Slot = *SlotObject;
 	}
 
 	// 样式引用只在这里认名字；展开要等整份文档的 styles 读完（见 Parse），单独解析节点时名字原样留着。
-	if (const TSharedPtr<FJsonValue>* StyleValue = InJson->Values.Find(FForgeJsonKey(FString(FieldStyle))); StyleValue != nullptr)
+	if (const TSharedPtr<FJsonValue>* StyleValue = InJson->Values.Find(FForgeJsonKey(FString(GFieldStyle))); StyleValue != nullptr)
 	{
-		bOk &= ForgeStyles::ParseStyleRefs(*StyleValue, MakeChildPath(InNodePath, FieldStyle), OutNode.Styles, OutDiagnostics);
+		bOk &= ForgeStyles::ParseStyleRefs(*StyleValue, MakeChildPath(InNodePath, GFieldStyle), OutNode.Styles, OutDiagnostics);
 	}
 
-	if (const TArray<TSharedPtr<FJsonValue>>* ChildrenArray = nullptr; InJson->TryGetArrayField(FieldChildren, ChildrenArray))
+	if (const TArray<TSharedPtr<FJsonValue>>* ChildrenArray = nullptr; InJson->TryGetArrayField(GFieldChildren, ChildrenArray))
 	{
 		int32 Index = 0;
 		for (const TSharedPtr<FJsonValue>& ChildValue : *ChildrenArray)
@@ -128,13 +128,13 @@ bool ParseNode(const TSharedPtr<FJsonObject>& InJson, const FString& InNodePath,
 		for (const auto& Pair : InJson->Values)
 		{
 			const FString KeyString(ASSETFORGE_JSON_KEY(Pair.Key));
-			if (KeyString != FieldClass
-				&& KeyString != FieldName
-				&& KeyString != FieldRef
-				&& KeyString != FieldProps
-				&& KeyString != FieldSlot
-				&& KeyString != FieldStyle
-				&& KeyString != FieldChildren)
+			if (KeyString != GFieldClass
+				&& KeyString != GFieldName
+				&& KeyString != GFieldRef
+				&& KeyString != GFieldProps
+				&& KeyString != GFieldSlot
+				&& KeyString != GFieldStyle
+				&& KeyString != GFieldChildren)
 			{
 				Extra->SetField(KeyString, Pair.Value);
 			}
@@ -171,17 +171,17 @@ bool ParseNode(const TSharedPtr<FJsonObject>& InJson, const FString& InNodePath,
 TSharedPtr<FJsonObject> NodeToJson(const FForgeNode& InNode)
 {
 	const TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
-	Json->SetStringField(FieldClass, InNode.ClassName);
-	Json->SetStringField(FieldName, InNode.Name);
+	Json->SetStringField(GFieldClass, InNode.ClassName);
+	Json->SetStringField(GFieldName, InNode.Name);
 
 	if (!InNode.Ref.IsEmpty())
 	{
-		Json->SetStringField(FieldRef, InNode.Ref);
+		Json->SetStringField(GFieldRef, InNode.Ref);
 	}
 
 	if (InNode.Styles.Num() == 1)
 	{
-		Json->SetStringField(FieldStyle, InNode.Styles[0]);
+		Json->SetStringField(GFieldStyle, InNode.Styles[0]);
 	}
 	else if (InNode.Styles.Num() > 1)
 	{
@@ -190,17 +190,17 @@ TSharedPtr<FJsonObject> NodeToJson(const FForgeNode& InNode)
 		{
 			StyleNames.Add(MakeShared<FJsonValueString>(StyleName));
 		}
-		Json->SetArrayField(FieldStyle, StyleNames);
+		Json->SetArrayField(GFieldStyle, StyleNames);
 	}
 
 	if (InNode.Props.IsValid() && InNode.Props->Values.Num() > 0)
 	{
-		Json->SetObjectField(FieldProps, InNode.Props);
+		Json->SetObjectField(GFieldProps, InNode.Props);
 	}
 
 	if (InNode.Slot.IsValid() && InNode.Slot->Values.Num() > 0)
 	{
-		Json->SetObjectField(FieldSlot, InNode.Slot);
+		Json->SetObjectField(GFieldSlot, InNode.Slot);
 	}
 
 	if (InNode.Extra.IsValid())
@@ -223,7 +223,7 @@ TSharedPtr<FJsonObject> NodeToJson(const FForgeNode& InNode)
 		{
 			ChildrenArray.Add(MakeShared<FJsonValueObject>(NodeToJson(Child)));
 		}
-		Json->SetArrayField(FieldChildren, ChildrenArray);
+		Json->SetArrayField(GFieldChildren, ChildrenArray);
 	}
 
 	return Json;
@@ -240,13 +240,13 @@ bool Parse(const TSharedPtr<FJsonObject>& InJson, const FString& InSourcePath, F
 	OutDocument.SourcePath = InSourcePath;
 
 	bool bOk = true;
-	bOk &= ReadRequiredString(InJson, FieldKind, TEXT(""), OutDocument.Kind, OutDiagnostics);
-	bOk &= ReadRequiredInt(InJson, FieldSchemaVersion, TEXT(""), OutDocument.SchemaVersion, OutDiagnostics);
-	bOk &= ReadRequiredString(InJson, FieldAsset, TEXT(""), OutDocument.Asset, OutDiagnostics);
+	bOk &= ReadRequiredString(InJson, GFieldKind, TEXT(""), OutDocument.Kind, OutDiagnostics);
+	bOk &= ReadRequiredInt(InJson, GFieldSchemaVersion, TEXT(""), OutDocument.SchemaVersion, OutDiagnostics);
+	bOk &= ReadRequiredString(InJson, GFieldAsset, TEXT(""), OutDocument.Asset, OutDiagnostics);
 
 	// revision 与 parent 缺失不致命：revision 只用于警告，parent 在资产已存在时可由现有资产推断。
-	InJson->TryGetNumberField(FieldRevision, OutDocument.Revision);
-	InJson->TryGetStringField(FieldParent, OutDocument.Parent);
+	InJson->TryGetNumberField(GFieldRevision, OutDocument.Revision);
+	InJson->TryGetStringField(GFieldParent, OutDocument.Parent);
 
 	if (!bOk)
 	{
@@ -257,7 +257,7 @@ bool Parse(const TSharedPtr<FJsonObject>& InJson, const FString& InSourcePath, F
 	{
 		OutDiagnostics.Emplace(
 			EForgeSeverity::Error,
-			FieldSchemaVersion,
+			GFieldSchemaVersion,
 			FString::Printf(
 				TEXT("schemaVersion=%d 不是本插件支持的版本（当前 %d）；升级插件或迁移配置，不要靠猜测继续"),
 				OutDocument.SchemaVersion,
@@ -266,21 +266,21 @@ bool Parse(const TSharedPtr<FJsonObject>& InJson, const FString& InSourcePath, F
 	}
 
 	const TSharedPtr<FJsonObject>* RootObject = nullptr;
-	if (!InJson->TryGetObjectField(FieldRoot, RootObject) || !RootObject->IsValid())
+	if (!InJson->TryGetObjectField(GFieldRoot, RootObject) || !RootObject->IsValid())
 	{
-		OutDiagnostics.Emplace(EForgeSeverity::Error, FieldRoot, TEXT("缺少必需字段 `root`，或它不是 JSON 对象"));
+		OutDiagnostics.Emplace(EForgeSeverity::Error, GFieldRoot, TEXT("缺少必需字段 `root`，或它不是 JSON 对象"));
 		return false;
 	}
 
-	bOk &= ParseNode(*RootObject, FieldRoot, OutDocument.Root, OutDiagnostics);
+	bOk &= ParseNode(*RootObject, GFieldRoot, OutDocument.Root, OutDiagnostics);
 
 	// 样式在这里展开进 Props / Slot：后面的导入、演练、差异看到的就是「手抄了样式」的文档，都不用认样式。
-	if (InJson->HasField(FieldStyles))
+	if (InJson->HasField(GFieldStyles))
 	{
 		const TSharedPtr<FJsonObject>* StylesObject = nullptr;
-		if (!InJson->TryGetObjectField(FieldStyles, StylesObject) || StylesObject == nullptr || !StylesObject->IsValid())
+		if (!InJson->TryGetObjectField(GFieldStyles, StylesObject) || StylesObject == nullptr || !StylesObject->IsValid())
 		{
-			OutDiagnostics.Emplace(EForgeSeverity::Error, FieldStyles, TEXT("styles 必须是对象：{ \"样式名\": { \"props\": {…}, \"slot\": {…} } }"));
+			OutDiagnostics.Emplace(EForgeSeverity::Error, GFieldStyles, TEXT("styles 必须是对象：{ \"样式名\": { \"props\": {…}, \"slot\": {…} } }"));
 			bOk = false;
 		}
 		else if (ForgeStyles::ValidateStyles(*StylesObject, OutDiagnostics))
@@ -294,7 +294,7 @@ bool Parse(const TSharedPtr<FJsonObject>& InJson, const FString& InSourcePath, F
 	}
 	if (bOk)
 	{
-		bOk &= ForgeStyles::ExpandTree(OutDocument.Root, FieldRoot, OutDocument.Styles, OutDiagnostics);
+		bOk &= ForgeStyles::ExpandTree(OutDocument.Root, GFieldRoot, OutDocument.Styles, OutDiagnostics);
 	}
 
 	// 未识别字段原样留着：回写时不丢信息，也便于将来加字段时向前兼容。
@@ -303,14 +303,14 @@ bool Parse(const TSharedPtr<FJsonObject>& InJson, const FString& InSourcePath, F
 	{
 		// UE 5.8 的 FJsonObject::Values 以 UE::FSharedString 为键，跨到 FString 才能比较与写回。
 		const FString KeyString(ASSETFORGE_JSON_KEY(Pair.Key));
-		if (KeyString != FieldKind
-			&& KeyString != FieldSchemaVersion
-			&& KeyString != FieldRevision
-			&& KeyString != FieldAsset
-			&& KeyString != FieldParent
-			&& KeyString != FieldRoot
-			&& KeyString != FieldStyles
-			&& KeyString != FieldSchemaRef)
+		if (KeyString != GFieldKind
+			&& KeyString != GFieldSchemaVersion
+			&& KeyString != GFieldRevision
+			&& KeyString != GFieldAsset
+			&& KeyString != GFieldParent
+			&& KeyString != GFieldRoot
+			&& KeyString != GFieldStyles
+			&& KeyString != GFieldSchemaRef)
 		{
 			Extra->SetField(KeyString, Pair.Value);
 		}
@@ -326,25 +326,25 @@ bool Parse(const TSharedPtr<FJsonObject>& InJson, const FString& InSourcePath, F
 TSharedPtr<FJsonObject> ToJson(const FForgeDocument& InDocument)
 {
 	const TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
-	Json->SetStringField(FieldKind, InDocument.Kind);
-	Json->SetNumberField(FieldSchemaVersion, InDocument.SchemaVersion);
-	Json->SetNumberField(FieldRevision, InDocument.Revision);
-	Json->SetStringField(FieldAsset, InDocument.Asset);
+	Json->SetStringField(GFieldKind, InDocument.Kind);
+	Json->SetNumberField(GFieldSchemaVersion, InDocument.SchemaVersion);
+	Json->SetNumberField(GFieldRevision, InDocument.Revision);
+	Json->SetStringField(GFieldAsset, InDocument.Asset);
 
 	if (!InDocument.Parent.IsEmpty())
 	{
-		Json->SetStringField(FieldParent, InDocument.Parent);
+		Json->SetStringField(GFieldParent, InDocument.Parent);
 	}
 
 	// 写回时还原样式：styles 原样写，引用了样式的节点去掉和样式相同的属性（不改 InDocument 本身）。
 	if (InDocument.Styles.IsValid())
 	{
-		Json->SetObjectField(FieldStyles, InDocument.Styles);
-		Json->SetObjectField(FieldRoot, NodeToJson(ForgeStyles::StripTree(InDocument.Root, InDocument.Styles)));
+		Json->SetObjectField(GFieldStyles, InDocument.Styles);
+		Json->SetObjectField(GFieldRoot, NodeToJson(ForgeStyles::StripTree(InDocument.Root, InDocument.Styles)));
 	}
 	else
 	{
-		Json->SetObjectField(FieldRoot, NodeToJson(InDocument.Root));
+		Json->SetObjectField(GFieldRoot, NodeToJson(InDocument.Root));
 	}
 
 	if (InDocument.Extra.IsValid())

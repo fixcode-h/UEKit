@@ -14,7 +14,7 @@ namespace GameTestEditorOps
 {
 namespace
 {
-	TArray<FString> RegisteredOps;
+	TArray<FString> GRegisteredOps;
 
 	/** gt.widgets：读 WBP 资产的控件树（不用开游戏）。 */
 	bool Widgets(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
@@ -99,7 +99,7 @@ namespace
 	{
 		if (FAgentPanelBridge::Get().AddExtensionOp(Name, Op))
 		{
-			RegisteredOps.Add(Name);
+			GRegisteredOps.Add(Name);
 		}
 	}
 }
@@ -116,10 +116,10 @@ void Register()
 
 void Unregister()
 {
-	for (const FString& Name : RegisteredOps)
+	for (const FString& Name : GRegisteredOps)
 	{
 		FAgentPanelBridge::Get().RemoveOp(Name);
 	}
-	RegisteredOps.Reset();
+	GRegisteredOps.Reset();
 }
 }

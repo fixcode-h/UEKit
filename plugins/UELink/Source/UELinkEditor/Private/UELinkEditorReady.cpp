@@ -107,7 +107,7 @@ namespace UELinkEditorReady
 		Ev->SetStringField(TEXT("readyAt"), ReadyAt);
 		Ev->SetNumberField(TEXT("seconds"), FMath::RoundToInt(ReadySeconds));
 		B.PublishEvent(TEXT("uelink.ready"), Ev);
-		UE_LOG(LogTemp, Display, TEXT("UELink：编辑器已就绪（启动 %d 秒）"), FMath::RoundToInt(ReadySeconds));
+		UE_LOG(LogTemp, Display, TEXT("UELink：编辑器已就绪（启动 %d 秒）"), static_cast<int32>(FMath::RoundToInt(ReadySeconds)));
 	}
 
 	bool OnTick(float)

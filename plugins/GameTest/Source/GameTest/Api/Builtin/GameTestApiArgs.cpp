@@ -20,7 +20,7 @@
 
 namespace
 {
-	const TCHAR* ObjectForms = TEXT("对象参数写 @来源（@pawn、@sub.类名）、{\"$obj\": 名字}、$变量 或 {\"target\": 选择器}");
+	const TCHAR* GObjectForms = TEXT("对象参数写 @来源（@pawn、@sub.类名）、{\"$obj\": 名字}、$变量 或 {\"target\": 选择器}");
 
 	/** `{"target": sel}` 里的选择器；不是这种写法返回 false。 */
 	/**
@@ -119,7 +119,7 @@ namespace GameTestApiArgs
 		default:
 			break;
 		}
-		OutError = FString::Printf(TEXT("%s，收到 %s %s"), ObjectForms, *Value.TypeName(), *Value.ToDisplay(60));
+		OutError = FString::Printf(TEXT("%s，收到 %s %s"), GObjectForms, *Value.TypeName(), *Value.ToDisplay(60));
 		return nullptr;
 	}
 

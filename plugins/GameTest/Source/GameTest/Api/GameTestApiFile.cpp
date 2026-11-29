@@ -15,8 +15,8 @@
 
 namespace
 {
-	const TCHAR* const ApiFileKind = TEXT("gametest-api");
-	constexpr int32 FormatVersion = 1;
+	const TCHAR* const GApiFileKind = TEXT("gametest-api");
+	constexpr int32 GFormatVersion = 1;
 
 	/** 比较内容时去掉扫描时间：只有接口真的变了才算变。 */
 	FString Fingerprint(const TSharedPtr<FJsonObject>& InSection)
@@ -154,8 +154,8 @@ bool GameTestApiFile::WriteSection(const FString& InSrc, const TSharedRef<FJsonO
 
 	// 固定字段顺序：kind、version 在前，便于人看
 	const TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
-	Out->SetStringField(TEXT("kind"), ApiFileKind);
-	Out->SetNumberField(TEXT("version"), FormatVersion);
+	Out->SetStringField(TEXT("kind"), GApiFileKind);
+	Out->SetNumberField(TEXT("version"), GFormatVersion);
 	for (const TCHAR* Src : { TEXT("cpp"), TEXT("lua") })
 	{
 		if (InSrc == Src)

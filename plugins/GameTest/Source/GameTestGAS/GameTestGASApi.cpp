@@ -27,7 +27,7 @@ namespace
 	using FCtx = FGameTestFlowContext;
 	using EState = EGameTestCallState;
 
-	const TCHAR* ModuleName = TEXT("GameTestGAS");
+	const TCHAR* GModuleName = TEXT("GameTestGAS");
 
 	UAbilitySystemComponent* NeedAsc(FCall& C, FCtx& X)
 	{
@@ -141,7 +141,7 @@ namespace
 		Desc.Args = MoveTemp(InArgs);
 		Desc.Returns = InReturns;
 		Desc.bReadOnly = bReadOnly;
-		Desc.Module = ModuleName;
+		Desc.Module = GModuleName;
 		GameTestApis::Get().Register(MakeShared<FGameTestLambdaApi>(MoveTemp(Desc), MoveTemp(InFn)));
 	}
 }
@@ -280,6 +280,6 @@ namespace GameTestGASApi
 
 	void Unregister()
 	{
-		GameTestApis::RemoveWhere([](const FGameTestApiDesc& InDesc) { return InDesc.Module == ModuleName; });
+		GameTestApis::RemoveWhere([](const FGameTestApiDesc& InDesc) { return InDesc.Module == GModuleName; });
 	}
 }
