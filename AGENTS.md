@@ -140,4 +140,5 @@ Release 说明会列出「上一版以来改了这个插件目录的提交」，
 node scripts/check.mjs [--plugin A,B]     # 版本四处一致、模块和清单对得上、扩展规则、旧前缀、BOM
 node scripts/package.mjs [--plugin A,B]   # 出包到 dist/<插件>/：源码 zip、manifest.json、notes.md、SHA256SUMS
 node scripts/catalog.mjs                  # 用 dist/ 的 manifest 重写 catalog.json（CI 发布后跑，本地一般不用）
+node scripts/gt-actions.mjs --write       # 改了 GameTest 的动作登记后重写 docs/game-test-actions.json（check 会核对它和 docs/game-test.md 的动作表）
 ```
