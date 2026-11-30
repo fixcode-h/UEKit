@@ -135,6 +135,12 @@ struct GAMETEST_API FGameTestReport
 	/** 场景文件里的 `revision`；单步 run 与没写该字段的场景为 0。用来判断"这次红的是不是改过的那份配置"。 */
 	int32 Revision = 0;
 
+	/**
+	 * 按表跑的那一行（2.13.0）：同一份脚本换一组参数跑，结论只代表这一行。历史按「场景#行」单独记，
+	 * 不混进这份脚本自己的历史条：几行参数各有成败，混在一起会被当成时好时坏。普通运行为空。
+	 */
+	FString Row;
+
 	FString StartedAtUtc;
 	FString FinishedAtUtc;
 
@@ -201,6 +207,9 @@ struct GAMETEST_API FGameTestRunRequest
 
 	/** 场景文件里的 `revision`；单步 run 为 0。 */
 	int32 Revision = 0;
+
+	/** 按表跑的那一行（2.13.0，见 FGameTestReport::Row）。 */
+	FString Row;
 
 	/** URL 安全标识（`GameTestRun::MakeRunId` 生成），进报告与 `gt.runs/<runId>`。 */
 	FString RunId;

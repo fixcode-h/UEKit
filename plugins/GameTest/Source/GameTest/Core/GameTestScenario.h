@@ -45,6 +45,8 @@ struct GAMETEST_API FGameTestScenarioRun
 	FString Name;
 	/** 相对场景根的路径（`/` 分隔）；临时步骤为空。 */
 	FString Scenario;
+	/** 按表跑的那一行（2.13.0）：进报告和历史，历史按「场景#行」分开记。普通运行为空。 */
+	FString Row;
 	int32 Revision = 0;
 	/** 场景自己的步间隔；-1 表示按设置。 */
 	int32 StepDelayMs = -1;

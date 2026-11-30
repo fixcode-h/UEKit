@@ -119,6 +119,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetStringField(TEXT("scenario"), Scenario);
 	}
+	if (!Row.IsEmpty())
+	{
+		Json->SetStringField(TEXT("row"), Row);
+	}
 	Json->SetNumberField(TEXT("revision"), Revision);
 	Json->SetBoolField(TEXT("succeeded"), bSucceeded);
 	if (!Outcome.IsEmpty())

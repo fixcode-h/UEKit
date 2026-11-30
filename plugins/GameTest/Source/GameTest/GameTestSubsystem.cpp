@@ -373,6 +373,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	Request.Scenario = InRun.Scenario;
 	Request.RunId = OutRunId;
 	Request.Revision = InRevision;
+	Request.Row = InRun.Row;
 	Request.OutputDir = OutputDir;
 	Request.Script = Script;
 	Request.Params = InRun.Params;
@@ -646,6 +647,36 @@ bool UGameTestSubsystem::BeginBatch(const TArray<FString>& InScenarios, const FS
 	return true;
 }
 
+bool UGameTestSubsystem::BeginBatchItems(TArray<FGameTestBatchItem>&& InItems, const FString& InLabel, TSharedPtr<FJsonObject>& OutResult)
+{
+	checkf(IsInGameThread(), TEXT("GameTest 的入口必须在游戏线程上调用（UELink 的操作本来就在游戏线程执行）"));
+
+	OutResult = MakeShared<FJsonObject>();
+	if (Batch.IsActive() || Runner->IsBusy())
+	{
+		OutResult->SetBoolField(TEXT("ok"), false);
+		OutResult->SetStringField(TEXT("error"), TEXT("已经有 run 或批量在跑：等它结束，或先 gt.stop"));
+		return false;
+	}
+	if (InItems.Num() == 0)
+	{
+		OutResult->SetBoolField(TEXT("ok"), false);
+		OutResult->SetStringField(TEXT("error"), TEXT("参数表里没有要跑的行"));
+		return false;
+	}
+
+	const FString BatchId = GameTestRun::MakeRunId(TEXT("batch"), RunCounter.Increment());
+	const int32 RowCount = InItems.Num();
+	Batch.StartItems(BatchId, InLabel, MoveTemp(InItems));
+	UE_LOG(LogGameTest, Display, TEXT("按表跑 %s（%s）：%d 行"), *BatchId, *InLabel, RowCount);
+	DriveBatch();
+
+	OutResult->SetBoolField(TEXT("ok"), true);
+	OutResult->SetStringField(TEXT("batchId"), BatchId);
+	OutResult->SetObjectField(TEXT("batch"), Batch.ToJson());
+	return true;
+}
+
 void UGameTestSubsystem::DriveBatch()
 {
 	if (!Batch.IsActive() || Runner->IsBusy())
@@ -672,6 +703,13 @@ void UGameTestSubsystem::DriveBatch()
 		Batch.MarkError(Index, Error);
 		return;
 	}
+	// 按表跑（2.13.0）：这一行的参数盖在场景 params 的默认值上，和单跑时 gt.run params 一样
+	const FGameTestBatchItem& Item = Batch.GetItem(Index);
+	if (Item.Params.IsValid())
+	{
+		Run.Params = Item.Params;
+	}
+	Run.Row = Item.Row;
 
 	FString RunId;
 	bool bAlreadyFinished = false;

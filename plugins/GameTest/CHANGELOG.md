@@ -2,6 +2,16 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.13.0
+
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：按表跑、历史 30 次没有用新的引擎接口（其余条目各自写明）。
+
+### 新功能
+- **按表跑：一份脚本按参数表一行跑一次** — `gt.run` 给 `scenario` 和 `rows: [{label, params}]`，每行一组参数排进批量一个接一个跑，结果里每项带行名。每一行的历史单独记（`场景#行名`），不混进脚本自己的历史条
+
+### 改进
+- **运行历史每个脚本留 30 次** — 以前 10 次，面板回归总览要画最近 14 次、认时好时坏要往前多看几次
+
 ## v2.12.0
 
 > 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：`FSlateFontMeasure::Measure`（量标签文字宽度）、`FSlateDrawElement::MakeBox` / `MakeText`、`UGameViewportClient::GetGameViewportWidget`。

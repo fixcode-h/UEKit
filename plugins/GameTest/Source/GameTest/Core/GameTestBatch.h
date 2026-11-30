@@ -12,6 +12,9 @@ struct FGameTestBatchItem
 {
 	/** 相对场景根的路径。 */
 	FString Scenario;
+	/** 按表跑（2.13.0，`gt.run scenario rows`）：这一行的名字和参数；普通批量为空。 */
+	FString Row;
+	TSharedPtr<FJsonObject> Params;
 	FString Name;
 	FString RunId;
 	/** pending / running / passed / failed / error（没能开始：文件坏了、解析没过）/ skipped（被取消）。 */
@@ -31,6 +34,9 @@ class GAMETEST_API FGameTestBatch
 {
 public:
 	void Start(const FString& InId, const FString& InLabel, const TArray<FString>& InScenarios);
+
+	/** 按表跑（2.13.0）：同一份场景按参数表一行一项，调用方先填好 Scenario、Row、Params。 */
+	void StartItems(const FString& InId, const FString& InLabel, TArray<FGameTestBatchItem>&& InItems);
 
 	bool IsActive() const
 	{
