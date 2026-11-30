@@ -169,7 +169,7 @@ bool UGameTestSubsystem::Tick(float InDeltaSeconds)
 	DriveBatch();
 	if (Overlay.IsValid())
 	{
-		Overlay->Tick(Runner->GetTouch(), Runner->IsBusy(), Now);
+		Overlay->Tick(Runner->GetTouch(), Runner->GetBanner(), Runner->IsBusy(), Now);
 	}
 
 	// run 期间每 5 秒记一条：编辑器被节流/卡住时，这是唯一能确认"游戏线程还在走"的证据。

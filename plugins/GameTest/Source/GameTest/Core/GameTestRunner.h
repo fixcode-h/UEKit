@@ -43,6 +43,19 @@ struct FGameTestTouch
 	FString Rule;
 };
 
+/** 「正在执行哪一步」（运行覆盖层在画面中上方显示，2.12.0）：每开一步序号 +1。 */
+struct FGameTestStepBanner
+{
+	int64 Serial = 0;
+	/** 这次 run 的名字（场景名）。 */
+	FString RunName;
+	/** 「第 3 步 · 点购买」。 */
+	FString StepText;
+	/** 步骤的说明（note）；没写时是找控件用的规则；都没有为空。 */
+	FString Detail;
+	FGameTestTouch::EState State = FGameTestTouch::EState::Running;
+};
+
 /**
  * 一步执行时能看到、能改的东西。
  *
@@ -242,6 +255,17 @@ public:
 		return Touch;
 	}
 
+	/** 正在执行（或刚执行完）的是哪一步。 */
+	const FGameTestStepBanner& GetBanner() const
+	{
+		return Banner;
+	}
+
+	/** 「第 3 步 · 点购买」：步骤标签加名称（没写名称用动作名）。 */
+	static FString DescribeStepTitle(const FGameTestStep& InStep);
+	/** 找控件用的规则（选择器或对象引用的说明）；这一步不找控件时为空。 */
+	static FString DescribeStepRule(const FGameTestStep& InStep);
+
 	/** 正在执行（跨帧等待中）的那一步；两步之间或没有 run 时为空。阻挡界面处理据此避开这一步要点的界面。 */
 	const FGameTestStep* GetStepInFlight() const
 	{
@@ -303,6 +327,7 @@ private:
 	FGameTestTouch Touch;
 	/** 正在跑的这一步碰过控件、成败还没定（CompleteCurrentStep 填上）。 */
 	bool bTouchPending = false;
+	FGameTestStepBanner Banner;
 
 	TFunction<bool(double)> PendingPredicate;
 

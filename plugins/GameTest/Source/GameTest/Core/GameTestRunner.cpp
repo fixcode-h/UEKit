@@ -280,6 +280,13 @@ void FGameTestRunner::StartCurrentStep(double InNowSeconds)
 	CurrentStep = NextLeaf.Step;
 	const FGameTestStep& Step = CurrentStep;
 
+	// 画面中上方的「正在执行」横条（运行覆盖层读）：开步就换成这一步
+	++Banner.Serial;
+	Banner.RunName = Report.Name;
+	Banner.StepText = DescribeStepTitle(Step);
+	Banner.Detail = Step.Note.IsEmpty() ? DescribeStepRule(Step) : Step.Note;
+	Banner.State = FGameTestTouch::EState::Running;
+
 	CurrentRecord = FGameTestStepRecord();
 	CurrentRecord.Step = Step;
 	CurrentRecord.StartedAt = InNowSeconds;
@@ -407,6 +414,29 @@ void FGameTestRunner::RunHandler(double InNowSeconds)
 	CompleteCurrentStep(Status, Context.Message, InNowSeconds);
 }
 
+FString FGameTestRunner::DescribeStepTitle(const FGameTestStep& InStep)
+{
+	return FString::Printf(TEXT("%s · %s"), *InStep.Label(), InStep.Title.IsEmpty() ? *InStep.Action.ToString() : *InStep.Title);
+}
+
+FString FGameTestRunner::DescribeStepRule(const FGameTestStep& InStep)
+{
+	if (!InStep.Target.IsEmpty())
+	{
+		return GameTestHandlers::DescribeTarget(InStep.Target);
+	}
+	if (InStep.Params.IsValid() && InStep.Params->HasField(TEXT("obj")))
+	{
+		// 对象引用写在参数里（obj.* 动作）：和面板「选对象」同一种说法
+		FGameTestTarget Target;
+		if (FGameTestTarget::FromJson(MakeShared<FJsonValueObject>(InStep.Params), Target))
+		{
+			return Target.Describe();
+		}
+	}
+	return FString();
+}
+
 void FGameTestRunner::RecordTouch(const FGameTestStepContext& InContext)
 {
 	if (!InContext.TouchedWidget.IsValid())
@@ -423,22 +453,8 @@ void FGameTestRunner::RecordTouch(const FGameTestStepContext& InContext)
 	Touch.Min = InContext.TouchedMin;
 	Touch.Max = InContext.TouchedMax;
 	Touch.State = FGameTestTouch::EState::Running;
-	const FGameTestStep& Step = CurrentRecord.Step;
-	Touch.StepText = FString::Printf(TEXT("%s · %s"), *Step.Label(), Step.Title.IsEmpty() ? *Step.Action.ToString() : *Step.Title);
-	Touch.Rule.Reset();
-	if (!Step.Target.IsEmpty())
-	{
-		Touch.Rule = GameTestHandlers::DescribeTarget(Step.Target);
-	}
-	else if (Step.Params.IsValid() && Step.Params->HasField(TEXT("obj")))
-	{
-		// 对象引用写在参数里（obj.* 动作）：和面板「选对象」同一种说法
-		FGameTestTarget Target;
-		if (FGameTestTarget::FromJson(MakeShared<FJsonValueObject>(Step.Params), Target))
-		{
-			Touch.Rule = Target.Describe();
-		}
-	}
+	Touch.StepText = DescribeStepTitle(CurrentRecord.Step);
+	Touch.Rule = DescribeStepRule(CurrentRecord.Step);
 	bTouchPending = true;
 }
 
@@ -448,6 +464,8 @@ void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FS
 	CurrentRecord.Message = InMessage;
 	CurrentRecord.FinishedAt = InNowSeconds;
 	CurrentRecord.PausedMs = (GameTestClock::PausedSeconds() - CurrentRecord.PausedAtStart) * 1000.0;
+	Banner.State = (InStatus == EGameTestStepStatus::Succeeded || InStatus == EGameTestStepStatus::Already)
+		? FGameTestTouch::EState::Succeeded : FGameTestTouch::EState::Failed;
 	// 只改这一步自己碰的那个标记的成败：没碰控件的步骤不该把上一步的框染成自己的颜色
 	if (bTouchPending)
 	{

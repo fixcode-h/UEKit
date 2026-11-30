@@ -32,6 +32,8 @@ namespace GameTestRunOverlayImpl
 	constexpr int32 OverlayZOrder = 1000;
 	/** 规则太长时截断：标签只是给人对一眼，完整的在报告里。 */
 	constexpr int32 MaxRuleChars = 90;
+	/** 横幅第二行（步骤说明）最多多少字。 */
+	constexpr int32 MaxDetailChars = 100;
 
 	const FLinearColor RunningColor(1.0f, 0.78f, 0.22f, 1.0f);
 	const FLinearColor SuccessColor(0.35f, 1.0f, 0.45f, 1.0f);
@@ -64,6 +66,14 @@ namespace GameTestRunOverlayImpl
 		FString WidgetText;
 		FString RuleText;
 		double BoxUntil = 0.0;
+
+		/** 视口中上方的「正在执行」横幅。 */
+		bool bBanner = false;
+		FString BannerRun;
+		FString BannerStep;
+		FString BannerDetail;
+		FGameTestTouch::EState BannerState = FGameTestTouch::EState::Running;
+		double BannerUntil = 0.0;
 
 		bool bClick = false;
 		/** 屏幕绝对坐标。 */
@@ -198,14 +208,37 @@ namespace GameTestRunOverlayImpl
 			{
 				PaintBox(*Data, InAllottedGeometry, OutDrawElements, InLayerId);
 			}
+			if (Data->bBanner)
+			{
+				PaintBanner(*Data, InAllottedGeometry, OutDrawElements, InLayerId + 6);
+			}
 			if (Data->bClick)
 			{
 				PaintClick(*Data, InAllottedGeometry, OutDrawElements, InLayerId + 3);
 			}
-			return InLayerId + 6;
+			return InLayerId + 9;
 		}
 
 	private:
+		/** 视口中上方：这次 run 的名字（小字）、当前是第几步（粗体）、步骤说明或规则（小字）。左边一条颜色：做着黄、成功绿、失败红。 */
+		static void PaintBanner(const FPaint& InData, const FGeometry& InGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId)
+		{
+			const float Alpha = FadeAlpha(InData.BannerUntil, InData.Now);
+			const FLinearColor Color = InData.BannerState == FGameTestTouch::EState::Succeeded ? SuccessColor
+				: InData.BannerState == FGameTestTouch::EState::Failed ? FailureColor : RunningColor;
+			TArray<FLabelLine> Lines;
+			Lines.Add({ InData.BannerRun.IsEmpty() ? FString(TEXT("GameTest")) : FString::Printf(TEXT("GameTest · %s"), *InData.BannerRun), FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8), LabelDimColor });
+			Lines.Add({ InData.BannerStep, FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 12), LabelTextColor });
+			if (!InData.BannerDetail.IsEmpty())
+			{
+				Lines.Add({ InData.BannerDetail, FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9), LabelDimColor });
+			}
+			const FVector2D Size = LabelSize(Lines);
+			const FVector2D Local = FVector2D(InGeometry.GetLocalSize());
+			const FVector2D At(FMath::Max(0.0, (Local.X - Size.X) * 0.5), 12.0);
+			DrawLabel(OutDrawElements, InLayerId, InGeometry, Lines, At, Color, Alpha);
+		}
+
 		static void PaintBox(const FPaint& InData, const FGeometry& InGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId)
 		{
 			FVector2D AbsMin = InData.BoxMin;
@@ -370,20 +403,23 @@ void FGameTestRunOverlay::Clear()
 		// 先把画的数据清掉：万一层还挂在别处，也不再画。
 		Holder->Paint->bBox = false;
 		Holder->Paint->bClick = false;
+		Holder->Paint->bBanner = false;
 	}
 	Holder.Reset();
 }
 
-void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, bool bInRunBusy, double InNowSeconds)
+void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, const FGameTestStepBanner& InBanner, bool bInRunBusy, double InNowSeconds)
 {
 	using namespace GameTestRunOverlayImpl;
 
 	const GameTestClickMark::FMark& Click = GameTestClickMark::Last();
 	const bool bNewTouch = InTouch.Serial > 0 && InTouch.Serial != SeenTouchSerial && InTouch.Widget.IsValid();
 	const bool bNewClick = Click.Serial > 0 && Click.Serial != SeenClickSerial;
+	const bool bNewBanner = InBanner.Serial > 0 && InBanner.Serial != SeenBannerSerial && bInRunBusy;
 	// 关着时也记下看过了：再打开时不补画之前的
 	SeenTouchSerial = InTouch.Serial;
 	SeenClickSerial = Click.Serial;
+	SeenBannerSerial = InBanner.Serial;
 
 	UGameViewportClient* Viewport = GEngine != nullptr ? GEngine->GameViewport : nullptr;
 	if (!bEnabled || Viewport == nullptr)
@@ -399,7 +435,7 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, bool bInRunBusy, d
 	}
 
 	const bool bClickHere = bNewClick && IsInViewport(*Viewport, Click.Screen);
-	if (!Holder.IsValid() && (bNewTouch || bClickHere))
+	if (!Holder.IsValid() && (bNewTouch || bClickHere || bNewBanner))
 	{
 		Holder = MakeUnique<FHolder>();
 		// HitTestInvisible：画的东西不能挡住游戏自己的输入。
@@ -449,6 +485,26 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, bool bInRunBusy, d
 			Paint.BoxUntil = FMath::Max(Paint.BoxUntil, InNowSeconds + BoxLingerSeconds);
 		}
 	}
+	if (bNewBanner)
+	{
+		Paint.bBanner = true;
+		Paint.BannerRun = InBanner.RunName;
+		Paint.BannerStep = InBanner.StepText;
+		Paint.BannerDetail = InBanner.Detail.Left(MaxDetailChars).Replace(TEXT("\n"), TEXT(" "));
+		if (InBanner.Detail.Len() > MaxDetailChars)
+		{
+			Paint.BannerDetail += TEXT("…");
+		}
+	}
+	if (Paint.bBanner)
+	{
+		// 成败跟着执行器走；run 还在跑就一直显示（步骤之间的间隔里也留着上一步），跑完再留 2.5 秒淡出
+		Paint.BannerState = InBanner.State;
+		if (bInRunBusy)
+		{
+			Paint.BannerUntil = InNowSeconds + BoxLingerSeconds;
+		}
+	}
 	if (bClickHere)
 	{
 		Paint.bClick = true;
@@ -466,7 +522,11 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, bool bInRunBusy, d
 	{
 		Paint.bClick = false;
 	}
-	if (!Paint.bBox && !Paint.bClick)
+	if (Paint.bBanner && InNowSeconds > Paint.BannerUntil)
+	{
+		Paint.bBanner = false;
+	}
+	if (!Paint.bBox && !Paint.bClick && !Paint.bBanner)
 	{
 		// 都画完了就摘掉：覆盖层只在「还有东西可看」的时候存在。
 		Clear();
