@@ -12,6 +12,8 @@
 #include "Core/GameTestRunConfig.h"
 #include "Core/GameTestScenario.h"
 #include "Core/GameTestWorld.h"
+#include "Core/Pie/GameTestPie.h"
+#include "Editor/GameTestEditorApi.h"
 #include "Observe/GameTestInspect.h"
 #include "Observe/GameTestNav.h"
 #include "Observe/GameTestResolve.h"
@@ -448,6 +450,22 @@ namespace
 		return true;
 	}
 
+	/**
+	 * 此刻的游戏（2.10.0，碰杯复盘 O3）：在不在跑、哪张图、什么时候开的、代码是不是比它新。
+	 * 作业快照只在步骤变化时更新，游戏状态要现取：对话卡片头上那行「游戏：TourTest · 运行 3 分 · 代码最新」靠它
+	 */
+	TSharedRef<FJsonObject> GameNow()
+	{
+		const bool bRunning = GameTestEditor::IsPieRunning();
+		const TSharedPtr<FJsonObject> Game = GameTestPieState::ToJson(bRunning);
+		const FString Map = bRunning ? GameTestEditor::GetPieMapPath() : FString();
+		if (!Map.IsEmpty())
+		{
+			Game->SetStringField(TEXT("map"), Map);
+		}
+		return Game.ToSharedRef();
+	}
+
 	bool Job(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		UGameTestSubsystem* Subsystem = RequireSubsystem(Error);
@@ -457,6 +475,12 @@ namespace
 		}
 		const int32 Keep = FMath::Clamp(Int(Args, TEXT("steps"), GDefaultJobSteps), 0, 500);
 		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), GStructureMaxChars);
+		if (Out.IsValid())
+		{
+			// 浅拷一层再加：TrimSteps 没裁时返回的就是子系统里共用的作业快照，不往它身上写
+			Out = MakeShared<FJsonObject>(*Out);
+			Out->SetObjectField(TEXT("game"), GameNow());
+		}
 		return true;
 	}
 
@@ -855,6 +879,34 @@ namespace
 		return true;
 	}
 
+	/**
+	 * `gt.artifacts`（2.10.0）：面板编译 Lua、导表完成后告诉 GameTest「项目产物更新了」，
+	 * 下次 run 的「确保游戏在跑」在 fresh=code 时据此重开 PIE。不带 kind 时只回现在的 PIE 状态。
+	 */
+	bool Artifacts(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
+	{
+		const FString Kind = RpcStr(Args, TEXT("kind"));
+		if (!Kind.IsEmpty())
+		{
+			FDateTime At(0);
+			const FString AtText = RpcStr(Args, TEXT("atUtc"));
+			if (!AtText.IsEmpty() && !FDateTime::ParseIso8601(*AtText, At))
+			{
+				Error = TEXT("gt.artifacts 的 atUtc 要写 ISO 8601（2026-11-30T08:44:06Z），或者不写用现在");
+				return false;
+			}
+			GameTestPieState::NoteArtifacts(Kind, At);
+			// 跑着的时候编译 / 导表了：记进时间线，后面的步骤读到的是新代码还是旧 PIE 里的旧代码一眼能看出来
+			if (UGameTestSubsystem* Subsystem = UGameTestSubsystem::Get())
+			{
+				Subsystem->NoteEnvironment(TEXT("artifacts"), Kind == TEXT("lua") ? TEXT("Lua 编译完成") : Kind == TEXT("tables") ? TEXT("导表完成") : Kind);
+			}
+		}
+		Out = MakeShared<FJsonObject>();
+		Out->SetObjectField(TEXT("pie"), GameTestPieState::ToJson(GameTestEditor::IsPieRunning()));
+		return true;
+	}
+
 	void Add(const TCHAR* Name, bool (*Op)(const TSharedPtr<FJsonObject>&, TSharedPtr<FJsonObject>&, FString&))
 	{
 		if (FAgentPanelBridge::Get().AddExtensionOp(Name, Op))
@@ -892,6 +944,7 @@ namespace
 			Event->SetStringField(TEXT("section"), Section);
 		}
 		Event->SetStringField(TEXT("phase"), bBusy ? TEXT("progress") : TEXT("finished"));
+		Event->SetObjectField(TEXT("game"), GameNow());
 		FAgentPanelBridge::Get().PublishEvent(TEXT("gt.job"), Event);
 	}
 }
@@ -919,6 +972,7 @@ void Register()
 	Add(TEXT("gt.resolve"), &Resolve);
 	Add(TEXT("gt.history"), &History);
 	Add(TEXT("gt.config"), &Config);
+	Add(TEXT("gt.artifacts"), &Artifacts);
 	Add(TEXT("gt.api"), &GameTestRpcScript::Api);
 	Add(TEXT("gt.vars"), &GameTestRpcScript::Vars);
 	Add(TEXT("gt.debug"), &GameTestRpcScript::Debug);

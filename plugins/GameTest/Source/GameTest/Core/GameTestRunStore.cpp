@@ -113,6 +113,11 @@ TSharedPtr<FJsonObject> GameTestRunStore::MakeSummary(const FJsonObject& InRepor
 	{
 		Summary->SetBoolField(TEXT("succeeded"), bSucceeded);
 	}
+	// 结论四种（2.10.0，碰杯复盘 O1）：前置不满足、游戏被停止和测试失败分开显示，面板列表、历史条、卡片同一套颜色
+	if (GameTestJson::TryGetString(InReportJson, TEXT("outcome"), Text) && (Text == TEXT("blocked") || Text == TEXT("aborted")))
+	{
+		Summary->SetStringField(TEXT("outcome"), Text);
+	}
 
 	double Number = 0.0;
 	if (GameTestJson::TryGetNumber(InReportJson, TEXT("revision"), Number))

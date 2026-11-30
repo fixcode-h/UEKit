@@ -48,6 +48,8 @@ struct FGameTestExprPostfix
 	};
 	EKind Kind = EKind::Member;
 	FString Name;
+	/** Call：Lua 的冒号调用 `TI:Fn()`（2.10.0），把前面那一级当 self 传进去。 */
+	bool bMethod = false;
 	/** Index：下标表达式；Call：参数。 */
 	TArray<TSharedRef<FGameTestExprNode>> Args;
 };

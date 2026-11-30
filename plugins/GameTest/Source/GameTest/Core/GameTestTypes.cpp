@@ -27,6 +27,11 @@ TSharedPtr<FJsonObject> FGameTestStepRecord::ToJson() const
 		// 前置步骤的 index 是它在前置步骤里的序号：面板按这个字段把它们和场景步骤分开显示。
 		Json->SetBoolField(TEXT("setup"), true);
 	}
+	if (Step.bAuto)
+	{
+		// GameTest 自动插的步骤（2.10.0）：面板标「自动」
+		Json->SetBoolField(TEXT("auto"), true);
+	}
 	if (Step.bTeardown)
 	{
 		// 收尾段的 index 是它在收尾段里的序号，面板按这个字段单独显示。
@@ -124,6 +129,18 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetStringField(TEXT("blockedStep"), BlockedStep);
 		Json->SetStringField(TEXT("blockedReason"), BlockedReason);
+	}
+	if (!AbortedReason.IsEmpty())
+	{
+		Json->SetStringField(TEXT("abortedReason"), AbortedReason);
+	}
+	if (Pie.IsValid())
+	{
+		Json->SetObjectField(TEXT("pie"), Pie);
+	}
+	if (Environment.Num() > 0)
+	{
+		Json->SetArrayField(TEXT("environment"), Environment);
 	}
 	Json->SetStringField(TEXT("startedAtUtc"), StartedAtUtc);
 	Json->SetStringField(TEXT("finishedAtUtc"), FinishedAtUtc);

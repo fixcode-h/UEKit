@@ -69,7 +69,7 @@ namespace
 			Args.Add(Arg.ToJson());
 		}
 		TArray<FGameTestLuaValue> Results;
-		if (!GameTestLuaBridge::Call(InContext.World, nullptr, InModule, Keys, Args, Results, Error))
+		if (!GameTestLuaBridge::Call(InContext.World, nullptr, InModule, Keys, Args, Results, Error, CallSegment.bMethod))
 		{
 			return FGameTestValue::Unresolved(FString::Printf(TEXT("调 Lua 函数 %s 出错：%s"), *CallSegment.Name, *Error));
 		}

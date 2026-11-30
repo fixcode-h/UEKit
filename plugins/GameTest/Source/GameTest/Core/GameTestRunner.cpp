@@ -2,6 +2,7 @@
 
 #include "Core/GameTestRunner.h"
 #include "Core/GameTestClock.h"
+#include "Core/Events/GameTestEventWatch.h"
 #include "Observe/Ref/GameTestRefAmbient.h"
 
 #include "Api/GameTestProjectApis.h"
@@ -61,6 +62,13 @@ bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGame
 	RootedObjects = InRuntimeState.RootedObjects;
 	OnStepFailed = InRuntimeState.OnStepFailed;
 	bCancelling = false;
+	LogTap = InRuntimeState.LogTap;
+	bFailOnScriptErrors = InRequest.bFailOnScriptErrors;
+	if (InRequest.Pie.IsValid())
+	{
+		// 复制一份：跑的过程中往上写 result，不改请求里那份
+		Report.Pie = MakeShared<FJsonObject>(*InRequest.Pie);
+	}
 
 	// 脚本上下文：一次 run 一个，归 Flow 持有，地址整个 run 不变（跨帧接口捕获了它）。
 	TUniquePtr<FGameTestFlowContext> FlowContext = MakeUnique<FGameTestFlowContext>();
@@ -281,6 +289,8 @@ void FGameTestRunner::StartCurrentStep(double InNowSeconds)
 	SkipGate.Reset();
 	SkipGateNote.Reset();
 	bVerifying = false;
+	StepLogErrorSeq = LogTap != nullptr ? LogTap->GetErrorSeq() : 0;
+	StepLuaErrorSeq = GameTestLuaBridge::ErrorSeq();
 
 	// 填值求值（$var、=表达式）失败：动作不调，直接记失败。
 	if (!NextLeaf.PreError.IsEmpty())
@@ -449,9 +459,32 @@ void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FS
 		Cleanup();
 	}
 
-	if (InStatus == EGameTestStepStatus::Failed && !bCancelling && OnStepFailed)
+	if (!bCancelling)
+	{
+		AttachScriptErrors(CurrentRecord);
+	}
+	if (CurrentRecord.Status == EGameTestStepStatus::Failed && !bCancelling && OnStepFailed)
 	{
 		OnStepFailed(CurrentRecord, OutputDir);
+	}
+
+	// 「确保游戏在跑」的结果抄到报告的 pie 上：面板卡片和 Agent 不用翻步骤就知道这次是沿用、新开还是重开的
+	if (Report.Pie.IsValid() && CurrentRecord.Step.Action == FName(TEXT("pie.ensure")) && CurrentRecord.Payload.IsValid())
+	{
+		FString Text;
+		if (CurrentRecord.Payload->TryGetStringField(TEXT("pie"), Text))
+		{
+			Report.Pie->SetStringField(TEXT("result"), Text);
+		}
+		if (CurrentRecord.Payload->TryGetStringField(TEXT("why"), Text))
+		{
+			Report.Pie->SetStringField(TEXT("restartWhy"), Text);
+		}
+		double Ms = 0.0;
+		if (CurrentRecord.Payload->TryGetNumberField(TEXT("ms"), Ms))
+		{
+			Report.Pie->SetNumberField(TEXT("ms"), Ms);
+		}
 	}
 
 	// 失败的 UI 操作也算：onFail=continue 时下一个 UI 操作同样要等界面缓过来。
@@ -493,6 +526,119 @@ void FGameTestRunner::AbortStepForGuard()
 		PendingCleanup = nullptr;
 		Cleanup();
 	}
+}
+
+void FGameTestRunner::AttachScriptErrors(FGameTestStepRecord& InOutRecord)
+{
+	// 跳过、没做的步骤不算：它们执行期间的报错归下一步
+	if (InOutRecord.Status != EGameTestStepStatus::Succeeded && InOutRecord.Status != EGameTestStepStatus::Failed)
+	{
+		return;
+	}
+	const uint64 LogErrors = LogTap != nullptr ? LogTap->GetErrorSeq() - StepLogErrorSeq : 0;
+	const uint64 LuaErrors = GameTestLuaBridge::ErrorSeq() - StepLuaErrorSeq;
+	if (LogErrors == 0 && LuaErrors == 0)
+	{
+		return;
+	}
+	FString Last;
+	if (LuaErrors > 0)
+	{
+		TArray<TSharedPtr<FJsonValue>> Items;
+		FString Ignore;
+		const TSharedPtr<FJsonObject>* First = nullptr;
+		if (GameTestLuaBridge::Errors(StepLuaErrorSeq, 1, Items, Ignore) && Items.Num() > 0 && Items[0].IsValid() && Items[0]->TryGetObject(First) && First != nullptr && First->IsValid())
+		{
+			(*First)->TryGetStringField(TEXT("message"), Last);
+		}
+	}
+	if (Last.IsEmpty() && LogErrors > 0 && LogTap != nullptr)
+	{
+		Last = LogTap->GetLastError();
+	}
+	if (!InOutRecord.Payload.IsValid())
+	{
+		InOutRecord.Payload = MakeShared<FJsonObject>();
+	}
+	// 以前这些只在 UE 日志里，步骤照样显示成功（碰杯测试里 SetPlotActorTransform 的报错就这样漏掉了）
+	const TSharedPtr<FJsonObject> Errors = MakeShared<FJsonObject>();
+	Errors->SetNumberField(TEXT("log"), static_cast<double>(LogErrors));
+	Errors->SetNumberField(TEXT("lua"), static_cast<double>(LuaErrors));
+	if (!Last.IsEmpty())
+	{
+		Errors->SetStringField(TEXT("last"), Last.Left(500));
+	}
+	InOutRecord.Payload->SetObjectField(TEXT("scriptErrors"), Errors);
+	if (bFailOnScriptErrors && InOutRecord.Status == EGameTestStepStatus::Succeeded)
+	{
+		InOutRecord.Status = EGameTestStepStatus::Failed;
+		InOutRecord.Message = FString::Printf(TEXT("%s；但执行期间出了 %llu 条错误日志、%llu 条 Lua 报错（运行配置 scriptErrors=fail）：%s"),
+			*InOutRecord.Message, LogErrors, LuaErrors, *Last.Left(300));
+	}
+}
+
+bool FGameTestRunner::IsChangingWorld() const
+{
+	if (!bActive || !bStepInFlight)
+	{
+		return false;
+	}
+	static const FName WorldActions[] = {
+		FName(TEXT("pie.start")), FName(TEXT("pie.stop")), FName(TEXT("pie.ensure")), FName(TEXT("level.load")),
+	};
+	for (const FName& Action : WorldActions)
+	{
+		if (CurrentRecord.Step.Action == Action)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void FGameTestRunner::AddEnvironmentEvent(const FString& InKind, const FString& InNote)
+{
+	if (!bActive)
+	{
+		return;
+	}
+	// 一次 run 最多记 100 条：失焦来回切几百次时报告不至于被撑爆
+	constexpr int32 MaxEnvironmentEvents = 100;
+	if (Report.Environment.Num() >= MaxEnvironmentEvents)
+	{
+		return;
+	}
+	const TSharedPtr<FJsonObject> Event = MakeShared<FJsonObject>();
+	Event->SetStringField(TEXT("kind"), InKind);
+	Event->SetNumberField(TEXT("atMs"), FMath::RoundToDouble((GameTestClock::Now() - StartedAtSeconds) * 1000.0));
+	if (bStepInFlight)
+	{
+		Event->SetStringField(TEXT("step"), CurrentRecord.Step.Title.IsEmpty() ? CurrentRecord.Step.Label() : CurrentRecord.Step.Title);
+	}
+	if (!InNote.IsEmpty())
+	{
+		Event->SetStringField(TEXT("note"), InNote);
+	}
+	Report.Environment.Add(MakeShared<FJsonValueObject>(Event));
+	AddStepEvent(TEXT("environment"), Event);
+}
+
+void FGameTestRunner::AbortForWorld(const FString& InReason)
+{
+	if (!bActive)
+	{
+		return;
+	}
+	Report.AbortedReason = InReason;
+	AddEnvironmentEvent(TEXT("aborted"), InReason);
+	if (bStepInFlight)
+	{
+		// 按取消处理：不留失败证据（世界没了截不到图），也不让 onFail 重试
+		bCancelling = true;
+		CompleteCurrentStep(EGameTestStepStatus::Failed, FString::Printf(TEXT("游戏被停止：%s"), *InReason), GameTestClock::Now());
+	}
+	// 不跑收尾段：它要的世界已经没了，跑下去只会一串超时
+	FinishRun();
 }
 
 void FGameTestRunner::AddStepEvent(const FString& InKey, const TSharedPtr<FJsonObject>& InEvent)
@@ -547,7 +693,8 @@ void FGameTestRunner::FinishRun()
 	// 没轮到执行的步骤如实标成跳过、还开着的块记失败，而不是从报告里消失。
 	if (Flow.IsValid())
 	{
-		Flow->Abort(Flow->IsBlocked() ? TEXT("未执行（前置不满足）") : TEXT("未执行（前一步失败或整次 run 被取消）"), GameTestClock::Now());
+		Flow->Abort(!Report.AbortedReason.IsEmpty() ? TEXT("未执行（游戏已停止）")
+			: Flow->IsBlocked() ? TEXT("未执行（前置不满足）") : TEXT("未执行（前一步失败或整次 run 被取消）"), GameTestClock::Now());
 		const TSharedPtr<FJsonObject> Guards = Flow->GuardCounts();
 		Report.Guards = Guards.IsValid() && Guards->Values.Num() > 0 ? Guards : nullptr;
 	}
@@ -555,13 +702,16 @@ void FGameTestRunner::FinishRun()
 
 	Report.FinishedAtUtc = FDateTime::UtcNow().ToString(TEXT("%Y-%m-%dT%H:%M:%SZ"));
 	Report.DurationMs = (GameTestClock::Now() - StartedAtSeconds) * 1000.0;
-	Report.bSucceeded = Report.CountByStatus(EGameTestStepStatus::Failed) == 0
+	Report.bSucceeded = Report.AbortedReason.IsEmpty()
+		&& Report.CountByStatus(EGameTestStepStatus::Failed) == 0
 		&& Report.CountByStatus(EGameTestStepStatus::Skipped) == 0;
 	FillOutcome(Flow.IsValid() && Flow->IsBlocked());
 
 	bActive = false;
 	bStepInFlight = false;
 	bHasReport = true;
+	// events.watch 的监听只活到这次 run 结束：留着会让下一次 run 读到上一次的事件、委托继续回调
+	GameTestEventWatch::Reset();
 	SkipGate.Reset();
 	bVerifying = false;
 	NextStepNotBefore = 0.0;
@@ -583,6 +733,12 @@ void FGameTestRunner::FillOutcome(bool bInBlocked)
 	if (Report.bSucceeded)
 	{
 		Report.Outcome = TEXT("passed");
+		return;
+	}
+	// 2.10.0：游戏被停止 / 重开（不是脚本做的）是 aborted，和 blocked 一样不算测试失败
+	if (!Report.AbortedReason.IsEmpty())
+	{
+		Report.Outcome = TEXT("aborted");
 		return;
 	}
 	if (!bInBlocked)

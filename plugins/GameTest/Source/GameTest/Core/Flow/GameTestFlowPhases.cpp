@@ -85,7 +85,7 @@ TSharedPtr<FJsonObject> FGameTestFlow::PhaseCounts() const
 			continue;
 		}
 		const FString ListKey = Path.Left(Dot);
-		TSet<FString>* Into = ListKey == TEXT("setup") || ListKey == TEXT("_settings.setup") ? &Setup
+		TSet<FString>* Into = ListKey == TEXT("setup") || ListKey == TEXT("_settings.setup") || ListKey == TEXT("_pie.setup") ? &Setup
 			: ListKey == TEXT("steps") ? &Steps
 			: ListKey == TEXT("teardown") ? &Teardown
 			: nullptr;

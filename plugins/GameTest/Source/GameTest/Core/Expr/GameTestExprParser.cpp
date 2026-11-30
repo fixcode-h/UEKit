@@ -518,7 +518,7 @@ namespace
 				return nullptr;
 			}
 			TSharedPtr<FGameTestExprNode> Path = InBase;
-			while (IsPunct(TEXT(".")) || IsPunct(TEXT("[")))
+			while (IsPunct(TEXT(".")) || IsPunct(TEXT("[")) || IsMethodCall())
 			{
 				if (Path->Kind != EGameTestExprKind::Path)
 				{
@@ -528,7 +528,20 @@ namespace
 					Path = Wrap;
 				}
 				FGameTestExprPostfix Step;
-				if (Accept(TEXT(".")))
+				if (IsMethodCall())
+				{
+					// Lua 冒号调用 `TI:Fn(参数)`：名字和括号都在上面判断过
+					++Cursor;
+					Step.Name = Peek().Text;
+					++Cursor;
+					Step.Kind = FGameTestExprPostfix::EKind::Call;
+					Step.bMethod = true;
+					if (!Args(TEXT(")"), Step.Args))
+					{
+						return nullptr;
+					}
+				}
+				else if (Accept(TEXT(".")))
 				{
 					if (Peek().Kind != ETok::Ident)
 					{
@@ -560,6 +573,16 @@ namespace
 				Path->Postfix.Add(MoveTemp(Step));
 			}
 			return Path;
+		}
+
+		/**
+		 * `:名字(` 紧挨着写才算 Lua 冒号调用（2.10.0）：冒号、名字、左括号之间没有空格。
+		 * 三元式的冒号一般带空格（`a ? b : f(1)`），这样两者分得开；紧挨着写的三元式请加空格。
+		 */
+		bool IsMethodCall() const
+		{
+			return IsPunct(TEXT(":")) && Peek(1).Kind == ETok::Ident && Peek(1).Pos == Peek().Pos + 1 && IsPunct(TEXT("("), 2)
+				&& Peek(2).Pos == Peek(1).Pos + Peek(1).Text.Len();
 		}
 
 		/** 读 `(a, b)` 或 `[a, b]`：当前在开括号上。 */

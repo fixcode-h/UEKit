@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/Flow/GameTestScriptParser.h"
+#include "Core/Pie/GameTestPie.h"
 
 #include "Core/Flow/Blocks/GameTestBlock.h"
 #include "Core/Flow/Blocks/GameTestBlockHooks.h"
@@ -142,6 +143,12 @@ TSharedRef<FGameTestScript> FGameTestScriptParser::ParseScript(const TSharedPtr<
 		ParseNodes(InJson->TryGetField(TEXT("setup")), TEXT("setup"), Script->Setup);
 		ParseNodes(InJson->TryGetField(TEXT("steps")), TEXT("steps"), Script->Steps);
 		ParseNodes(InJson->TryGetField(TEXT("teardown")), TEXT("teardown"), Script->Teardown);
+		// 被 call 的库脚本（Loading 非空）：pie.readyWhen 是它自己要的就绪条件，call 时先等它成立（2.10.0，碰杯复盘 O5）。
+		// 直接运行的脚本由预备段自动插的「等游戏就绪」处理（GameTestPiePlan::MakeSteps），这里不重复解析
+		if (Loading.Num() > 0)
+		{
+			ParseCallReady(*InJson, *Script);
+		}
 	}
 	States.Pop();
 	return Script;
@@ -228,6 +235,16 @@ void FGameTestScriptParser::ParseHeader(const TSharedPtr<FJsonObject>& InJson, F
 	if (InJson->HasField(TEXT("guards")))
 	{
 		GameTestGuards::ParseList(InJson->TryGetField(TEXT("guards")), TEXT("script"), TEXT("guards"), *this, OutScript.Guards);
+	}
+	// 2.10.0：要不要 GameTest 自动开 PIE（auto / manual / none 或对象），开跑时由子系统按它插「确保游戏在跑」
+	if (InJson->HasField(TEXT("pie")))
+	{
+		FString PieError;
+		if (!GameTestPiePlan::Validate(InJson->TryGetField(TEXT("pie")), /*bInProjectDefaults=*/false, PieError))
+		{
+			FGameTestDiagSink::FScope PieScope(DiagSink, TEXT("pie"));
+			DiagSink.Error(TEXT("bad_type"), PieError);
+		}
 	}
 }
 
@@ -512,6 +529,28 @@ FGameTestExprScope FGameTestScriptParser::MakeExprScope() const
 	// 只有在一份有头的脚本里才查 objects 的名字（全局守护、临时步骤没有 objects，不查）
 	Scope.KnownObjects = States.Num() > 0 && States.Last().bHasObjects ? &States.Last().Objects : nullptr;
 	return Scope;
+}
+
+void FGameTestScriptParser::ParseCallReady(const FJsonObject& InJson, FGameTestScript& OutScript)
+{
+	const TSharedPtr<FJsonObject>* Pie = nullptr;
+	if (!InJson.TryGetObjectField(TEXT("pie"), Pie) || Pie == nullptr || !Pie->IsValid())
+	{
+		return;
+	}
+	const TSharedPtr<FJsonObject>* Ready = nullptr;
+	if (!(*Pie)->TryGetObjectField(TEXT("readyWhen"), Ready) || Ready == nullptr || !Ready->IsValid())
+	{
+		return;
+	}
+	const TSharedPtr<FJsonObject> Wait = MakeShared<FJsonObject>();
+	Wait->SetStringField(TEXT("action"), TEXT("wait"));
+	Wait->SetStringField(TEXT("title"), TEXT("等库脚本要的就绪条件"));
+	Wait->SetStringField(TEXT("until"), TEXT("cond"));
+	Wait->SetObjectField(TEXT("cond"), *Ready);
+	TArray<TSharedPtr<FJsonValue>> Values;
+	Values.Add(MakeShared<FJsonValueObject>(Wait));
+	ParseNodes(MakeShared<FJsonValueArray>(Values), TEXT("pie.readyWhen"), OutScript.Ready);
 }
 
 TSharedPtr<FGameTestScript> FGameTestScriptParser::LoadCall(const FString& InScript)

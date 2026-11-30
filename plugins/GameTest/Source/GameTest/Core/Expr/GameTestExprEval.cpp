@@ -47,6 +47,7 @@ namespace
 				break;
 			case FGameTestExprPostfix::EKind::Call:
 				Segments.Add(FGameTestPathSegment::Call(Step.Name, MoveTemp(Args)));
+				Segments.Last().bMethod = Step.bMethod;
 				break;
 			default:
 				Segments.Add(FGameTestPathSegment::Member(Step.Name));
@@ -365,6 +366,11 @@ namespace
 			else
 			{
 				const bool bCalls = InNode.Postfix.ContainsByPredicate([](const FGameTestExprPostfix& Step) { return Step.Kind == FGameTestExprPostfix::EKind::Call; });
+				const bool bMethods = InNode.Postfix.ContainsByPredicate([](const FGameTestExprPostfix& Step) { return Step.bMethod; });
+				if (bMethods && !Source->IsLua())
+				{
+					InSink.Error(TEXT("expr_syntax"), At + FString::Printf(TEXT("冒号调用 a:Fn() 只用于 Lua（@luaMod / @luaG）；@%s 的函数用点调用 .Fn()"), *InNode.RootName));
+				}
 				if (Source->IsLua() && bCalls && InScope.bReadOnly && !InScope.bAllowLuaInCond)
 				{
 					InSink.Error(TEXT("lua_disabled"), At + TEXT("条件、表达式里调 Lua 函数要在运行设置里打开 allowLuaInCond"));

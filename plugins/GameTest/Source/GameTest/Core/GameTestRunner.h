@@ -163,6 +163,24 @@ public:
 	/** 请求取消：当前步标失败，余下步骤标跳过，然后收尾。 */
 	void Cancel(const FString& InReason);
 
+	/**
+	 * 游戏被停止 / 重开了，而且不是脚本自己做的（2.10.0）：当前步记失败「游戏被停止」，余下步骤跳过，
+	 * 收尾段也不跑（它们要的世界已经没了），结论 aborted。和 Cancel 不同，不留失败证据（截不到图）。
+	 */
+	void AbortForWorld(const FString& InReason);
+
+	/**
+	 * 正在执行的这一步本来就会停 / 开 PIE 或换关卡（pie.start、pie.stop、pie.ensure、level.load）：
+	 * 这时 PIE 结束、开始是预期的，不中止 run。
+	 */
+	bool IsChangingWorld() const;
+
+	/**
+	 * 记一条环境事件（2.10.0）：PIE 开始 / 结束、编辑器失焦 / 回焦。进报告的 environment，也挂到当时（或下一）步的 payload.environment，
+	 * Agent 看失败步骤时能看到「这期间编辑器失去过焦点」，知道是环境问题。没有 run 时什么都不做。
+	 */
+	void AddEnvironmentEvent(const FString& InKind, const FString& InNote);
+
 	/** 进行中（或刚结束）的报告，供 `job` 轮询。 */
 	const FGameTestReport& GetReport() const
 	{
@@ -306,6 +324,16 @@ private:
 
 	/** 正在取消：这时被标失败的步骤是人叫停的，不是测试没过，不留证据。 */
 	bool bCancelling = false;
+
+	/** 当前步开始时的日志错误序号和 Lua 报错序号（2.10.0）：步骤结束时比，多出来的挂进 payload.scriptErrors。 */
+	uint64 StepLogErrorSeq = 0;
+	uint64 StepLuaErrorSeq = 0;
+	FGameTestLogTap* LogTap = nullptr;
+	/** 运行配置 scriptErrors=fail：步骤期间有 Lua 报错就判失败。 */
+	bool bFailOnScriptErrors = false;
+
+	/** 步骤期间的日志错误、Lua 报错挂进记录（scriptErrors=fail 时把成功改成失败）。 */
+	void AttachScriptErrors(FGameTestStepRecord& InOutRecord);
 
 	int32 UiWaitTimeoutMs = 0;
 	FString ClickVia;

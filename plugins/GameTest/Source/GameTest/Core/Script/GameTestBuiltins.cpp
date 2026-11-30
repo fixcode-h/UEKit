@@ -24,6 +24,7 @@ namespace GameTestBuiltin
 	void RegisterCheckApi();
 	void RegisterCheckAlias();
 	void RegisterCheckActorNear();
+	void RegisterCheckAt();
 	void RegisterCheckValue();
 	//~ 算出状态（Observe/Ref/States）
 	void RegisterStateExists();
@@ -72,6 +73,7 @@ namespace GameTestBuiltin
 	void RegisterSourceObject();
 	void RegisterSourceLua();
 	void RegisterSourceCVar();
+	void RegisterSourceEvents();
 	void RegisterMemberReflect();
 	void RegisterMemberLua();
 	//~ 表达式函数（Core/Expr/Functions）
@@ -119,6 +121,7 @@ void GameTestBuiltins::EnsureRegistered()
 	GameTestBuiltin::RegisterCheckApi();
 	GameTestBuiltin::RegisterCheckAlias();
 	GameTestBuiltin::RegisterCheckActorNear();
+	GameTestBuiltin::RegisterCheckAt();
 	GameTestBuiltin::RegisterCheckValue();
 
 	//~ 算出状态（顺序即 gt.props 状态组的顺序）
@@ -168,6 +171,7 @@ void GameTestBuiltins::EnsureRegistered()
 	GameTestBuiltin::RegisterSourceObject();
 	GameTestBuiltin::RegisterSourceLua();
 	GameTestBuiltin::RegisterSourceCVar();
+	GameTestBuiltin::RegisterSourceEvents();
 	GameTestBuiltin::RegisterMemberReflect();
 	GameTestBuiltin::RegisterMemberLua();
 

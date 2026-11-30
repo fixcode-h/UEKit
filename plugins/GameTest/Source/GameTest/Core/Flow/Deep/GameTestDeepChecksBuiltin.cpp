@@ -295,6 +295,8 @@ namespace GameTestDeepBuiltin
 
 namespace GameTestBuiltin
 {
+	void RegisterDeepCheckLua();
+
 	void RegisterDeepChecks()
 	{
 		using namespace GameTestDeepBuiltin;
@@ -303,5 +305,6 @@ namespace GameTestBuiltin
 		Checks.Register(MakeShared<FInvokeCheck>());
 		Checks.Register(MakeShared<FSourcePathCheck>());
 		Checks.Register(MakeShared<FObjectsCheck>());
+		RegisterDeepCheckLua();
 	}
 }

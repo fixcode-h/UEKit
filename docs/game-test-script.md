@@ -166,6 +166,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | 接口 | `api` + `args` + 比较（只读接口） |
 | 表达式 | `expr` |
 | 附近的 Actor | `actorNear`（同 wait 谓词） |
+| 对象在某个位置（2.10.0） | `at: {obj: 引用, point: [x,y,z], tol: 10, base: "feet" / "center", axes: "xyz" / "xy"}`：`feet`（默认）按胶囊底部比，摆位、传送后直接断言实际坐标，不靠日志猜；引用命中多个对象（同一个 NPC 可能有带模型的和纯逻辑的两个 Actor，看业务）时报告里列出每个的位置和距离 |
 | 常用名 | `alias: "名字"` + 比较（展开成 `_vars.json` 里的定义） |
 
 比较：`equals` / `ne` / `gt` / `gte` / `lt` / `lte` / `in: [..]` / `contains` / `matches`（正则）；没写比较时，`value` / `api` / `field` 按真值算（非 0、非空、true）。
@@ -190,8 +191,26 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `@cvar.<名字>` | 控制台变量 |
 | `$var` | 变量里的对象 |
 
+| `@events.<名字>`（2.10.0） | `events.watch` 记下的事件：`{count, seq, counts, last}`，`@events.X.count >= 1` 判断「事件触发过」 |
+
 路径：`.成员`、`[下标]`、`["Map 键"]`；UObject 走反射（`FProperty`，结构体、数组、Set、Map、对象引用、软引用不加载），Lua 表走 UnLua（按项目里的 UnLua 头选接口，二次开发版）。
-`.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。多客户端时判断和步骤可带 `client`。
+`.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。Lua 表上的方法写 `:Fn(参数)`（2.10.0，`@luaMod.Mgr.Inst:GetCount()`，把前面的表当 self 传；只认 Lua 来源，UObject 上写冒号报错）。多客户端时判断和步骤可带 `client`。
+
+### 4.4 等不到时尽早失败（`failFast`，2.10.0）
+
+`wait until=cond` 等的东西根本不存在（Lua 模块没加载、函数 / 字段 / 变量名写错、值一直是 nil）时，游戏能玩了 10 秒还是这样就直接失败，消息说「等不到：…多半是名字写错或没注册」，不干等到超时。对象还没生成不算（那是正常的「还要等」）。确实要等更久写 `failFast: 秒数`，不要这个行为写 `failFast: false`。
+
+### 4.5 盯事件（`events.watch`，2.10.0）
+
+```json
+{ "action": "events.watch", "params": { "obj": "@sub.QuestSubsystem", "events": ["OnQuestFinished"], "as": "quest" } }
+{ "action": "events.watch", "params": { "log": ["碰杯成功", "LogCheers: finish"], "as": "cheers" } }
+{ "action": "assert", "params": { "cond": { "value": "@events.quest.count", "gte": 1 } } }
+```
+
+- `obj` + `events`：绑对象上的多播委托（蓝图事件分发器、`DECLARE_DYNAMIC_MULTICAST_DELEGATE`），只记触发次数，不收参数；`log`：日志行里包含这些文字（不分大小写，不是正则）就记一次。两者可以一起写，记到同一个 `as` 下。
+- 从这一步开始记，run 结束自动解绑；`@events.<as>` 读 `{count, seq, counts: {事件名: 次数}, last}`。
+- 用来判断「点了按钮后某个逻辑真的跑了」，代替去读日志猜。
 
 ## 5. 守护
 
@@ -394,7 +413,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 | 操作 | 参数 | 返回 |
 | --- | --- | --- |
-| `gt.run`（变化） | 原有 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false） | 同原来 |
+| `gt.run`（变化） | 原有 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停；2.10.0 起 `to` 也可以写段名 `setup`（预备段跑完停）/ `steps`（开始段跑完停，收尾段之前，现场留着），写的步骤找不到直接报错）、`through`（2.10.0，步骤 id：跑完这一步再暂停，含这一步；写开始段最后一步时停在收尾段之前）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false） | 同原来 |
 | `gt.debug` | `action`：`pause` / `resume` / `step`（单步：执行下一个节点后暂停；块算一个节点时用 `into: true` 进块）/ `breakpoints`（替换为 `ids`） | `state`（`running` / `paused` / `idle`）、`at`（暂停所在步骤 id 和路径）、`vars`（此刻变量，截到 4000 字） |
 | `gt.step`（变化） | `step` 可以是块（`if` / `loop` / `group` / `call`…）、可带 `vars` / `params`；2.1.0 起可带 `objects`（同场景的 `objects`，值是引用或来源字符串） | 单步同原来；块：后台跑成临时 run，回 `runId` |
 | `gt.resolve`（变化） | 原有 + `conds: [{id?, cond}]`、`exprs: [{id?, expr}]`、`vars` | `conds: [{id, holds, parts: [{path, holds, actual, unresolved?}]}]`、`exprs: [{id, value?, type?, unresolved?, error?}]`。不等待、不稳住，只看这一刻 |

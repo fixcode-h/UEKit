@@ -102,6 +102,7 @@ namespace GameTestRpcScript
 		}
 		InArgs->TryGetStringField(TEXT("from"), InOutRun.Debug.From);
 		InArgs->TryGetStringField(TEXT("to"), InOutRun.Debug.To);
+		InArgs->TryGetStringField(TEXT("through"), InOutRun.Debug.Through);
 		InArgs->TryGetBoolField(TEXT("pauseOnFail"), InOutRun.Debug.bPauseOnFail);
 		if (InArgs->HasField(TEXT("breakpoints")) && !ReadIds(InArgs->TryGetField(TEXT("breakpoints")), InOutRun.Debug.Breakpoints, OutError))
 		{

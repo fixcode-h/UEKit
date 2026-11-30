@@ -5,7 +5,10 @@
 // 2.0.0 起 widget.close / widget.call 删掉了，关界面走 obj.close（Operate/Close）。
 
 #include "Api/GameTestApi.h"
+#include "Core/GameTestClock.h"
 #include "Core/GameTestHandlerShared.h"
+#include "Core/GameTestJson.h"
+#include "Core/GameTestWorld.h"
 #include "GameTestCompat.h"
 #include "Core/GameTestRunner.h"
 #include "Core/Script/GameTestFlowContext.h"
@@ -22,6 +25,50 @@ namespace GameTestScriptLeafLocal
 	{
 		InContext.Message = FString::Printf(TEXT("这一步没有脚本上下文（%s 只能在 1.9 的场景里用）"), InAction);
 		return GameTestHandlers::StepFailed;
+	}
+
+	/** failFast 默认等多久（秒）：世界能玩这么久了「模块 / 变量 / 字段不存在」还没变，就不会自己好了。 */
+	constexpr double DefaultFailFastSeconds = 10.0;
+
+	/**
+	 * 条件里没成立的判断全是「不存在」（path_missing、var_undefined、Lua 值是 nil）时返回原因，否则空。
+	 * 对象还没生成（ref_not_found 等）不算：那是正常的「还要等」。
+	 */
+	FString MissingReason(const FGameTestCondResult& InResult)
+	{
+		TArray<FString> Reasons;
+		for (const FGameTestCondPart& Part : InResult.Parts)
+		{
+			if (Part.State == EGameTestCondState::Holds)
+			{
+				continue;
+			}
+			const FName Code = Part.Actual.IsUnresolved() ? Part.Actual.GetCode() : NAME_None;
+			const bool bMissing = Code == FName(TEXT("path_missing")) || Code == FName(TEXT("var_undefined")) || Part.Unresolved == TEXT("是 nil");
+			if (!bMissing)
+			{
+				return FString();
+			}
+			Reasons.AddUnique(Part.Unresolved);
+		}
+		return FString::Join(Reasons, TEXT("；"));
+	}
+
+	/** wait 的 failFast：false 关掉，数字是秒数，没写用默认。 */
+	double FailFastSeconds(const FJsonObject& InParams)
+	{
+		const TSharedPtr<FJsonValue> Value = InParams.TryGetField(TEXT("failFast"));
+		if (!Value.IsValid() || Value->IsNull())
+		{
+			return DefaultFailFastSeconds;
+		}
+		bool bOn = true;
+		if (Value->TryGetBool(bOn))
+		{
+			return bOn ? DefaultFailFastSeconds : 0.0;
+		}
+		double Seconds = 0.0;
+		return Value->TryGetNumber(Seconds) ? FMath::Max(0.0, Seconds) : DefaultFailFastSeconds;
 	}
 
 	/** api 步骤的参数：cond 类型的参数原样交给接口（接口自己判断），其余求值（`$var`、`=表达式`、`@来源`）。 */
@@ -313,7 +360,13 @@ namespace GameTestHandlers
 		InContext.PendingProgress = MakeShared<FString>();
 		const TSharedPtr<FString> Progress = InContext.PendingProgress;
 		const TSharedPtr<FJsonObject> Payload = InContext.Payload;
-		InContext.PendingPredicate = [Watch, Flow, Progress, Payload](double InNow)
+		// failFast（2.10.0）：要等的模块 / 变量 / 字段根本不存在时，世界能玩了一段时间还这样就直接失败，
+		// 不干等到超时（碰杯测试里等一个没注册的子模块空等了 60 秒，Agent 还以为是游戏慢）。
+		const double FailFast = GameTestScriptLeafLocal::FailFastSeconds(*InContext.Step->Params);
+		InContext.PendingFailure = MakeShared<FString>();
+		const TSharedPtr<FString> Failure = InContext.PendingFailure;
+		const TSharedRef<double> MissingSince = MakeShared<double>(-1.0);
+		InContext.PendingPredicate = [Watch, Flow, Progress, Payload, FailFast, Failure, MissingSince](double InNow)
 		{
 			FGameTestCondWatch::EVerdict Verdict = FGameTestCondWatch::EVerdict::Pending;
 			{
@@ -326,7 +379,28 @@ namespace GameTestHandlers
 				Payload->SetObjectField(TEXT("cond"), Watch->GetLast().ToJson());
 				return true;
 			}
-			return false;
+			if (FailFast <= 0.0)
+			{
+				return false;
+			}
+			const FString Missing = GameTestScriptLeafLocal::MissingReason(Watch->GetLast());
+			if (Missing.IsEmpty() || !GameTestWorld::IsPlayable(GameTestWorld::FindGameWorld()))
+			{
+				*MissingSince = -1.0;
+				return false;
+			}
+			const double Now = GameTestClock::Now();
+			if (*MissingSince < 0.0)
+			{
+				*MissingSince = Now;
+			}
+			if (Now - *MissingSince < FailFast)
+			{
+				return false;
+			}
+			Payload->SetObjectField(TEXT("cond"), Watch->GetLast().ToJson());
+			*Failure = FString::Printf(TEXT("等不到：%s（游戏跑了 %.0f 秒还是不存在，多半是名字写错或没注册；先用 ue_lua eval 看实际有什么。确实要等更久写 failFast: 秒数，或 failFast: false）"), *Missing, FailFast);
+			return true;
 		};
 		InContext.Message = TEXT("等条件成立");
 		return StepPending;

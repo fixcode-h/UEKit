@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/GameTestRunConfig.h"
+#include "Core/Pie/GameTestPie.h"
 
 #include "Core/Flow/GameTestGuards.h"
 #include "Core/GameTestRunConfigRef.h"
@@ -120,6 +121,7 @@ const TArray<FString>& GameTestRunConfig::KnownFields()
 	static const TArray<FString> Fields = {
 		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
+		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"),
 	};
 	return Fields;
 }
@@ -264,6 +266,29 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		}
 	}
 
+	if (InJson.HasField(TEXT("pie")))
+	{
+		if (!GameTestPiePlan::Validate(InJson.TryGetField(TEXT("pie")), /*bInProjectDefaults=*/true, OutError))
+		{
+			return false;
+		}
+		OutConfig.Pie = GameTestJson::TryGetObject(InJson, TEXT("pie"));
+	}
+
+	if (GameTestJson::TryGetString(InJson, TEXT("scriptErrors"), OutConfig.ScriptErrors) && !OutConfig.ScriptErrors.IsEmpty()
+		&& OutConfig.ScriptErrors != TEXT("warn") && OutConfig.ScriptErrors != TEXT("fail"))
+	{
+		OutError = TEXT("scriptErrors 只能是 warn（Lua 报错记进步骤，默认）或 fail（这一步判失败）");
+		return false;
+	}
+
+	if (GameTestJson::TryGetString(InJson, TEXT("focus"), OutConfig.Focus) && !OutConfig.Focus.IsEmpty()
+		&& OutConfig.Focus != TEXT("record") && OutConfig.Focus != TEXT("hold"))
+	{
+		OutError = TEXT("focus 只能是 record（编辑器被切到后台时只记一条，默认）或 hold（拉回前台）");
+		return false;
+	}
+
 	// 前置步骤只检查是不是对象：动作和字段由开跑时的步骤解析检查（和场景步骤同一套，报错带「前置第 N 步」）。
 	if (const TArray<TSharedPtr<FJsonValue>>* SetupItems = GameTestJson::TryGetArray(InJson, TEXT("setup")))
 	{
@@ -317,6 +342,18 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	if (InConfig.SkipIf.IsValid())
 	{
 		Json->SetField(TEXT("skipIf"), InConfig.SkipIf);
+	}
+	if (InConfig.Pie.IsValid())
+	{
+		Json->SetObjectField(TEXT("pie"), InConfig.Pie);
+	}
+	if (!InConfig.ScriptErrors.IsEmpty())
+	{
+		Json->SetStringField(TEXT("scriptErrors"), InConfig.ScriptErrors);
+	}
+	if (!InConfig.Focus.IsEmpty())
+	{
+		Json->SetStringField(TEXT("focus"), InConfig.Focus);
 	}
 	if (InConfig.Setup.Num() > 0)
 	{

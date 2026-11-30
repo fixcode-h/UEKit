@@ -14,6 +14,7 @@
 #include "Core/GameTestRunConfig.h"
 #include "Core/GameTestScenario.h"
 #include "Core/GameTestWorld.h"
+#include "Core/Pie/GameTestPie.h"
 #include "Editor/GameTestEditorApi.h"
 #include "Core/GameTestHistory.h"
 #include "Core/GameTestHooks.h"
@@ -41,6 +42,7 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/SWindow.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace
 {
@@ -181,6 +183,31 @@ void UGameTestSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UGameTestSubsystem::Tick), 0.0f);
 
+	// 2.10.0：盯着 PIE 开始 / 结束（记开始时间给 fresh=code 用；run 中途不是脚本停的就中止 run）和编辑器焦点
+	const TWeakObjectPtr<UGameTestSubsystem> WeakThis(this);
+	GameTestEditor::BindPieEvents([WeakThis](bool bInStarted)
+	{
+		if (UGameTestSubsystem* Self = WeakThis.Get())
+		{
+			Self->OnPieEvent(bInStarted);
+		}
+	});
+	if (GameTestEditor::IsPieRunning())
+	{
+		// 插件晚于 PIE 加载（热重载）：开始时间不知道，按「现在」算，宁可漏判一次重开也不误判
+		GameTestPieState::NotePieStarted();
+	}
+	if (FSlateApplication::IsInitialized())
+	{
+		ActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddLambda([WeakThis](const bool bInActive)
+		{
+			if (UGameTestSubsystem* Self = WeakThis.Get())
+			{
+				Self->OnActivationChanged(bInActive);
+			}
+		});
+	}
+
 	UE_LOG(LogGameTest, Display, TEXT("GameTest 就绪（%s 进程）"), GIsEditor ? TEXT("编辑器") : TEXT("游戏"));
 }
 
@@ -191,6 +218,13 @@ void UGameTestSubsystem::Deinitialize()
 		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 		TickerHandle.Reset();
 	}
+
+	GameTestEditor::UnbindPieEvents();
+	if (ActivationHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ActivationHandle);
+	}
+	ActivationHandle.Reset();
 
 	RootedObjects.Reset();
 	Handles.Reset();
@@ -234,6 +268,19 @@ bool UGameTestSubsystem::Tick(float InDeltaSeconds)
 
 	const double Now = GameTestClock::Now();
 	++TickCount;
+	if (!PendingAbortReason.IsEmpty())
+	{
+		const FString Reason = MoveTemp(PendingAbortReason);
+		PendingAbortReason.Reset();
+		if (Runner->IsBusy())
+		{
+			// 人停了游戏：整批也停，不然下一份的「确保游戏在跑」又把游戏开起来
+			Batch.Cancel();
+			Runner->AbortForWorld(Reason);
+			UE_LOG(LogGameTest, Display, TEXT("run 已中止：%s"), *Reason);
+		}
+	}
+	HoldFocus(Now);
 	Runner->Tick(Now);
 	LogFinishedSteps();
 	Evidence->Tick(Now);
@@ -433,8 +480,9 @@ void UGameTestSubsystem::ClearHighlight()
 	Highlight.Reset();
 }
 
-TSharedPtr<FGameTestScript> UGameTestSubsystem::BuildScript(const FGameTestScenarioRun& InRun, const FGameTestRunConfig& InConfig, TSharedPtr<FJsonObject>& OutResult) const
+TSharedPtr<FGameTestScript> UGameTestSubsystem::BuildScript(const FGameTestScenarioRun& InRun, const FGameTestRunConfig& InConfig, TSharedPtr<FJsonObject>& OutResult, TSharedPtr<FJsonObject>& OutPie) const
 {
+	OutPie.Reset();
 	FGameTestDiagSink Sink;
 	FGameTestScriptParser Parser(UGameTestSettings::ResolveScenarioRootDir(), Sink, InConfig.ScriptOptions);
 	const FString RunName = InRun.Name.IsEmpty() ? TEXT("run") : InRun.Name;
@@ -452,6 +500,25 @@ TSharedPtr<FGameTestScript> UGameTestSubsystem::BuildScript(const FGameTestScena
 			Node->Step.bSetup = true;
 		}
 		Script->Setup.Nodes.Insert(Setup->Steps.Nodes, 0);
+	}
+
+	// 2.10.0：确保游戏在跑。插在项目前置步骤前面（前置里的 GM 要游戏世界）；只在从场景文件跑时插，
+	// 临时步骤和「从这一步开始运行」接着当前状态跑。脚本自己写了 pie.start / level.load 的不插（见 GameTestPiePlan::Resolve）
+	if (!InRun.Scenario.IsEmpty() && InRun.Json.IsValid())
+	{
+		const FGameTestPiePlan Plan = GameTestPiePlan::Resolve(*Script, InRun.Json->TryGetField(TEXT("pie")), InConfig.Pie, InRun.Params);
+		OutPie = Plan.ToJson();
+		const TArray<TSharedPtr<FJsonObject>> PieSteps = GameTestPiePlan::MakeSteps(Plan);
+		if (PieSteps.Num() > 0)
+		{
+			const TSharedRef<FGameTestScript> Auto = Parser.ParseSteps(PieSteps, TEXT("_pie"), TEXT("_pie.setup"));
+			for (const TSharedRef<FGameTestNode>& Node : Auto->Steps.Nodes)
+			{
+				Node->Step.bSetup = true;
+				Node->Step.bAuto = true;
+			}
+			Script->Setup.Nodes.Insert(Auto->Steps.Nodes, 0);
+		}
 	}
 
 	if (Sink.HasErrors())
@@ -494,7 +561,8 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	}
 
 	// 整棵脚本先解析好（块、条件、表达式、call 的子脚本）：错在配置上，让它整体失败比跑一半更安全。
-	const TSharedPtr<FGameTestScript> Script = BuildScript(InRun, RunConfig, OutResult);
+	TSharedPtr<FJsonObject> PiePlan;
+	const TSharedPtr<FGameTestScript> Script = BuildScript(InRun, RunConfig, OutResult, PiePlan);
 	if (!Script.IsValid())
 	{
 		return false;
@@ -521,6 +589,10 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	Request.ScenarioRoot = UGameTestSettings::ResolveScenarioRootDir();
 	Request.ScriptOptions = RunConfig.ScriptOptions;
 	Request.Guards = RunConfig.ParsedGuards;
+	Request.Pie = PiePlan;
+	Request.bFailOnScriptErrors = RunConfig.ScriptErrors == TEXT("fail");
+	bHoldFocus = RunConfig.Focus == TEXT("hold");
+	FocusLostAt = 0.0;
 	if (const UGameTestSettings* Settings = GetDefault<UGameTestSettings>())
 	{
 		Request.DefaultStepTimeoutMs = Settings->DefaultStepTimeoutMs;
@@ -843,6 +915,8 @@ TSharedPtr<FJsonObject> UGameTestSubsystem::BuildHealthJson() const
 	Json->SetNumberField(TEXT("ticks"), static_cast<double>(TickCount));
 	Json->SetNumberField(TEXT("frame"), static_cast<double>(GFrameCounter));
 	Json->SetObjectField(TEXT("editor"), GameTestEditor::BuildStatusJson());
+	// 2.10.0：PIE 什么时候开的、代码是不是比它新（fresh=code 据此重开）
+	Json->SetObjectField(TEXT("pie"), GameTestPieState::ToJson(GameTestEditor::IsPieRunning()));
 
 	UWorld* World = GameTestWorld::FindGameWorld();
 	Json->SetBoolField(TEXT("worldPresent"), World != nullptr);
@@ -987,6 +1061,22 @@ TSharedPtr<FJsonObject> UGameTestSubsystem::BuildRunJson(const FString& InRunId)
 {
 	const TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
 
+	// 2.10.0：还在跑的 run 也认，给当前快照并标 running（以前回「历史里没有」，Agent 以为 runId 写错了）
+	if (Runner.IsValid() && Runner->IsBusy() && InRunId == CurrentRunId)
+	{
+		const TSharedPtr<FJsonObject> Live = Runner->GetReport().ToJson();
+		Live->SetBoolField(TEXT("running"), true);
+		const FGameTestFlow* Flow = Runner->GetFlow();
+		if (Flow != nullptr)
+		{
+			Live->SetStringField(TEXT("phase"), Flow->GetPhase());
+			Live->SetStringField(TEXT("at"), Flow->GetAt());
+		}
+		Json->SetBoolField(TEXT("ok"), true);
+		Json->SetObjectField(TEXT("report"), Live);
+		return Json;
+	}
+
 	const TSharedPtr<FJsonObject> Report = RunHistory.Find(InRunId);
 	if (!Report.IsValid())
 	{
@@ -999,6 +1089,91 @@ TSharedPtr<FJsonObject> UGameTestSubsystem::BuildRunJson(const FString& InRunId)
 	Json->SetBoolField(TEXT("ok"), true);
 	Json->SetObjectField(TEXT("report"), Report);
 	return Json;
+}
+
+void UGameTestSubsystem::NoteEnvironment(const FString& InKind, const FString& InNote)
+{
+	if (Runner.IsValid() && Runner->IsBusy())
+	{
+		Runner->AddEnvironmentEvent(InKind, InNote);
+	}
+}
+
+void UGameTestSubsystem::OnPieEvent(bool bInStarted)
+{
+	if (bInStarted)
+	{
+		GameTestPieState::NotePieStarted();
+	}
+	else
+	{
+		GameTestPieState::NotePieEnded();
+	}
+	if (!Runner.IsValid() || !Runner->IsBusy())
+	{
+		return;
+	}
+	const bool bExpected = Runner->IsChangingWorld();
+	const TCHAR* Kind = bInStarted ? TEXT("pieStarted") : TEXT("pieEnded");
+	if (bExpected)
+	{
+		Runner->AddEnvironmentEvent(Kind, TEXT("脚本自己开 / 停的"));
+		return;
+	}
+	if (bInStarted)
+	{
+		// 不是脚本开的 PIE：前面结束时已经中止过；这里只记一笔（比如 pie=none 的编辑器测试期间有人开了游戏）
+		Runner->AddEnvironmentEvent(Kind, TEXT("不是脚本开的"));
+		return;
+	}
+	// pie=none（只测编辑器）的 run 不要游戏世界，PIE 停了和它无关
+	const TSharedPtr<FJsonObject>& Pie = Runner->GetReport().Pie;
+	FString Mode;
+	if (Pie.IsValid() && Pie->TryGetStringField(TEXT("mode"), Mode) && Mode == TEXT("none"))
+	{
+		Runner->AddEnvironmentEvent(Kind, TEXT("脚本不要游戏世界，照常跑"));
+		return;
+	}
+	PendingAbortReason = FString::Printf(TEXT("游戏在 %s 停了，不是脚本停的（用户或别的工具停了 PIE）：重跑就好，不用改脚本"),
+		*FDateTime::Now().ToString(TEXT("%H:%M:%S")));
+}
+
+void UGameTestSubsystem::OnActivationChanged(bool bInActive)
+{
+	if (!Runner.IsValid() || !Runner->IsBusy())
+	{
+		FocusLostAt = 0.0;
+		return;
+	}
+	if (bInActive)
+	{
+		FocusLostAt = 0.0;
+		Runner->AddEnvironmentEvent(TEXT("focusBack"), FString());
+		return;
+	}
+	FocusLostAt = GameTestClock::Now();
+	// 有的项目在应用失活时自己退出玩法（碰杯测试的 Interrupted 就是这样）：记下来，后面的失败一看就知道是环境问题
+	Runner->AddEnvironmentEvent(TEXT("focusLost"), bHoldFocus
+		? TEXT("编辑器被切到后台，1 秒后拉回前台（运行配置 focus=hold）")
+		: TEXT("编辑器被切到后台；游戏若在失活时自己退出玩法，之后的失败是环境问题，重跑时别切走（或运行配置写 focus=hold）"));
+}
+
+void UGameTestSubsystem::HoldFocus(double InNowSeconds)
+{
+	if (!bHoldFocus || FocusLostAt <= 0.0 || InNowSeconds - FocusLostAt < 1.0 || !Runner->IsBusy())
+	{
+		return;
+	}
+	FocusLostAt = 0.0;
+	UGameViewportClient* ViewportClient = GEngine != nullptr ? GEngine->GameViewport : nullptr;
+	const TSharedPtr<SWindow> Window = ViewportClient != nullptr ? ViewportClient->GetWindow() : nullptr;
+	if (!Window.IsValid())
+	{
+		return;
+	}
+	// 系统可能不让后台进程抢前台（Windows 的前台锁）：拉不回来就只是记了一笔，不影响 run
+	Window->BringToFront(/*bForce=*/true);
+	Runner->AddEnvironmentEvent(TEXT("focusPulled"), TEXT("已尝试把游戏窗口拉回前台"));
 }
 
 void UGameTestSubsystem::WriteReportFile(const FGameTestReport& InReport, const FString& InOutputDir) const

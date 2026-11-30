@@ -89,7 +89,14 @@ void FGameTestBatch::OnRunFinished(const FGameTestReport& InReport)
 	Item.Name = InReport.Name;
 	Item.DurationMs = InReport.DurationMs;
 	// 执行前没通过（2.8.0）单独记 blocked：不算测试失败，汇总里单独计数
-	Item.Status = InReport.bSucceeded ? TEXT("passed") : InReport.Outcome == TEXT("blocked") ? TEXT("blocked") : TEXT("failed");
+	// 游戏被停止（2.10.0）记 aborted，同样不算测试失败
+	Item.Status = InReport.bSucceeded ? TEXT("passed")
+		: InReport.Outcome == TEXT("blocked") ? TEXT("blocked")
+		: InReport.Outcome == TEXT("aborted") ? TEXT("aborted") : TEXT("failed");
+	if (!InReport.AbortedReason.IsEmpty())
+	{
+		Item.Message = InReport.AbortedReason.Left(GBatchMaxMessageChars);
+	}
 	for (const FGameTestStepRecord& Record : InReport.Steps)
 	{
 		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
@@ -173,6 +180,10 @@ TSharedPtr<FJsonObject> FGameTestBatch::ToJson() const
 	Json->SetNumberField(TEXT("current"), Current);
 	Json->SetNumberField(TEXT("passed"), Count(TEXT("passed")));
 	Json->SetNumberField(TEXT("failed"), Count(TEXT("failed")) + Count(TEXT("error")));
+	if (const int32 Aborted = Count(TEXT("aborted")))
+	{
+		Json->SetNumberField(TEXT("aborted"), Aborted);
+	}
 	if (const int32 Blocked = Count(TEXT("blocked")))
 	{
 		Json->SetNumberField(TEXT("blocked"), Blocked);

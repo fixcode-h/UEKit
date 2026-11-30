@@ -54,6 +54,19 @@ public:
 
 	static bool IsPieRunning();
 
+	/** PIE 启动请求已入队、还没真正跑起来（2.10.0）。 */
+	static bool IsPieQueued();
+
+	/** 正在跑的 PIE 的地图（去掉 PIE 前缀的包路径，`/Game/Map/TourTest`）；没在跑为空。 */
+	static FString GetPieMapPath();
+
+	/**
+	 * 订阅 PIE 开始 / 结束（2.10.0，编辑器的 PostPIEStarted / PrePIEEnded）：InHandler(bStarted)。
+	 * 只有一个订阅方（GameTest 子系统），再调一次会换掉前一个。非编辑器构建什么都不做。
+	 */
+	static void BindPieEvents(TFunction<void(bool /*bStarted*/)> InHandler);
+	static void UnbindPieEvents();
+
 	/**
 	 * 请求启动 PIE（默认浮动新窗口——它有自己的 SWindow，截图干净、不掺编辑器界面）。
 	 * 请求只是入队，真正跑起来靠调用方的等待谓词（见 `HandlePieStart`）。

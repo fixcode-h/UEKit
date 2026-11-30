@@ -2,6 +2,34 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.10.0
+
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：`FEditorDelegates::PostPIEStarted` / `PrePIEEnded`、`UWorld::RemovePIEPrefix`、`FSlateApplication::OnApplicationActivationStateChanged`、`SWindow::BringToFront`、`FMulticastDelegateProperty::AddDelegate`（events.watch）、`GLog->AddOutputDevice`。
+
+### 新功能
+- **脚本不用再写 pie.start：预备段自动「确保游戏在跑」** — 脚本顶层新字段 `pie`（默认 `auto`）：从场景文件跑时预备段最前面自动插一步，PIE 没跑就开、在跑就沿用、地图不对就重开；脚本自己写了 `pie.start` / `level.load` 的照旧（视为 `manual`），只测编辑器的写 `none`
+- **改完 Lua、导完表直接跑，PIE 自动重开** — `pie.fresh` 默认 `code`：面板编译 Lua、导表后通知 GameTest（新操作 `gt.artifacts`），产物比这次 PIE 新就先停再开；`always` 每次重开，`never` 有就用
+- **项目自己的就绪信号** — `pie.readyWhen` 写一条条件，开完 PIE 再等它成立；`_settings.json` 的 `pie` 段写项目默认
+- **库脚本自带就绪条件** — 被 `call` 的库脚本顶层写 `pie.readyWhen`，call 时先等它成立再跑库的 setup，调用方不用再抄一遍
+- **PIE 停了，测试马上停** — 运行中不是脚本自己停的 PIE（用户或别的工具停的），这次 run 立刻中止，结论新加 `aborted`「游戏被停止」，不算测试失败；收尾段不跑，批量运行整批停
+- **只跑到某一步** — `gt.run` 的 `to` 可以写段名（`setup` 预备段跑完停、`steps` 开始段跑完停），新加 `through`（跑完这一步再停，含这一步）；停住后游戏现场留着，可以接着跑
+- **编辑器失焦记进报告** — run 期间编辑器被切到后台、PIE 开始 / 结束都记进报告的 `environment` 和当时那一步，失败一看就知道是不是环境问题；运行配置 `focus: "hold"` 时自动拉回前台
+- **断言对象的实际位置** — 条件新判断 `at: {obj, point, tol, base, axes}`，按胶囊底部（或中心）比世界坐标；命中多个对象时列出每个的位置和距离
+- **Lua 表的方法调用** — 表达式里 `@luaMod.X.Inst:GetCount()` 把前面的表当 self 传，不用再绕 `lua` 节点
+- **盯事件** — 新动作 `events.watch`：绑对象的多播委托或匹配日志行，`@events.<名字>.count` 判断「这个逻辑真的跑了」
+- **等不到时尽早失败** — `wait until=cond` 等的模块 / 函数 / 变量根本不存在时，游戏跑了 10 秒还这样就直接失败并提示多半是名字写错，不再干等到超时（`failFast` 可改秒数或关掉）
+- **深度校验查 Lua 函数** — `gt.validate` 在游戏跑着时核对表达式和 lua 节点里 `require` 的模块上有没有这个函数（`lua_fn_missing`，带近似名）
+- **失败证据带位置** — 证据里加本地玩家角色的坐标和朝向（`players`），用到的对象是 Actor / 组件时加 `location`
+- **步骤期间的 Lua 报错进报告** — 每步执行期间新出的错误日志和 Lua 报错写进这一步的 `payload.scriptErrors`；运行配置 `scriptErrors: "fail"` 时这一步判失败
+
+### 改进
+- **还在跑的 run 也能查报告** — `gt.report` 对在跑的 run 回当前快照（`running: true`），不再说「历史里没有」
+- **`gt.health` 带 PIE 状态** — 什么时候开的、代码是不是比它新
+- **作业进度带游戏状态** — `gt.job` 和推送事件多 `game`：游戏在不在跑、哪张地图、跑了多久、代码是不是比它新，面板卡片据此显示一行
+- **结论分四种** — 运行摘要（`gt.runs`）带 `outcome`（`blocked` / `aborted`），历史条标记新加 `b`（前置不满足）、`a`（游戏被停止），不再都算失败
+- **编译 Lua、导表记进环境时间线** — 跑着测试时调 `gt.artifacts` 会在报告的 `environment` 里记一条
+- **批量运行沿用同一个 PIE** — 批量里每个场景的「确保游戏在跑」地图对、代码没变就直接沿用，不逐个重开
+
 ## v2.9.5
 
 > 只改了记录的分段标记和进度计数，还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。
