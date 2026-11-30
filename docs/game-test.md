@@ -415,14 +415,14 @@
 | `gt.health` | — | `version`、`process`（editor / game）、`busy`、`runId`、`editor`（PIE 状态）、`worldPresent`、`playable`、`map`、`scenarioRoot`、`outputRoot`、`record`、`nav`（`{state: missing / building / ready, world}`）；装了 EnhancedInput 模块时有 `activeInjections` |
 | `gt.actions` | — | `common`、`actions: [{name, params, targetRequired, editorOnly, summary, module}]`、`unavailable: [{name, module, plugin}]` |
 | `gt.scenarios` | `query`、`offset`、`limit`（默认 200） | `scenarios: [{name, relativePath, _note, steps, revision, tags, parseError?}]`、`total` |
-| `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（全部照做）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name` | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）。都在后台跑 |
+| `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（全部照做）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name`；按表跑：`scenario` + `rows: [{label?, params}]`（最多 200 行，每行一组参数，行名没写用「第 N 行」，`#` 换成 `-`） | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）；按表跑：`batchId`、`rows`（行数），`batch.items` 每项带 `row`。都在后台跑 |
 | `gt.step` | `step: {action, ...}`、`objects?`（名字 → 引用或来源字符串，步骤里可以写名字和 `{"$obj": 名}`） | 这一步的结果：`ok`、`status`、`message`、`payload` |
 | `gt.job` | `steps`（只回最后几步，默认 50） | 当前 / 最近一次 run：`status`、`busy`、`total`（已完成）、`planned`、`failed`、`steps`；`phase`（跑着时：`setup` / `steps` / `teardown`）、`phases`（`{setup|steps|teardown: {done, total}}`，只数该段顶层节点（块算一步，group 这类块也算），同一节点只算一次）；段里所有记录（块里的、子脚本里的）都带 `setup` / `teardown`，子脚本里的叶子也带 `calls`；推送事件 `gt.job` 的 `phase` 是作业进度（`progress` / `finished`），跑到哪段放在 `section`、`outcome`（`passed` / `failed` / `blocked` / `aborted`）；批量运行时多 `batch`（见下）；`game`（`{running, map?, startedAtUtc?, stale?, staleReason?}`，推送事件也带） |
 | `gt.runs` | — | 本次会话最近的 run 摘要（含 `outputDir`；前置不满足、游戏被停止时带 `outcome`：`blocked` / `aborted`） |
 | `gt.report` | `runId` | 完整报告（每步的状态、消息、payload、耗时；跑的是场景文件时有 `scenario`；失败的步骤 `payload.evidence` 是失败证据的路径）。还在跑的 run 也能查：回当前快照，带 `running: true`、`phase`、`at`；报告带 `pie`、`environment`、`abortedReason`（`outcome: aborted` 时） |
 | `gt.artifacts` | `kind`（`lua` / `tables` / 别的）、`atUtc`（ISO 8601，可省 = 现在） | 面板编译 Lua、导表完成后告诉 GameTest 项目产物更新了，下次 run 的「确保游戏在跑」在 `fresh=code` 时据此重开 PIE。不带 `kind` 只读状态。有 run 在跑时同时记进这次报告的 `environment`。回 `pie: {running, startedAtUtc?, artifactsAtUtc?, artifactsKind?, stale?, staleReason?}`（`gt.health` 也带这一段） |
 | `gt.stop` | — | 取消当前 run；批量运行中时整批取消（没轮到的标 `skipped`） |
-| `gt.history` | `scenario`（可省） | 按场景文件的运行历史（跨编辑器会话，每个场景最近 10 次）。给 `scenario`：`runs: [{runId, succeeded, startedAtUtc, durationMs, total, failed, failedStep?, failedPath?（块里的步骤失败时的路径）, message?, outputDir, revision?}]`，最新在前；不给：`scenarios: {路径: "pfpp…"}`（最新在前，`p` 通过、`f` 失败、`b` 前置不满足、`a` 游戏被停止），`runs` 的每项也带 `outcome`、`abortedReason`，列表上画历史条用 |
+| `gt.history` | `scenario`（可省） | 按场景文件的运行历史（跨编辑器会话，每个场景最近 30 次）。给 `scenario`：`runs: [{runId, succeeded, startedAtUtc, durationMs, total, failed, failedStep?, failedPath?（块里的步骤失败时的路径）, message?, outputDir, revision?}]`，最新在前；不给：`scenarios: {路径: "pfpp…"}`（最新在前，`p` 通过、`f` 失败、`b` 前置不满足、`a` 游戏被停止），`runs` 的每项也带 `outcome`、`abortedReason`，列表上画历史条用 |
 | `gt.config` | `config`（可省）、`dryRun` | 运行配置（场景根的 `_settings.json`，见「运行配置和阻挡界面」）。不给 `config` 是读：`{path, exists, config, settingsUiWaitTimeoutMs}`；给 `config` 是校验后整份写回（`dryRun: true` 只校验不写），另带 `message`。格式错时报哪一条错了 |
 | `gt.resolve` | `targets`（部件写法 / 引用的数组，；可带 `objects`）和 / 或 `scenario`（核对它每一步的 `target`、`toTarget`、`widget`）；`refs`（`[{id?, ref, show?}]`，见 game-test-ref.md 7.6） | 只解析不执行：`results: [{target, step?, field?, found, path?, class?, text?, visible?, enabled?, error?}]`（`error` 里是候选）、`checked`、`found`、`missing`、`map`。没有游戏世界时报错（这时什么都核对不了）。只看这一刻的界面：后面步骤才打开的界面现在找不到是正常的。`checks`（带 `skipIf` 的步骤数组，最多 50 个）：只判断跳过条件此刻成不成立，回 `checks: [{index, holds, say, actual?, error?}]`，和回放同一套判断 |
 | `gt.inspect` | `x`、`y`（视口归一化坐标 0–1，可省，省略时用当前光标位置） | `supported`（这个进程能不能拿到处理者）、`handlerSource`、`path`（光标下的命中路径，从外到内，每项含 Slate 类型和对应的 UMG 控件名 / 类，最多 30 项）、`target`（最深的 UMG 控件写出的选择器）、`verified`（这个选择器回解析是否唯一命中它）、`hint`、`lastHandler`（最近一次鼠标按下被谁接住，描述字符串）；多 `widgetClass`、`kind`（`button` / `check` / `text` / `other`）、`rect`（控件在视口里的归一化 `[x, y, w, h]`）、`screen` / `screenClass`（控件所在界面的选择器和类）。只读，不动光标、不发输入 |
@@ -472,7 +472,7 @@
 
 ### 运行历史
 
-跑场景文件（不是临时步骤）的每次 run 结束都记进 `Saved/GameTest/history.json`，按场景文件分组，每个场景留最近 10 次。用 `gt.history` 读。和 `gt.runs`（本次会话最近若干次的完整报告，只在内存）不同，这份跨编辑器会话保留。
+跑场景文件（不是临时步骤）的每次 run 结束都记进 `Saved/GameTest/history.json`，按场景文件分组，每个场景留最近 30 次。按表跑的每一行单独一组，键是 `场景#行名`，条目带 `row`：几行参数各有成败，不混进脚本自己的历史条。用 `gt.history` 读。和 `gt.runs`（本次会话最近若干次的完整报告，只在内存）不同，这份跨编辑器会话保留。
 
 `gt.inspect` 的用途：录出来的步骤不对，或者手写的选择器解析不到时，把光标停在那个控件上调一次，看光标下到底是哪个控件、它在哪个 WBP 里、选择器该怎么写（`verified: false` 说明写出来的选择器有歧义或指不回它）；`lastHandler` 用来确认刚才那一下点击被谁接住了。
 

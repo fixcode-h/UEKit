@@ -74,6 +74,9 @@ public:
 	 */
 	bool BeginBatch(const TArray<FString>& InScenarios, const FString& InLabel, TSharedPtr<FJsonObject>& OutResult);
 
+	/** 按表跑（2.13.0）：同一份场景一行一项排进批量，每项带自己的参数和行名。 */
+	bool BeginBatchItems(TArray<FGameTestBatchItem>&& InItems, const FString& InLabel, TSharedPtr<FJsonObject>& OutResult);
+
 	/** 取消当前 run；批量运行中时整批取消。 */
 	void CancelCurrentRun();
 

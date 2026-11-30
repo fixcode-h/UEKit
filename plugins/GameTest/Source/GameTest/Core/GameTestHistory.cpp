@@ -56,6 +56,10 @@ TSharedPtr<FJsonObject> GameTestHistory::MakeEntry(const FGameTestReport& InRepo
 {
 	const TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
 	Entry->SetStringField(TEXT("runId"), InReport.RunId);
+	if (!InReport.Row.IsEmpty())
+	{
+		Entry->SetStringField(TEXT("row"), InReport.Row);
+	}
 	Entry->SetBoolField(TEXT("succeeded"), InReport.bSucceeded);
 	Entry->SetStringField(TEXT("startedAtUtc"), InReport.StartedAtUtc);
 	Entry->SetNumberField(TEXT("durationMs"), FMath::RoundToDouble(InReport.DurationMs));
@@ -81,7 +85,7 @@ TSharedPtr<FJsonObject> GameTestHistory::MakeEntry(const FGameTestReport& InRepo
 
 	for (const FGameTestStepRecord& Record : InReport.Steps)
 	{
-		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn && !Record.bSuperseded)
 		{
 			// 第几步（从 1 数，和面板、报告里说的一致）和原因
 			// 前置步骤失败记成第 0 步：场景本身一步都没跑
@@ -129,7 +133,9 @@ void GameTestHistory::Record(const FGameTestReport& InReport, const FString& InO
 	}
 
 	const TSharedPtr<FJsonObject> All = Load();
-	Append(*All, InReport.Scenario, MakeEntry(InReport, InOutputDirRelative));
+	// 按表跑的一行单独一条历史（场景#行）：几行参数各有成败，混进脚本自己的历史条会被当成时好时坏
+	const FString Key = InReport.Row.IsEmpty() ? InReport.Scenario : FString::Printf(TEXT("%s#%s"), *InReport.Scenario, *InReport.Row);
+	Append(*All, Key, MakeEntry(InReport, InOutputDirRelative));
 
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath()), /*Tree=*/true);
 	if (!FFileHelper::SaveStringToFile(GameTestJson::ToPrettyString(All), *FilePath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))

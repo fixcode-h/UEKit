@@ -95,6 +95,11 @@ TSharedPtr<FJsonObject> GameTestRunStore::MakeSummary(const FJsonObject& InRepor
 	{
 		Summary->SetStringField(TEXT("scenario"), Text);
 	}
+	// 按表跑的那一行（2.13.0）
+	if (GameTestJson::TryGetString(InReportJson, TEXT("row"), Text))
+	{
+		Summary->SetStringField(TEXT("row"), Text);
+	}
 	if (GameTestJson::TryGetString(InReportJson, TEXT("outputDir"), Text))
 	{
 		Summary->SetStringField(TEXT("outputDir"), Text);

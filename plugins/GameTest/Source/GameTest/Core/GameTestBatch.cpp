@@ -29,6 +29,20 @@ void FGameTestBatch::Start(const FString& InId, const FString& InLabel, const TA
 	++Serial;
 }
 
+void FGameTestBatch::StartItems(const FString& InId, const FString& InLabel, TArray<FGameTestBatchItem>&& InItems)
+{
+	Id = InId;
+	Label = InLabel;
+	Items = MoveTemp(InItems);
+	for (FGameTestBatchItem& Item : Items)
+	{
+		Item.Status = TEXT("pending");
+	}
+	Current = INDEX_NONE;
+	bActive = Items.Num() > 0;
+	++Serial;
+}
+
 int32 FGameTestBatch::TakeNext()
 {
 	if (!bActive)
@@ -99,7 +113,7 @@ void FGameTestBatch::OnRunFinished(const FGameTestReport& InReport)
 	}
 	for (const FGameTestStepRecord& Record : InReport.Steps)
 	{
-		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn && !Record.bSuperseded)
 		{
 			Item.FailedStep = Record.Step.bSetup ? 0 : Record.Step.Index + 1;
 			Item.Message = Record.Message.Left(GBatchMaxMessageChars);
@@ -195,6 +209,10 @@ TSharedPtr<FJsonObject> FGameTestBatch::ToJson() const
 	{
 		const TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
 		Entry->SetStringField(TEXT("scenario"), Item.Scenario);
+		if (!Item.Row.IsEmpty())
+		{
+			Entry->SetStringField(TEXT("row"), Item.Row);
+		}
 		if (!Item.Name.IsEmpty())
 		{
 			Entry->SetStringField(TEXT("name"), Item.Name);

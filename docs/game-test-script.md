@@ -412,6 +412,8 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | 取值来源（`@gi` `@sub` `@actor` `@luaMod` `@cvar`…） | `IGameTestValueSource`：`Prefix`、`Resolve(path, ctx) → FGameTestValue` | `FGameTestValueSourceRegistry` | `Observe/Sources/GameTestSource<名字>.cpp` |
 | 表达式内置函数 | `FGameTestExprFunction`：名字、参数个数、只读、`Call` | `FGameTestExprRegistry` | `Core/Expr/Functions/GameTestExpr<分类>.cpp` |
 | 自带接口 | `IGameTestApi`：名字、分类、参数、返回、只读、`Call(args, ctx)`（可返回「还在等」） | `FGameTestApiRegistry` | `Api/Builtin/GameTestApi<分类>.cpp`（一个分类一个文件） |
+| run 观察者（失败分诊、失败前回放、性能采样） | `IGameTestRunObserver`：`OnRunBegin`、`OnFrame`（每帧，调试暂停时也调）、`OnStepFailed(记录, {runDir, stepDir, flow})`、`OnRunEnd(报告)`；不改执行器主循环 | `FGameTestRunObservers`（按名字，登记顺序即调用顺序） | `Core/Run/` 或所属功能的目录（如 `Core/Triage/GameTestTriageObserver.cpp`、`Shot/GameTestFrameRing.cpp`） |
+| 失败类别 | `IGameTestFailTriage`：`GetKey`（类别名）、`Priority`、`Matches(输入)`、`Fill(输入, 结果)`（下一步怎么办、候选） | `FGameTestTriageRegistry`（按优先级从小到大取第一个认的） | `Core/Triage/GameTestTriage<类别>.cpp` |
 | 可选依赖（GAS、CommonUI、EnhancedInput…） | 可选模块启动时往上面的注册表里加 | — | `GameTest<依赖>` 模块 |
 
 - 统一的值类型 `FGameTestValue`（数字、字符串、布尔、null、数组、对象、向量、对象弱引用、unresolved + 原因），条件、表达式、接口、`obj.call` 都用它，不各自转 JSON。
