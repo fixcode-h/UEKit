@@ -1,0 +1,205 @@
+{
+  "kind": "gametest-scenario",
+  "schemaVersion": 5,
+  "name": "自测：点击、输入、按键和弹窗",
+  "_note": "GameTest 自己的回归：代码点击、真实鼠标点击、复选框、真实按键打字、Esc 关弹窗。靶子是 GameTestTests 模块里的 C++ 界面 GameTestSelfTestScreen，不依赖项目资产。",
+  "revision": 1,
+  "tags": [
+    "selftest",
+    "basic"
+  ],
+  "objects": {
+    "screen": {
+      "class": "GameTestSelfTestScreen"
+    }
+  },
+  "setup": [
+    {
+      "id": "openScreen",
+      "action": "if",
+      "title": "打开自测界面",
+      "note": "上一份自测没收尾时界面还在：在就沿用，不在就加进视口",
+      "cond": {
+        "obj": "screen",
+        "prop": "@:exists",
+        "op": "is",
+        "value": false
+      },
+      "then": [
+        {
+          "id": "addScreen",
+          "action": "widget.add",
+          "class": "/Script/GameTestTests.GameTestSelfTestScreen",
+          "zOrder": 1000,
+          "title": "加自测界面"
+        }
+      ]
+    },
+    {
+      "id": "waitScreen",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@:onScreen",
+      "op": "is",
+      "value": true,
+      "title": "等界面显示"
+    },
+    {
+      "id": "reset",
+      "action": "obj.call",
+      "obj": "screen",
+      "function": "ResetScreen",
+      "title": "重置界面"
+    }
+  ],
+  "steps": [
+    {
+      "id": "add",
+      "action": "loop",
+      "times": 3,
+      "title": "点三下加一",
+      "do": [
+        {
+          "id": "addOnce",
+          "action": "click",
+          "target": {
+            "obj": "screen",
+            "part": "Btn_Add"
+          },
+          "title": "点加一"
+        }
+      ]
+    },
+    {
+      "id": "count3",
+      "action": "assert",
+      "title": "计数是 3",
+      "cond": {
+        "obj": "screen",
+        "prop": "@/Txt_Count:text",
+        "op": "eq",
+        "value": "3"
+      }
+    },
+    {
+      "id": "addPointer",
+      "action": "click",
+      "via": "pointer",
+      "target": {
+        "obj": "screen",
+        "part": "Btn_Add"
+      },
+      "title": "真实鼠标再点一下"
+    },
+    {
+      "id": "count4",
+      "action": "assert",
+      "title": "计数是 4",
+      "cond": {
+        "obj": "screen",
+        "prop": "@/Txt_Count:text",
+        "op": "eq",
+        "value": "4"
+      }
+    },
+    {
+      "id": "check",
+      "action": "click",
+      "target": {
+        "obj": "screen",
+        "part": "Chk_Option"
+      },
+      "title": "勾上选项"
+    },
+    {
+      "id": "optionOn",
+      "action": "assert",
+      "title": "选项显示开",
+      "cond": {
+        "obj": "screen",
+        "prop": "@/Txt_Option:text",
+        "op": "eq",
+        "value": "开"
+      }
+    },
+    {
+      "id": "typeName",
+      "action": "type",
+      "target": {
+        "obj": "screen",
+        "part": "Input_Name"
+      },
+      "text": "Tester",
+      "title": "输入名字"
+    },
+    {
+      "id": "submit",
+      "action": "click",
+      "target": {
+        "obj": "screen",
+        "part": "Btn_Submit"
+      },
+      "title": "提交"
+    },
+    {
+      "id": "echo",
+      "action": "assert",
+      "title": "回显名字",
+      "cond": {
+        "obj": "screen",
+        "prop": "@/Txt_Echo:text",
+        "op": "eq",
+        "value": "你好，Tester"
+      }
+    },
+    {
+      "id": "openPopup",
+      "action": "click",
+      "target": {
+        "obj": "screen",
+        "part": "Btn_OpenPopup"
+      },
+      "title": "打开弹窗"
+    },
+    {
+      "id": "popupShown",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@/Popup:shown",
+      "op": "is",
+      "value": true,
+      "title": "等弹窗出来"
+    },
+    {
+      "id": "esc",
+      "action": "key",
+      "key": "Escape",
+      "title": "按 Esc"
+    },
+    {
+      "id": "popupGone",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@/Popup:shown",
+      "op": "is",
+      "value": false,
+      "title": "等弹窗关掉"
+    },
+    {
+      "id": "shot",
+      "action": "screenshot",
+      "name": "selftest-basic",
+      "title": "截一张图"
+    }
+  ],
+  "teardown": [
+    {
+      "id": "closeScreen",
+      "action": "widget.remove",
+      "target": {
+        "obj": "screen"
+      },
+      "title": "关掉自测界面"
+    }
+  ]
+}

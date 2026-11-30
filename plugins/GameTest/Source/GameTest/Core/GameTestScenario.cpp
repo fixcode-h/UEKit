@@ -4,6 +4,7 @@
 
 #include "Core/GameTestJson.h"
 #include "Core/GameTestRunConfig.h"
+#include "Core/SelfTest/GameTestSelfTests.h"
 #include "Operate/GameTestMove.h"
 #include "Operate/GameTestSkipIf.h"
 
@@ -219,7 +220,14 @@ TArray<FGameTestScenarioInfo> GameTestScenario::ScanDirectory(const FString& InR
 bool GameTestScenario::LoadForRun(const FString& InRootDir, const FString& InPath, FGameTestScenarioRun& OutRun, FString& OutError)
 {
 	FString FullPath = InPath;
-	if (FPaths::IsRelative(FullPath))
+	// 插件自带的自测场景（@selftest/…）在插件目录里，不在场景根下
+	const bool bSelfTest = GameTestSelfTests::Resolve(InPath, FullPath);
+	if (bSelfTest && FullPath.IsEmpty())
+	{
+		OutError = FString::Printf(TEXT("%s：找不到 GameTest 插件目录里的 SelfTest/（插件装得不完整？在 UE 插件页重新安装 GameTest）"), *InPath);
+		return false;
+	}
+	if (!bSelfTest && FPaths::IsRelative(FullPath))
 	{
 		FullPath = FPaths::Combine(InRootDir, InPath);
 	}
@@ -232,7 +240,11 @@ bool GameTestScenario::LoadForRun(const FString& InRootDir, const FString& InPat
 	{
 		Root.AppendChar(TEXT('/'));
 	}
-	if (FPaths::MakePathRelativeTo(Relative, *Root) && !Relative.StartsWith(TEXT("..")))
+	if (bSelfTest)
+	{
+		OutRun.Scenario = InPath.Replace(TEXT("\\"), TEXT("/"));
+	}
+	else if (FPaths::MakePathRelativeTo(Relative, *Root) && !Relative.StartsWith(TEXT("..")))
 	{
 		OutRun.Scenario = Relative.Replace(TEXT("\\"), TEXT("/"));
 	}

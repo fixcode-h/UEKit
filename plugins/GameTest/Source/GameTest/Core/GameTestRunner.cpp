@@ -44,6 +44,7 @@ bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGame
 	Report.Name = InRequest.Name;
 	Report.Scenario = InRequest.Scenario;
 	Report.Revision = InRequest.Revision;
+	Report.Row = InRequest.Row;
 	Report.StartedAtUtc = FDateTime::UtcNow().ToString(TEXT("%Y-%m-%dT%H:%M:%SZ"));
 	StartedAtSeconds = GameTestClock::Now();
 

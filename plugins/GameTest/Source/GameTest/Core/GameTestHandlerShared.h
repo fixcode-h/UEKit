@@ -140,6 +140,9 @@ namespace GameTestHandlers
 	// 角色走到一个点（Operate/GameTestMove.cpp）：导航网格 / 录制轨迹 / 探路 / 瞬移
 	EGameTestStepStatus HandleMove(FGameTestStepContext& InContext);
 
+	// 乱点冒烟（Operate/Explore/，2.13.0）：在界面里随机点可点的控件，盯报错、卡死、返回键退不出
+	EGameTestStepStatus HandleExplore(FGameTestStepContext& InContext);
+
 	// 对象动作（docs/game-test-ref.md 5.2、5.3）：一个动作一个文件，在 Operate/Obj/ 和 Operate/Close/
 	EGameTestStepStatus HandleObjCall(FGameTestStepContext& InContext);
 	EGameTestStepStatus HandleObjFind(FGameTestStepContext& InContext);

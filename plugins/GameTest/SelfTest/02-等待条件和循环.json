@@ -1,0 +1,174 @@
+{
+  "kind": "gametest-scenario",
+  "schemaVersion": 5,
+  "name": "自测：等待、条件、循环和调函数",
+  "_note": "GameTest 自己的回归：等对象出现（过一秒才出现的文字）、loop until、if 分支、obj.call 取返回值、表达式断言。",
+  "revision": 1,
+  "tags": [
+    "selftest",
+    "basic"
+  ],
+  "objects": {
+    "screen": {
+      "class": "GameTestSelfTestScreen"
+    }
+  },
+  "setup": [
+    {
+      "id": "openScreen",
+      "action": "if",
+      "title": "打开自测界面",
+      "note": "上一份自测没收尾时界面还在：在就沿用，不在就加进视口",
+      "cond": {
+        "obj": "screen",
+        "prop": "@:exists",
+        "op": "is",
+        "value": false
+      },
+      "then": [
+        {
+          "id": "addScreen",
+          "action": "widget.add",
+          "class": "/Script/GameTestTests.GameTestSelfTestScreen",
+          "zOrder": 1000,
+          "title": "加自测界面"
+        }
+      ]
+    },
+    {
+      "id": "waitScreen",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@:onScreen",
+      "op": "is",
+      "value": true,
+      "title": "等界面显示"
+    },
+    {
+      "id": "reset",
+      "action": "obj.call",
+      "obj": "screen",
+      "function": "ResetScreen",
+      "title": "重置界面"
+    }
+  ],
+  "steps": [
+    {
+      "id": "delayed",
+      "action": "click",
+      "target": {
+        "obj": "screen",
+        "part": "Btn_Delayed"
+      },
+      "title": "点过一秒出现"
+    },
+    {
+      "id": "notYet",
+      "action": "assert",
+      "title": "马上看还没出现",
+      "cond": {
+        "obj": "screen",
+        "prop": "@/Txt_Delayed:shown",
+        "op": "is",
+        "value": false
+      }
+    },
+    {
+      "id": "waitDelayed",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@/Txt_Delayed:shown",
+      "op": "is",
+      "value": true,
+      "title": "等文字出现",
+      "timeoutMs": 5000
+    },
+    {
+      "id": "untilFive",
+      "action": "loop",
+      "until": {
+        "obj": "screen",
+        "prop": "@/Txt_Count:text",
+        "op": "eq",
+        "value": "5"
+      },
+      "max": 20,
+      "title": "点到计数是 5",
+      "do": [
+        {
+          "id": "addLoop",
+          "action": "click",
+          "target": {
+            "obj": "screen",
+            "part": "Btn_Add"
+          },
+          "title": "点加一"
+        }
+      ]
+    },
+    {
+      "id": "getCount",
+      "action": "obj.call",
+      "obj": "screen",
+      "function": "GetCount",
+      "saveAs": "count",
+      "title": "调 GetCount"
+    },
+    {
+      "id": "countIs5",
+      "action": "assert",
+      "expr": "$count == 5",
+      "title": "返回值是 5"
+    },
+    {
+      "id": "branch",
+      "action": "if",
+      "title": "选项没勾就勾上",
+      "cond": {
+        "obj": "screen",
+        "prop": "@/Txt_Option:text",
+        "op": "eq",
+        "value": "关"
+      },
+      "then": [
+        {
+          "id": "checkIt",
+          "action": "click",
+          "target": {
+            "obj": "screen",
+            "part": "Chk_Option"
+          },
+          "title": "勾上"
+        }
+      ],
+      "else": [
+        {
+          "id": "wrongBranch",
+          "action": "fail",
+          "message": "刚重置过，选项应该是关"
+        }
+      ]
+    },
+    {
+      "id": "optionOn",
+      "action": "assert",
+      "title": "选项显示开",
+      "cond": {
+        "obj": "screen",
+        "prop": "@/Txt_Option:text",
+        "op": "eq",
+        "value": "开"
+      }
+    }
+  ],
+  "teardown": [
+    {
+      "id": "closeScreen",
+      "action": "widget.remove",
+      "target": {
+        "obj": "screen"
+      },
+      "title": "关掉自测界面"
+    }
+  ]
+}

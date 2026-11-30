@@ -18,6 +18,7 @@
 #include "Editor/GameTestEditorApi.h"
 #include "Core/GameTestHistory.h"
 #include "Core/GameTestHooks.h"
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Input/GameTestInput.h"
 #include "Observe/GameTestKeyPreview.h"
 #include "Operate/GameTestMove.h"
@@ -375,6 +376,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	Request.Scenario = InRun.Scenario;
 	Request.RunId = OutRunId;
 	Request.Revision = InRevision;
+	Request.Row = InRun.Row;
 	Request.OutputDir = OutputDir;
 	Request.Script = Script;
 	Request.Params = InRun.Params;
@@ -435,16 +437,10 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 		}
 	}
 
-	// 固定引擎的全局随机（蓝图 Random 节点、FMath::Rand / FRand）：抽卡、掉落走它的场景每次一样。
-	// 游戏自己的 FRandomStream、Lua 的 math.random 管不到，用前置步骤里的 GM 固定。
-	if (RunConfig.RandomSeed.IsSet())
-	{
-		FMath::RandInit(RunConfig.RandomSeed.GetValue());
-		FMath::SRandInit(RunConfig.RandomSeed.GetValue());
-		UE_LOG(LogGameTest, Display, TEXT("run '%s' 固定随机种子 %d"), *RunName, RunConfig.RandomSeed.GetValue());
-		// 脚本里的 random() 也从这个种子出发：同一个种子每次抽到的一样。
-		Request.RandomSeed = RunConfig.RandomSeed.GetValue();
-	}
+	// 种子：gt.run seed > 运行配置 randomSeed > 按时间现生成（GameTestDeterminism，报告里记下来）
+	GameTestDeterminism::ApplySeed(InRun.Seed, RunConfig.RandomSeed, Request);
+	UE_LOG(LogGameTest, Display, TEXT("run '%s' 随机种子 %d（%s）"), *RunName, Request.RandomSeed.Get(0), Request.bSeedFixed ? TEXT("固定") : TEXT("按时间"));
+	Request.TimeScale = RunConfig.TimeScale;
 
 	FString StartError;
 	FGameTestRuntimeState RuntimeState;
@@ -508,6 +504,11 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 				Next.Attempt = RunCopy.Attempt + 1;
 				Next.FirstRunId = RunCopy.FirstRunId.IsEmpty() ? InReport.RunId : RunCopy.FirstRunId;
 				Next.RerunOnFail = Reruns - 1;
+				// 用同一个种子再跑：随机数一样还时好时坏，才说明是时序、等待这类不稳定，不是随机到了别的分支
+				if (InReport.Seed.IsSet() && !Next.Seed.IsSet())
+				{
+					Next.Seed = InReport.Seed;
+				}
 				PendingRerun = MoveTemp(Next);
 				PendingRerunReport = InReport;
 				UE_LOG(LogGameTest, Display, TEXT("run '%s' 失败，按 rerunOnFail 原样再跑一次（第 %d 次）"), *InReport.Name, RunCopy.Attempt + 1);
@@ -711,6 +712,36 @@ void UGameTestSubsystem::DrivePendingRerun()
 	CurrentRunId = RunId;
 }
 
+bool UGameTestSubsystem::BeginBatchItems(TArray<FGameTestBatchItem>&& InItems, const FString& InLabel, TSharedPtr<FJsonObject>& OutResult)
+{
+	checkf(IsInGameThread(), TEXT("GameTest 的入口必须在游戏线程上调用（UELink 的操作本来就在游戏线程执行）"));
+
+	OutResult = MakeShared<FJsonObject>();
+	if (Batch.IsActive() || Runner->IsBusy())
+	{
+		OutResult->SetBoolField(TEXT("ok"), false);
+		OutResult->SetStringField(TEXT("error"), TEXT("已经有 run 或批量在跑：等它结束，或先 gt.stop"));
+		return false;
+	}
+	if (InItems.Num() == 0)
+	{
+		OutResult->SetBoolField(TEXT("ok"), false);
+		OutResult->SetStringField(TEXT("error"), TEXT("参数表里没有要跑的行"));
+		return false;
+	}
+
+	const FString BatchId = GameTestRun::MakeRunId(TEXT("batch"), RunCounter.Increment());
+	const int32 RowCount = InItems.Num();
+	Batch.StartItems(BatchId, InLabel, MoveTemp(InItems));
+	UE_LOG(LogGameTest, Display, TEXT("按表跑 %s（%s）：%d 行"), *BatchId, *InLabel, RowCount);
+	DriveBatch();
+
+	OutResult->SetBoolField(TEXT("ok"), true);
+	OutResult->SetStringField(TEXT("batchId"), BatchId);
+	OutResult->SetObjectField(TEXT("batch"), Batch.ToJson());
+	return true;
+}
+
 void UGameTestSubsystem::DriveBatch()
 {
 	if (!Batch.IsActive() || Runner->IsBusy() || PendingRerun.IsSet())
@@ -737,6 +768,13 @@ void UGameTestSubsystem::DriveBatch()
 		Batch.MarkError(Index, Error);
 		return;
 	}
+	// 按表跑（2.13.0）：这一行的参数盖在场景 params 的默认值上，和单跑时 gt.run params 一样
+	const FGameTestBatchItem& Item = Batch.GetItem(Index);
+	if (Item.Params.IsValid())
+	{
+		Run.Params = Item.Params;
+	}
+	Run.Row = Item.Row;
 
 	FString RunId;
 	bool bAlreadyFinished = false;

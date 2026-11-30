@@ -4,6 +4,7 @@
 
 #include "Api/Builtin/GameTestApiArgs.h"
 #include "Api/GameTestApi.h"
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Core/Script/GameTestFlowContext.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -93,6 +94,11 @@ namespace GameTestBuiltin
 			});
 		GameTestApis::Add(TEXT("Random.Seed"), TEXT("随机"), TEXT("设随机种子（引擎 FMath、脚本、Lua math.randomseed），让结果可复现"),
 			{ Req(TEXT("n"), TEXT("int")) }, TEXT(""), false, &Seed);
+		// 2.13.0：这次 run 的种子和时间缩放（运行配置 randomSeed / timeScale、gt.run seed）。项目自己的随机要不要跟着用，由项目定
+		GameTestApis::Add(TEXT("Run.Seed"), TEXT("随机"), TEXT("这次运行的随机种子（报告里的 seed；没固定时是按时间生成的那个）"), {}, TEXT("int"), true,
+			[](FCall& C, FCtx&) { return C.Done(FGameTestValue::FromNumber(GameTestDeterminism::GetSeed())); });
+		GameTestApis::Add(TEXT("Run.TimeScale"), TEXT("随机"), TEXT("这次运行的时间缩放（运行配置 timeScale，没开是 1）"), {}, TEXT("number"), true,
+			[](FCall& C, FCtx&) { return C.Done(FGameTestValue::FromNumber(GameTestDeterminism::GetTimeScale())); });
 		GameTestApis::Add(TEXT("Screen.Shot"), TEXT("截图"), TEXT("截游戏视口（含 UMG，不含编辑器界面），返回相对项目根的路径（同 screenshot 动作）"),
 			{ Opt(TEXT("name"), TEXT("string")) }, TEXT("string"), false, &Shot);
 	}

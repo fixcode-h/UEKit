@@ -14,7 +14,7 @@ struct FGameTestGuardDef;
  * 不放 UE 的 Config —— 面板 GameTest 页「运行设置」读写它（`gt.config`）。
  *
  * ```json
- * { "uiWaitTimeoutMs": 0, "uiStepGapMs": 1000, "clickVia": "code", "pieWindow": "viewport", "randomSeed": 42,
+ * { "uiWaitTimeoutMs": 0, "uiStepGapMs": 1000, "clickVia": "code", "pieWindow": "viewport", "randomSeed": 42, "timeScale": 1,
  *   "setup": [ { "action": "console", "command": "gm.ResetGuide" } ],
  *   "move": { "fallback": "none", "teleportCommand": "gm.Goto {x} {y} {z}", "hotkeys": true },
  *   "guards": [ { "id": "b1", "when": { "obj": { "class": "WBP_Notice" }, "prop": ":onScreen" },
@@ -59,6 +59,8 @@ struct GAMETEST_API FGameTestRunConfig
 	TArray<TSharedPtr<FJsonObject>> Setup;
 	/** 每次开跑前用它初始化引擎的全局随机；没写就不固定。 */
 	TOptional<int32> RandomSeed;
+	/** 全局时间缩放（2.13.0，0.1–20，1 = 不改）：每个游戏世界出现时设一次、run 收尾还原（GameTestDeterminism）。 */
+	float TimeScale = 1.0f;
 	/**
 	 * move 步骤的默认设置和录制快捷键（`fallback`、`teleportCommand`、`radius`、`drive`、`forwardKey`、`hotkeys`），
 	 * 原样存成 JSON（校验见 GameTestMove::ValidateDefaults）；没写时为空。

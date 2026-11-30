@@ -93,6 +93,8 @@ namespace GameTestBuiltin
 	void RegisterApiWait();
 	void RegisterApiRuntime();
 	void RegisterApiProject();
+	//~ run 观察者（Core/Run 的扩展点）
+	void RegisterObserverDeterminism();
 	//~ 失败类别（Core/Triage，2.13.0）
 	void RegisterTriageEnv();
 	void RegisterTriageCrash();
@@ -205,6 +207,8 @@ void GameTestBuiltins::EnsureRegistered()
 	//~ 深度检查
 	GameTestBuiltin::RegisterDeepChecks();
 
+	//~ run 观察者
+	GameTestBuiltin::RegisterObserverDeterminism();
 	//~ 失败类别（按 Priority 问，登记顺序无所谓）
 	GameTestBuiltin::RegisterTriageEnv();
 	GameTestBuiltin::RegisterTriageCrash();

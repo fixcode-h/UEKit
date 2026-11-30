@@ -133,13 +133,12 @@ FString GameTestShot::ToProjectRelative(const FString& InAbsolutePath)
 	return Relative;
 }
 
-bool GameTestShot::CaptureGameWindow(UWorld* InWorld, const FString& InAbsolutePath, const TArray<TSharedPtr<FGameTestWidgetNode>>* InAnnotateNodes, FString& OutMessage, TSharedPtr<FJsonObject>& OutPayload)
+bool GameTestShot::CapturePixels(UWorld* InWorld, TArray<FColor>& OutPixels, FIntPoint& OutSize, FVector2D& OutOrigin, float& OutScale, FString& OutMessage)
 {
-	// 调用方可能只关心成没成、传进来一个空指针（失败证据就是这样）：这里补上，下面写字段不会解引用空指针。
-	if (!OutPayload.IsValid())
-	{
-		OutPayload = MakeShared<FJsonObject>();
-	}
+	OutPixels.Reset();
+	OutSize = FIntPoint::ZeroValue;
+	OutOrigin = FVector2D::ZeroVector;
+	OutScale = 1.0f;
 
 	if (InWorld == nullptr)
 	{
@@ -179,13 +178,12 @@ bool GameTestShot::CaptureGameWindow(UWorld* InWorld, const FString& InAbsoluteP
 	const TSharedPtr<SWidget> ViewportWidget = StaticCastSharedPtr<SWidget>(ViewportClient->GetGameViewportWidget());
 	const TSharedRef<SWidget> ShotWidget = ViewportWidget.IsValid() ? ViewportWidget.ToSharedRef() : StaticCastSharedRef<SWidget>(Window.ToSharedRef());
 
-	TArray<FColor> Pixels;
 	FIntVector Size = FIntVector::ZeroValue;
 	bool bTaken = false;
 	{
 		// TakeScreenshot 会重绘一遍窗口：这一遍里运行覆盖层（点击标记、控件标签）不画，证据图只留游戏画面和自己的标注，OCR 不被标签文字干扰
 		const FGameTestRunOverlay::FHideScope HideOverlay;
-		bTaken = FSlateApplication::Get().TakeScreenshot(ShotWidget, Pixels, Size);
+		bTaken = FSlateApplication::Get().TakeScreenshot(ShotWidget, OutPixels, Size);
 	}
 	if (!bTaken)
 	{
@@ -193,31 +191,49 @@ bool GameTestShot::CaptureGameWindow(UWorld* InWorld, const FString& InAbsoluteP
 		return false;
 	}
 
-	if (Pixels.Num() == 0 || Size.X <= 0 || Size.Y <= 0)
+	if (OutPixels.Num() == 0 || Size.X <= 0 || Size.Y <= 0 || OutPixels.Num() < Size.X * Size.Y)
 	{
 		OutMessage = TEXT("截图为空——多半是 -nullrhi 或窗口尺寸为 0");
 		return false;
 	}
 
-	const FIntPoint PixelSize(Size.X, Size.Y);
+	OutSize = FIntPoint(Size.X, Size.Y);
+	// 截图原点是视口控件的左上角（屏幕绝对坐标，和控件快照的 Position 同一坐标系）；没有视口控件时退回窗口
+	const FGeometry& ShotGeometry = ShotWidget->GetCachedGeometry();
+	const bool bUseViewport = ViewportWidget.IsValid() && ShotGeometry.GetAbsoluteSize().X > 1.0f;
+	OutOrigin = bUseViewport ? FVector2D(ShotGeometry.GetAbsolutePosition()) : Window->GetPositionInScreen();
+	const FVector2D ShotSize = bUseViewport ? FVector2D(ShotGeometry.GetAbsoluteSize()) : Window->GetSizeInScreen();
+	OutScale = ShotSize.X > 1.0 ? static_cast<float>(OutSize.X) / static_cast<float>(ShotSize.X) : 1.0f;
+	return true;
+}
+
+bool GameTestShot::CaptureGameWindow(UWorld* InWorld, const FString& InAbsolutePath, const TArray<TSharedPtr<FGameTestWidgetNode>>* InAnnotateNodes, FString& OutMessage, TSharedPtr<FJsonObject>& OutPayload)
+{
+	// 调用方可能只关心成没成、传进来一个空指针（失败证据就是这样）：这里补上，下面写字段不会解引用空指针。
+	if (!OutPayload.IsValid())
+	{
+		OutPayload = MakeShared<FJsonObject>();
+	}
+
+	TArray<FColor> Pixels;
+	FIntPoint PixelSize = FIntPoint::ZeroValue;
+	FVector2D Origin = FVector2D::ZeroVector;
+	float Scale = 1.0f;
+	if (!CapturePixels(InWorld, Pixels, PixelSize, Origin, Scale, OutMessage))
+	{
+		return false;
+	}
 
 	TArray<TSharedPtr<FJsonValue>> Boxes;
 	if (InAnnotateNodes != nullptr && InAnnotateNodes->Num() > 0)
 	{
-		// 截图原点是视口控件的左上角（屏幕绝对坐标，和控件快照的 Position 同一坐标系）；没有视口控件时退回窗口
-		const FGeometry& ShotGeometry = ShotWidget->GetCachedGeometry();
-		const bool bUseViewport = ViewportWidget.IsValid() && ShotGeometry.GetAbsoluteSize().X > 1.0f;
-		const FVector2D WindowPosition = bUseViewport ? FVector2D(ShotGeometry.GetAbsolutePosition()) : Window->GetPositionInScreen();
-		const FVector2D WindowSize = bUseViewport ? FVector2D(ShotGeometry.GetAbsoluteSize()) : Window->GetSizeInScreen();
-		const float Scale = WindowSize.X > 1.0 ? static_cast<float>(PixelSize.X) / static_cast<float>(WindowSize.X) : 1.0f;
-
 		TArray<FIntRect> Rects;
 		int32 Index = 0;
 		for (const TSharedPtr<FGameTestWidgetNode>& Screen : *InAnnotateNodes)
 		{
 			if (Screen.IsValid())
 			{
-				CollectBoxes(*Screen, WindowPosition, Scale, Index, Boxes, Rects);
+				CollectBoxes(*Screen, Origin, Scale, Index, Boxes, Rects);
 			}
 		}
 

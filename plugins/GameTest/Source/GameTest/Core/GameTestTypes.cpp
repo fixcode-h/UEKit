@@ -124,6 +124,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetStringField(TEXT("scenario"), Scenario);
 	}
+	if (!Row.IsEmpty())
+	{
+		Json->SetStringField(TEXT("row"), Row);
+	}
 	Json->SetNumberField(TEXT("revision"), Revision);
 	Json->SetBoolField(TEXT("succeeded"), bSucceeded);
 	if (!Outcome.IsEmpty())
@@ -142,6 +146,18 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	if (Pie.IsValid())
 	{
 		Json->SetObjectField(TEXT("pie"), Pie);
+	}
+	if (Seed.IsSet())
+	{
+		Json->SetNumberField(TEXT("seed"), Seed.GetValue());
+		if (bSeedFixed)
+		{
+			Json->SetBoolField(TEXT("seedFixed"), true);
+		}
+	}
+	if (!FMath::IsNearlyEqual(TimeScale, 1.0f))
+	{
+		Json->SetNumberField(TEXT("timeScale"), TimeScale);
 	}
 	if (Environment.Num() > 0)
 	{

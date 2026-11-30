@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/GameTestRunConfig.h"
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Core/Pie/GameTestPie.h"
 
 #include "Core/Flow/GameTestGuards.h"
@@ -119,7 +120,7 @@ FString GameTestRunConfig::GetPath()
 const TArray<FString>& GameTestRunConfig::KnownFields()
 {
 	static const TArray<FString> Fields = {
-		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
+		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
 		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("rerunOnFail"), TEXT("replay"),
 	};
@@ -240,6 +241,16 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 			return false;
 		}
 		OutConfig.RandomSeed = Seed;
+	}
+	if (InJson.HasField(TEXT("timeScale")))
+	{
+		double Scale = 1.0;
+		if (!GameTestJson::TryGetNumber(InJson, TEXT("timeScale"), Scale) || Scale < GameTestDeterminism::MinTimeScale || Scale > GameTestDeterminism::MaxTimeScale)
+		{
+			OutError = FString::Printf(TEXT("timeScale 要写 %.1f–%.0f 之间的数（1 = 不改；只建议给等冷却这类长流程开，界面动画的测试保持 1）"), GameTestDeterminism::MinTimeScale, GameTestDeterminism::MaxTimeScale);
+			return false;
+		}
+		OutConfig.TimeScale = static_cast<float>(Scale);
 	}
 
 	if (InJson.HasField(TEXT("move")))
@@ -380,6 +391,10 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	if (InConfig.RandomSeed.IsSet())
 	{
 		Json->SetNumberField(TEXT("randomSeed"), InConfig.RandomSeed.GetValue());
+	}
+	if (!FMath::IsNearlyEqual(InConfig.TimeScale, 1.0f))
+	{
+		Json->SetNumberField(TEXT("timeScale"), InConfig.TimeScale);
 	}
 	if (InConfig.Move.IsValid() && InConfig.Move->Values.Num() > 0)
 	{
