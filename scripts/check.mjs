@@ -9,6 +9,7 @@ import { findUnityClashes } from './unity-names.mjs'
 import { findCompatMisses } from './compat-include.mjs'
 import { findPrintfIssues } from './printf-args.mjs'
 import { findRawStringIssues } from './raw-string.mjs'
+import { findMissingApiDefs } from './api-defs.mjs'
 
 const errors = []
 const all = listPlugins()
@@ -145,6 +146,8 @@ for (const p of plugins) {
   }
   // 用到 Compat 头里的东西要自己 include（见 compat-include.mjs）：合并编译时漏写也编得过，换个项目分组一变就报错
   for (const miss of findCompatMisses(files, (f) => path.relative(p.dir, f).replace(/\\/g, '/'))) fail(miss)
+  // 头文件里导出的命名空间函数要有实现（见 api-defs.mjs）：漏了只在链接时报 LNK2019
+  for (const miss of findMissingApiDefs(files, (f) => path.relative(p.dir, f).replace(/\\/g, '/'))) fail(miss)
   if (p.name === 'UELink') checkEditorSharedNamespace(p.dir, fail)
   for (const name of moduleNames) if (!implemented.has(name)) fail(`没有找到 IMPLEMENT_MODULE(..., ${name})`)
   if (!errors.some((e) => e.startsWith(`${p.name}：`)))
