@@ -197,6 +197,8 @@ private:
 	int32 CurrentIter() const;
 	/** 开着的 call 块，外层到内层（记录的 calls）。 */
 	TArray<FString> CurrentCalls() const;
+	/** 按帧栈标这一步在哪段（2.9.5）：段里块中的步骤、call 进去的子脚本步骤也标 bSetup / bTeardown，跟着它所在的段。 */
+	void StampPhase(FGameTestStep& InOutStep) const;
 	int32 ListDepth() const;
 
 	//~ 记录、推送

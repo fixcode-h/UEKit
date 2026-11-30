@@ -884,6 +884,13 @@ namespace
 
 		bool bBusy = false;
 		InJob->TryGetBoolField(TEXT("busy"), bBusy);
+		// 事件的 phase 是作业进度（客户端按 finished 读报告），跑到哪一段（gt.job 的 phase：setup / steps / teardown）
+		// 挪到 section（2.9.5）：以前被盖掉，面板卡片认不出在哪段，预备段一直显示等待
+		FString Section;
+		if (InJob->TryGetStringField(TEXT("phase"), Section) && !Section.IsEmpty())
+		{
+			Event->SetStringField(TEXT("section"), Section);
+		}
 		Event->SetStringField(TEXT("phase"), bBusy ? TEXT("progress") : TEXT("finished"));
 		FAgentPanelBridge::Get().PublishEvent(TEXT("gt.job"), Event);
 	}

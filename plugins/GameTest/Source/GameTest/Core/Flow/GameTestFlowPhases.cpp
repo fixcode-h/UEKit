@@ -22,6 +22,34 @@ TArray<FString> FGameTestFlow::CurrentCalls() const
 	return Calls;
 }
 
+void FGameTestFlow::StampPhase(FGameTestStep& InOutStep) const
+{
+	// 从栈顶往下找最近的一段：子脚本自己的列表不是这份脚本的三段，跳过去接着找调用它的那一段。
+	// 以前只有段的直接子步骤带标记，面板把预备段 group 里跑的步骤算进了开始段（用户 2026-11-30）
+	for (int32 Index = Frames.Num() - 1; Index >= 0; --Index)
+	{
+		const FFrame& Frame = Frames[Index];
+		if (Frame.Kind != EFrameKind::List || Frame.List == nullptr)
+		{
+			continue;
+		}
+		if (Frame.List == &Script->Setup)
+		{
+			InOutStep.bSetup = true;
+			return;
+		}
+		if (Frame.List == &Script->Teardown)
+		{
+			InOutStep.bTeardown = true;
+			return;
+		}
+		if (Frame.List == &Script->Steps)
+		{
+			return;
+		}
+	}
+}
+
 const TCHAR* FGameTestFlow::GetPhase() const
 {
 	if (bInTeardown)
@@ -33,18 +61,38 @@ const TCHAR* FGameTestFlow::GetPhase() const
 
 TSharedPtr<FJsonObject> FGameTestFlow::PhaseCounts() const
 {
-	// 顶层节点跑完一个（不管通过、失败、跳过、禁用）算一步：子脚本里的（有 calls）、块里的（bNested）不数，同一个节点只数一次
+	// 顶层节点跑完一个（不管通过、失败、跳过、禁用）算一步：子脚本里的（有 calls）、块里的不数，同一个节点只数一次。
+	// 按路径认顶层（`setup.1`，附带 GM 外面那层 `setup.1#hooks` 和主步骤算一个）：块自己的记录 bNested 也是 true，
+	// 2.9.5 前按 bNested 排除，group 这类块永远不算，预备段两个 group 跑完了还显示 0 步
 	TSet<FString> Setup;
 	TSet<FString> Steps;
 	TSet<FString> Teardown;
 	for (const FGameTestStepRecord& Record : Report.Steps)
 	{
-		if (Record.Calls.Num() > 0 || Record.Step.bNested || Record.Step.Path.IsEmpty())
+		if (Record.Calls.Num() > 0 || Record.Step.Path.IsEmpty())
 		{
 			continue;
 		}
-		TSet<FString>& Into = Record.Step.bTeardown ? Teardown : Record.Step.bSetup ? Setup : Steps;
-		Into.Add(Record.Step.Path);
+		FString Path = Record.Step.Path;
+		int32 Hash = INDEX_NONE;
+		if (Path.FindChar(TEXT('#'), Hash))
+		{
+			Path.LeftInline(Hash);
+		}
+		int32 Dot = INDEX_NONE;
+		if (!Path.FindLastChar(TEXT('.'), Dot) || !Path.Mid(Dot + 1).IsNumeric())
+		{
+			continue;
+		}
+		const FString ListKey = Path.Left(Dot);
+		TSet<FString>* Into = ListKey == TEXT("setup") || ListKey == TEXT("_settings.setup") ? &Setup
+			: ListKey == TEXT("steps") ? &Steps
+			: ListKey == TEXT("teardown") ? &Teardown
+			: nullptr;
+		if (Into != nullptr)
+		{
+			Into->Add(Path);
+		}
 	}
 	const TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
 	const auto Add = [&Out](const TCHAR* InName, int32 InDone, int32 InTotal)
