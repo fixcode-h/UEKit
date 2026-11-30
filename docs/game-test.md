@@ -299,6 +299,7 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 - **地图**：`pie.map` → 运行参数 `map`（`gt.run params`，或脚本 `params.map` 的默认值）→ 编辑器当前关卡。`map` 可以写包路径或短名。
 - **`fresh`**：PIE 已经在跑时什么情况下重开。`code`（默认）= 面板编译 Lua、导表后调 `gt.artifacts` 记下的产物时间比这次 PIE 开始时间新就重开；`always` 每次重开；`never` 有就用。
 - **`readyWhen`**：项目自己的就绪信号（统一条件，和 `wait until=cond` 的 `cond` 一样），没写只等全部世界可玩。
+- **库脚本的 `readyWhen`**（2.10.0）：被 `call` 的库脚本顶层写 `"pie": {"readyWhen": {…}}`，call 进去后、跑它的 setup 之前先等这个条件成立（用库脚本自己的作用域，超时和失败同 `wait`）。「进地图并等就绪」这类公共库把自己要的就绪条件写在库里，调用方不用再抄一遍。库脚本 `pie` 里的其他字段对 call 不起作用。
 - **项目默认**：`_settings.json` 的 `pie: {map, window, fresh, readyWhen}`，脚本没写的字段用它（运行配置里不能写 `mode`）。
 
 **PIE 停了，run 跟着停**：run 进行中 PIE 结束了，而正在执行的不是 `pie.start` / `pie.stop` / `pie.ensure` / `level.load`（也就是不是脚本自己停的），GameTest 在下一帧中止这次 run：当前步记失败「游戏被停止：…」，余下步骤跳过，**收尾段不跑**（它要的世界已经没了），结论 `outcome: "aborted"`、`abortedReason` 写原因。`aborted` 和 `blocked` 一样不算测试失败（`succeeded` 仍是 false），重跑就好。批量运行中整批停（不然下一份又把游戏开起来）。`pie: "none"` 的 run 不中止。

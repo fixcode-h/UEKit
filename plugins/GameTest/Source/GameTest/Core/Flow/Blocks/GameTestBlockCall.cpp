@@ -11,6 +11,7 @@
  * - 子脚本加载时就解析好（解析器按路径缓存、查环、查深度），执行时不再读文件。
  * - 子脚本有自己的一层作用域：自己的 vars、params、objects，看不到调用方的变量（要用就 with 传）。
  * - 子脚本的 guards 在调用期间生效、和外层叠加（CollectGuards）。
+ * - 子脚本顶层写了 `pie.readyWhen`（2.10.0）：进 setup 前先等它成立（FGameTestScript::Ready）。
  */
 namespace
 {
@@ -24,6 +25,7 @@ namespace
 	enum class ECallPhase : uint8
 	{
 		Start,
+		Ready,
 		Setup,
 		Steps,
 		Finish,
@@ -126,6 +128,17 @@ namespace
 					return EGameTestBlockStep::Failed;
 				}
 				State.bPushed = true;
+				// 库脚本声明了就绪条件（pie.readyWhen）：先在它自己的作用域里等成立，再跑它的 setup
+				State.Phase = ECallPhase::Ready;
+				if (Script.Ready.Nodes.Num() > 0)
+				{
+					Out.ExternalList = &Script.Ready;
+					return EGameTestBlockStep::RunList;
+				}
+				[[fallthrough]];
+			}
+			case ECallPhase::Ready:
+			{
 				State.Phase = ECallPhase::Setup;
 				if (Script.Setup.Nodes.Num() > 0)
 				{

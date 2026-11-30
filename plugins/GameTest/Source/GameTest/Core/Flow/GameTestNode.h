@@ -115,6 +115,11 @@ struct GAMETEST_API FGameTestScript
 	 * 免得这一份失败把后面批量跑的几份带崩。只在直接运行的脚本上生效，被 call 的子脚本里写了不跑。
 	 */
 	FGameTestNodeList Teardown;
+	/**
+	 * 被 call 时先等的就绪条件（2.10.0）：库脚本顶层 `pie.readyWhen` 解析成的一个 `wait until=cond`，
+	 * 在它的 setup 之前跑。直接运行的脚本不用它（预备段自动插的「等游戏就绪」已经等了）。
+	 */
+	FGameTestNodeList Ready;
 
 	/** 按 id 或路径找节点（断点、from / to、gt.debug）。 */
 	const FGameTestNode* FindNode(const FString& InKey) const;

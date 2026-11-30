@@ -69,6 +69,8 @@ public:
 
 private:
 	void ParseHeader(const TSharedPtr<FJsonObject>& InJson, FGameTestScript& OutScript);
+	/** 被 call 的脚本：pie.readyWhen 解析成 OutScript.Ready（一个 wait until=cond 步骤）。 */
+	void ParseCallReady(const FJsonObject& InJson, FGameTestScript& OutScript);
 	void ParseCommon(const FJsonObject& InJson, FGameTestNode& OutNode);
 	void ParseBlock(const FJsonObject& InJson, FGameTestNode& OutNode);
 	void ParseLeaf(const TSharedPtr<FJsonObject>& InJson, FGameTestNode& OutNode);
