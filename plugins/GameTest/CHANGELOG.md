@@ -2,6 +2,16 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.11.0
+
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。没用新的引擎接口（条目还是经 `UListView::GetDisplayedEntryWidgets`、`UDynamicEntryBox::GetAllEntries` 取）。
+
+### 新功能
+- **按规则选屏上的控件** — 面板「选对象」能看到的控件，写成规则文本（类 + 在哪找 + 唯一标识组）也都能找到：列表、DynamicEntryBox 里此刻显示的条目控件按类就能找到（以前报找不到，只能经 `in: {obj, part}`）；`in: {"obj": 界面}` 找这个界面里面的控件（「父控件是谁」）；类写 `Button`、`TextBlock` 这类普通控件时在屏上找，配 `@:text`、`@:index`、`@:name` 选中运行时生成的按钮。写法见 `docs/game-test-ref.md` 1.1
+
+### 注意
+- 同一个 WBP 类既嵌在界面里、又在列表里当条目时，`in: screen` 现在两边都会收到；以前只命中一个的引用可能报 `ref_ambiguous`，加 `in` 或标识区分
+
 ## v2.10.1
 
 > 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。只改了两处函数调用的参数，没用新的引擎接口。
