@@ -18,6 +18,7 @@
 #include "Editor/GameTestEditorApi.h"
 #include "Core/GameTestHistory.h"
 #include "Core/GameTestHooks.h"
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Input/GameTestInput.h"
 #include "Observe/GameTestKeyPreview.h"
 #include "Operate/GameTestMove.h"
@@ -426,16 +427,10 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 		}
 	}
 
-	// 固定引擎的全局随机（蓝图 Random 节点、FMath::Rand / FRand）：抽卡、掉落走它的场景每次一样。
-	// 游戏自己的 FRandomStream、Lua 的 math.random 管不到，用前置步骤里的 GM 固定。
-	if (RunConfig.RandomSeed.IsSet())
-	{
-		FMath::RandInit(RunConfig.RandomSeed.GetValue());
-		FMath::SRandInit(RunConfig.RandomSeed.GetValue());
-		UE_LOG(LogGameTest, Display, TEXT("run '%s' 固定随机种子 %d"), *RunName, RunConfig.RandomSeed.GetValue());
-		// 脚本里的 random() 也从这个种子出发：同一个种子每次抽到的一样。
-		Request.RandomSeed = RunConfig.RandomSeed.GetValue();
-	}
+	// 种子：gt.run seed > 运行配置 randomSeed > 按时间现生成（GameTestDeterminism，报告里记下来）
+	GameTestDeterminism::ApplySeed(InRun.Seed, RunConfig.RandomSeed, Request);
+	UE_LOG(LogGameTest, Display, TEXT("run '%s' 随机种子 %d（%s）"), *RunName, Request.RandomSeed.Get(0), Request.bSeedFixed ? TEXT("固定") : TEXT("按时间"));
+	Request.TimeScale = RunConfig.TimeScale;
 
 	FString StartError;
 	FGameTestRuntimeState RuntimeState;
