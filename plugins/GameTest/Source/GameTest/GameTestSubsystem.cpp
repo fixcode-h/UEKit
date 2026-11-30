@@ -1091,6 +1091,14 @@ TSharedPtr<FJsonObject> UGameTestSubsystem::BuildRunJson(const FString& InRunId)
 	return Json;
 }
 
+void UGameTestSubsystem::NoteEnvironment(const FString& InKind, const FString& InNote)
+{
+	if (Runner.IsValid() && Runner->IsBusy())
+	{
+		Runner->AddEnvironmentEvent(InKind, InNote);
+	}
+}
+
 void UGameTestSubsystem::OnPieEvent(bool bInStarted)
 {
 	if (bInStarted)

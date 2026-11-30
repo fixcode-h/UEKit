@@ -98,6 +98,9 @@ public:
 
 	TSharedPtr<FJsonObject> BuildHealthJson() const;
 	TSharedPtr<FJsonObject> BuildJobJson() const;
+
+	/** 外面发生的、影响这次 run 的事（面板编译完 Lua、导完表）记进报告的环境事件时间线（2.10.0）；没在跑时什么都不做。 */
+	void NoteEnvironment(const FString& InKind, const FString& InNote);
 	TSharedPtr<FJsonObject> BuildActionsJson() const;
 
 	/** 场景根目录下全部场景的清单（窗口与 `gt.scenarios` 共用 `GameTestScenario::ScanDirectory`）。 */

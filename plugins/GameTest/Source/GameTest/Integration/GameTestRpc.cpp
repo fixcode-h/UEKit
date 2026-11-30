@@ -450,6 +450,22 @@ namespace
 		return true;
 	}
 
+	/**
+	 * 此刻的游戏（2.10.0，碰杯复盘 O3）：在不在跑、哪张图、什么时候开的、代码是不是比它新。
+	 * 作业快照只在步骤变化时更新，游戏状态要现取：对话卡片头上那行「游戏：TourTest · 运行 3 分 · 代码最新」靠它
+	 */
+	TSharedRef<FJsonObject> GameNow()
+	{
+		const bool bRunning = GameTestEditor::IsPieRunning();
+		const TSharedPtr<FJsonObject> Game = GameTestPieState::ToJson(bRunning);
+		const FString Map = bRunning ? GameTestEditor::GetPieMapPath() : FString();
+		if (!Map.IsEmpty())
+		{
+			Game->SetStringField(TEXT("map"), Map);
+		}
+		return Game.ToSharedRef();
+	}
+
 	bool Job(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		UGameTestSubsystem* Subsystem = RequireSubsystem(Error);
@@ -459,6 +475,12 @@ namespace
 		}
 		const int32 Keep = FMath::Clamp(Int(Args, TEXT("steps"), GDefaultJobSteps), 0, 500);
 		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), GStructureMaxChars);
+		if (Out.IsValid())
+		{
+			// 浅拷一层再加：TrimSteps 没裁时返回的就是子系统里共用的作业快照，不往它身上写
+			Out = MakeShared<FJsonObject>(*Out);
+			Out->SetObjectField(TEXT("game"), GameNow());
+		}
 		return true;
 	}
 
@@ -874,6 +896,11 @@ namespace
 				return false;
 			}
 			GameTestPieState::NoteArtifacts(Kind, At);
+			// 跑着的时候编译 / 导表了：记进时间线，后面的步骤读到的是新代码还是旧 PIE 里的旧代码一眼能看出来
+			if (UGameTestSubsystem* Subsystem = UGameTestSubsystem::Get())
+			{
+				Subsystem->NoteEnvironment(TEXT("artifacts"), Kind == TEXT("lua") ? TEXT("Lua 编译完成") : Kind == TEXT("tables") ? TEXT("导表完成") : Kind);
+			}
 		}
 		Out = MakeShared<FJsonObject>();
 		Out->SetObjectField(TEXT("pie"), GameTestPieState::ToJson(GameTestEditor::IsPieRunning()));
@@ -917,6 +944,7 @@ namespace
 			Event->SetStringField(TEXT("section"), Section);
 		}
 		Event->SetStringField(TEXT("phase"), bBusy ? TEXT("progress") : TEXT("finished"));
+		Event->SetObjectField(TEXT("game"), GameNow());
 		FAgentPanelBridge::Get().PublishEvent(TEXT("gt.job"), Event);
 	}
 }
