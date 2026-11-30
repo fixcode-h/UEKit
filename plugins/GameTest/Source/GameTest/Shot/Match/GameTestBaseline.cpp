@@ -106,9 +106,10 @@ bool GameTestBaseline::SavePng(const FString& InPath, const TArray<FColor>& InPi
 
 void GameTestBaseline::AppendLog(const FString& InBaselinePath, const TSharedRef<FJsonObject>& InEntry)
 {
-	const FString LogPath = FPaths::ChangeExtension(InBaselinePath, TEXT("log.jsonl"));
+	// 不叫 LogPath：引擎有同名日志类别（EngineLogs.h），会报 C4459
+	const FString BaselineLogPath = FPaths::ChangeExtension(InBaselinePath, TEXT("log.jsonl"));
 	TArray<FString> Lines;
-	FFileHelper::LoadFileToStringArray(Lines, *LogPath);
+	FFileHelper::LoadFileToStringArray(Lines, *BaselineLogPath);
 	FString Line;
 	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
 	if (!FJsonSerializer::Serialize(InEntry, Writer))
@@ -120,6 +121,6 @@ void GameTestBaseline::AppendLog(const FString& InBaselinePath, const TSharedRef
 	{
 		Lines.RemoveAt(0, Lines.Num() - MaxLogLines);
 	}
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(LogPath), /*Tree=*/true);
-	FFileHelper::SaveStringArrayToFile(Lines, *LogPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(BaselineLogPath), /*Tree=*/true);
+	FFileHelper::SaveStringArrayToFile(Lines, *BaselineLogPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }

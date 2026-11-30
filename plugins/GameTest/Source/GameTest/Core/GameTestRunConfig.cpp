@@ -271,7 +271,15 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		}
 		else if (GameTestJson::TryGetBool(InJson, TEXT("uiLint"), bOn))
 		{
-			OutConfig.UiLint = bOn ? MakeShared<FJsonObject>() : nullptr;
+			// 三元两边类型要一致：MakeShared 是 TSharedRef，不能和 nullptr 放一起（MSVC C2446）
+			if (bOn)
+			{
+				OutConfig.UiLint = MakeShared<FJsonObject>();
+			}
+			else
+			{
+				OutConfig.UiLint.Reset();
+			}
 		}
 		else
 		{
