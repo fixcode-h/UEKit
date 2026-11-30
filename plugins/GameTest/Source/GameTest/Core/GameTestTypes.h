@@ -7,6 +7,7 @@
 #include "Core/Script/GameTestScriptOptions.h"
 
 class FJsonObject;
+class FJsonValue;
 class UWidget;
 struct FGameTestGuardDef;
 struct FGameTestScript;
@@ -66,6 +67,8 @@ struct FGameTestStep
 	FString Path;
 	/** 在块里（不是主流程顶层）：Index 不再是「第几步」，标签改用 id / 路径。 */
 	bool bNested = false;
+	/** GameTest 自动插的步骤（2.10.0，「确保游戏在跑」「等游戏就绪」）：面板标「自动」，编辑页不让删。 */
+	bool bAuto = false;
 
 	/** 给人看的「第 N 步」/「前置第 N 步」/「步骤 s3」（日志、失败证据目录名）。 */
 	FString Label() const
@@ -150,6 +153,15 @@ struct GAMETEST_API FGameTestReport
 	TArray<FGameTestStepRecord> Steps;
 	/** 守护触发次数 `{id: 次数}`（1.9.0）；没触发过为空。 */
 	TSharedPtr<FJsonObject> Guards;
+	/**
+	 * 2.10.0：aborted（游戏被停止 / 重开，不是脚本停的）时的原因；Outcome 是 aborted。
+	 * 和 blocked 一样不算测试失败：要么用户停了游戏，要么环境出了事，重跑就好，不用改脚本。
+	 */
+	FString AbortedReason;
+	/** 这次 run 的 PIE 计划和结果（2.10.0，`{mode, why, map, fresh, result}`）；不管 PIE 的 run 为空。 */
+	TSharedPtr<FJsonObject> Pie;
+	/** run 期间的环境事件（2.10.0）：PIE 开始 / 结束、编辑器失焦 / 回焦，`{kind, atMs, step?, note?}`，按时间顺序。 */
+	TArray<TSharedPtr<FJsonValue>> Environment;
 
 	int32 CountByStatus(EGameTestStepStatus InStatus) const;
 
@@ -249,6 +261,10 @@ struct GAMETEST_API FGameTestRunRequest
 	FGameTestDebugOptions Debug;
 	/** 运行配置的 randomSeed：脚本自己的随机（FGameTestFlowContext::Random）也用它，没写就按时间。 */
 	TOptional<int32> RandomSeed;
+	/** 这次的 PIE 计划（2.10.0，进报告的 `pie`）；不管 PIE 时为空。 */
+	TSharedPtr<FJsonObject> Pie;
+	/** 步骤执行期间出现 Lua 报错就判这一步失败（2.10.0，运行配置 scriptErrors=fail）；默认只记进 payload。 */
+	bool bFailOnScriptErrors = false;
 };
 
 /** 状态名（进 JSON 与日志，保持英文以便机器读）。 */

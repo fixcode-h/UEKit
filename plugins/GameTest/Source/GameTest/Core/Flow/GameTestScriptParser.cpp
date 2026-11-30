@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/Flow/GameTestScriptParser.h"
+#include "Core/Pie/GameTestPie.h"
 
 #include "Core/Flow/Blocks/GameTestBlock.h"
 #include "Core/Flow/Blocks/GameTestBlockHooks.h"
@@ -228,6 +229,16 @@ void FGameTestScriptParser::ParseHeader(const TSharedPtr<FJsonObject>& InJson, F
 	if (InJson->HasField(TEXT("guards")))
 	{
 		GameTestGuards::ParseList(InJson->TryGetField(TEXT("guards")), TEXT("script"), TEXT("guards"), *this, OutScript.Guards);
+	}
+	// 2.10.0：要不要 GameTest 自动开 PIE（auto / manual / none 或对象），开跑时由子系统按它插「确保游戏在跑」
+	if (InJson->HasField(TEXT("pie")))
+	{
+		FString PieError;
+		if (!GameTestPiePlan::Validate(InJson->TryGetField(TEXT("pie")), /*bInProjectDefaults=*/false, PieError))
+		{
+			FGameTestDiagSink::FScope PieScope(DiagSink, TEXT("pie"));
+			DiagSink.Error(TEXT("bad_type"), PieError);
+		}
 	}
 }
 

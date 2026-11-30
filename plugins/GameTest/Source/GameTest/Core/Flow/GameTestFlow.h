@@ -233,6 +233,8 @@ private:
 	bool bPaused = false;
 	/** gt.debug pause：下一个节点前停。 */
 	bool bPauseRequested = false;
+	/** through 指的那一步跑完了（2.10.0）：下一个节点前停。和 bPauseRequested 分开：转去收尾段时不作废，through 写主流程最后一步时停在收尾段之前。 */
+	bool bPauseAfterThrough = false;
 	bool bSeeking = false;
 	/** 单步：停在下一个深度不超过它的节点前（INT32_MAX = 进块）。-1 = 没在单步。 */
 	int32 StepDepth = -1;

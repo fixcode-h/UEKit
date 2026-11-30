@@ -394,7 +394,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 | 操作 | 参数 | 返回 |
 | --- | --- | --- |
-| `gt.run`（变化） | 原有 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false） | 同原来 |
+| `gt.run`（变化） | 原有 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停；2.10.0 起 `to` 也可以写段名 `setup`（预备段跑完停）/ `steps`（开始段跑完停，收尾段之前，现场留着），写的步骤找不到直接报错）、`through`（2.10.0，步骤 id：跑完这一步再暂停，含这一步；写开始段最后一步时停在收尾段之前）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false） | 同原来 |
 | `gt.debug` | `action`：`pause` / `resume` / `step`（单步：执行下一个节点后暂停；块算一个节点时用 `into: true` 进块）/ `breakpoints`（替换为 `ids`） | `state`（`running` / `paused` / `idle`）、`at`（暂停所在步骤 id 和路径）、`vars`（此刻变量，截到 4000 字） |
 | `gt.step`（变化） | `step` 可以是块（`if` / `loop` / `group` / `call`…）、可带 `vars` / `params`；2.1.0 起可带 `objects`（同场景的 `objects`，值是引用或来源字符串） | 单步同原来；块：后台跑成临时 run，回 `runId` |
 | `gt.resolve`（变化） | 原有 + `conds: [{id?, cond}]`、`exprs: [{id?, expr}]`、`vars` | `conds: [{id, holds, parts: [{path, holds, actual, unresolved?}]}]`、`exprs: [{id, value?, type?, unresolved?, error?}]`。不等待、不稳住，只看这一刻 |

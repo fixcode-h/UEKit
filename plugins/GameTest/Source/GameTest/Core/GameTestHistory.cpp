@@ -61,10 +61,14 @@ TSharedPtr<FJsonObject> GameTestHistory::MakeEntry(const FGameTestReport& InRepo
 	Entry->SetNumberField(TEXT("durationMs"), FMath::RoundToDouble(InReport.DurationMs));
 	Entry->SetNumberField(TEXT("total"), InReport.Steps.Num());
 	Entry->SetNumberField(TEXT("failed"), InReport.CountByStatus(EGameTestStepStatus::Failed));
-	if (InReport.Outcome == TEXT("blocked"))
+	if (InReport.Outcome == TEXT("blocked") || InReport.Outcome == TEXT("aborted"))
 	{
-		// 前置不满足（2.8.0）：历史里和测试失败分开显示
+		// 前置不满足（2.8.0）、游戏被停止（2.10.0）：历史里和测试失败分开显示
 		Entry->SetStringField(TEXT("outcome"), InReport.Outcome);
+		if (!InReport.AbortedReason.IsEmpty())
+		{
+			Entry->SetStringField(TEXT("abortedReason"), InReport.AbortedReason.Left(200));
+		}
 	}
 	if (InReport.Revision > 0)
 	{

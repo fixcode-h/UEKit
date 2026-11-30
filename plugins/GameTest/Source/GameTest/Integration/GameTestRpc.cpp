@@ -12,6 +12,8 @@
 #include "Core/GameTestRunConfig.h"
 #include "Core/GameTestScenario.h"
 #include "Core/GameTestWorld.h"
+#include "Core/Pie/GameTestPie.h"
+#include "Editor/GameTestEditorApi.h"
 #include "Observe/GameTestInspect.h"
 #include "Observe/GameTestNav.h"
 #include "Observe/GameTestResolve.h"
@@ -855,6 +857,29 @@ namespace
 		return true;
 	}
 
+	/**
+	 * `gt.artifacts`（2.10.0）：面板编译 Lua、导表完成后告诉 GameTest「项目产物更新了」，
+	 * 下次 run 的「确保游戏在跑」在 fresh=code 时据此重开 PIE。不带 kind 时只回现在的 PIE 状态。
+	 */
+	bool Artifacts(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
+	{
+		const FString Kind = RpcStr(Args, TEXT("kind"));
+		if (!Kind.IsEmpty())
+		{
+			FDateTime At(0);
+			const FString AtText = RpcStr(Args, TEXT("atUtc"));
+			if (!AtText.IsEmpty() && !FDateTime::ParseIso8601(*AtText, At))
+			{
+				Error = TEXT("gt.artifacts 的 atUtc 要写 ISO 8601（2026-11-30T08:44:06Z），或者不写用现在");
+				return false;
+			}
+			GameTestPieState::NoteArtifacts(Kind, At);
+		}
+		Out = MakeShared<FJsonObject>();
+		Out->SetObjectField(TEXT("pie"), GameTestPieState::ToJson(GameTestEditor::IsPieRunning()));
+		return true;
+	}
+
 	void Add(const TCHAR* Name, bool (*Op)(const TSharedPtr<FJsonObject>&, TSharedPtr<FJsonObject>&, FString&))
 	{
 		if (FAgentPanelBridge::Get().AddExtensionOp(Name, Op))
@@ -919,6 +944,7 @@ void Register()
 	Add(TEXT("gt.resolve"), &Resolve);
 	Add(TEXT("gt.history"), &History);
 	Add(TEXT("gt.config"), &Config);
+	Add(TEXT("gt.artifacts"), &Artifacts);
 	Add(TEXT("gt.api"), &GameTestRpcScript::Api);
 	Add(TEXT("gt.vars"), &GameTestRpcScript::Vars);
 	Add(TEXT("gt.debug"), &GameTestRpcScript::Debug);

@@ -180,6 +180,72 @@ namespace GameTestEditorDetail
 }
 #endif
 
+bool GameTestEditor::IsPieQueued()
+{
+#if WITH_EDITOR
+	return GEditor != nullptr && GEditor->IsPlaySessionRequestQueued();
+#else
+	return false;
+#endif
+}
+
+FString GameTestEditor::GetPieMapPath()
+{
+#if WITH_EDITOR
+	if (GEditor == nullptr || GEditor->PlayWorld == nullptr)
+	{
+		return FString();
+	}
+	// PIE 世界的包名带 UEDPIE_<n>_ 前缀，和脚本里写的地图对不上：去掉再比
+	return UWorld::RemovePIEPrefix(GetLevelPath(GEditor->PlayWorld));
+#else
+	return FString();
+#endif
+}
+
+#if WITH_EDITOR
+namespace GameTestEditorDetail
+{
+	FDelegateHandle GPieStartedHandle;
+	FDelegateHandle GPieEndedHandle;
+}
+#endif
+
+void GameTestEditor::BindPieEvents(TFunction<void(bool)> InHandler)
+{
+	UnbindPieEvents();
+#if WITH_EDITOR
+	if (!InHandler)
+	{
+		return;
+	}
+	GameTestEditorDetail::GPieStartedHandle = FEditorDelegates::PostPIEStarted.AddLambda([InHandler](const bool)
+	{
+		InHandler(true);
+	});
+	GameTestEditorDetail::GPieEndedHandle = FEditorDelegates::PrePIEEnded.AddLambda([InHandler](const bool)
+	{
+		InHandler(false);
+	});
+#endif
+}
+
+void GameTestEditor::UnbindPieEvents()
+{
+#if WITH_EDITOR
+	if (GameTestEditorDetail::GPieStartedHandle.IsValid())
+	{
+		FEditorDelegates::PostPIEStarted.Remove(GameTestEditorDetail::GPieStartedHandle);
+		GameTestEditorDetail::GPieStartedHandle.Reset();
+	}
+	if (GameTestEditorDetail::GPieEndedHandle.IsValid())
+	{
+		FEditorDelegates::PrePIEEnded.Remove(GameTestEditorDetail::GPieEndedHandle);
+		GameTestEditorDetail::GPieEndedHandle.Reset();
+	}
+#endif
+}
+
 bool GameTestEditor::StartPIE(const FGameTestPieRequest& InRequest, UObject*& OutKeepAlive, FString& OutMessage)
 {
 	OutKeepAlive = nullptr;

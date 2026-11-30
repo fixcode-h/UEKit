@@ -140,6 +140,27 @@ FGameTestFlow::FGameTestFlow(const TSharedRef<const FGameTestScript>& InScript, 
 		}
 		bSeeking = true;
 	}
+	// 2.10.0：to 写段名时换成那一段之后第一个节点；写的步骤找不到时直接报，不悄悄跑完整份
+	if (Debug.To == TEXT("setup") || Debug.To == TEXT("steps"))
+	{
+		const FGameTestNodeList& AfterList = Debug.To == TEXT("setup") ? Script->Steps : Script->Teardown;
+		// 后面没有段了（steps 后没有收尾段）：跑完就停在那，现场本来就留着
+		Debug.To = AfterList.Nodes.Num() > 0 ? AfterList.Nodes[0]->Key() : FString();
+	}
+	else if (!Debug.To.IsEmpty() && !Script->FindNode(Debug.To))
+	{
+		StartError = FString::Printf(TEXT("to 写的步骤 %s 在场景里找不到（写步骤 id、路径，或段名 setup / steps）"), *Debug.To);
+		bFinished = true;
+		bFailed = true;
+		return;
+	}
+	if (!Debug.Through.IsEmpty() && !Script->FindNode(Debug.Through))
+	{
+		StartError = FString::Printf(TEXT("through 写的步骤 %s 在场景里找不到（写步骤 id 或路径）"), *Debug.Through);
+		bFinished = true;
+		bFailed = true;
+		return;
+	}
 	// 栈顶先跑：setup 压在 steps 上面。
 	PushList(Script->Steps);
 	if (Script->Setup.Nodes.Num() > 0)
@@ -342,6 +363,12 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 	InOutRecord.bWarn = (Node->bHookNote || bInTeardown) && InOutRecord.Status == EGameTestStepStatus::Failed;
 	// 附带 GM 出错只记一笔的推 warned：面板标黄，不当成这一步失败
 	Emit(TEXT("leave"), Node, InOutRecord.bWarn ? TEXT("warned") : StatusWord(InOutRecord.Status), -1, FString(), (InOutRecord.FinishedAt - InOutRecord.StartedAt) * 1000.0);
+	// through（2.10.0）：跑完这一步就停，下一个节点开始前暂停，现场留着等人看或 gt.debug resume
+	if (!Debug.Through.IsEmpty() && (Node->Id == Debug.Through || Node->Path == Debug.Through))
+	{
+		Debug.Through.Reset();
+		bPauseAfterThrough = true;
+	}
 	if (InOutRecord.Status != EGameTestStepStatus::Failed || bFinished || bInTeardown)
 	{
 		return;
@@ -991,6 +1018,11 @@ bool FGameTestFlow::ShouldPauseAt(const FGameTestNode& InNode)
 	{
 		// 附带 GM 不停：断点、单步、暂停请求都留给主步骤（暂停请求不清，下一个主步骤前停）。
 		return false;
+	}
+	if (bPauseAfterThrough)
+	{
+		bPauseAfterThrough = false;
+		return true;
 	}
 	if (bPauseRequested)
 	{

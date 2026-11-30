@@ -69,6 +69,21 @@ struct GAMETEST_API FGameTestRunConfig
 	 * 校验见 GameTestSkipIf::ApplyOptions）；没写时为空，按默认（开、300ms、做完核对 5 秒）。
 	 */
 	TSharedPtr<FJsonValue> SkipIf;
+	/**
+	 * 项目默认的 PIE 设置（2.10.0）：`{map, window, fresh, readyWhen}`，脚本顶层的 `pie` 盖在上面
+	 * （校验见 GameTestPiePlan::Validate）；没写时为空。
+	 */
+	TSharedPtr<FJsonObject> Pie;
+	/**
+	 * 步骤执行期间出现 Lua 报错怎么算（2.10.0）：warn（默认，记进这一步的 payload.scriptErrors，步骤照常）
+	 * / fail（这一步判失败）。空表示默认。
+	 */
+	FString ScriptErrors;
+	/**
+	 * run 期间编辑器被切到后台怎么办（2.10.0）：record（默认，只记一条环境事件）/ hold（1 秒内把编辑器拉回前台并记警告）。
+	 * 空表示默认。
+	 */
+	FString Focus;
 };
 
 class GAMETEST_API GameTestRunConfig

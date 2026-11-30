@@ -43,6 +43,7 @@
 }
 ```
 
+- `pie`（可选，2.10.0 起）要不要 GameTest 自己管 PIE：不写 / `"auto"` 在预备段最前面插「确保游戏在跑」，`"manual"` 脚本自己写 `pie.start`，`"none"` 不要游戏世界；也可以写对象 `{mode?, map, window, fresh, readyWhen}`，见「自动管 PIE」。
 - `stepDelayMs`（可选）覆盖项目设置里的步间隔（默认 1000ms，方便看清每一步；录制的场景写 0）。
 - `clickVia`（可选，1.2.0-beta.7 起）这个场景里 `click` 没写 `via` 时的点击方式：`code`（默认，不动鼠标）或 `pointer`（真实鼠标），覆盖运行配置。
 - `skipIf`（可选，1.7.0 起）`false` 时这个场景忽略所有跳过条件（每一步都照做），写对象时覆盖运行配置的同名段，见「已达成就跳过」。
@@ -119,6 +120,7 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 | `ping` | — | 主模块 | 通道连通性检查：回显世界、PIE 与编辑器状态，不改变任何东西 |
 | `mark` | `text` | 主模块 | 只把一句说明写进报告，不做任何操作（给 AI 写自己的判断） |
 | `editor.ensure` | `assetsLoaded`, `noModal` | 主模块（仅编辑器） | 编辑器就绪门禁：等资产加载完、没有模态框，之后才允许动编辑器 |
+| `pie.ensure` | `map`, `window`, `fresh` | 主模块 | 2.10.0：确保游戏在跑。脚本 `pie` 是 `auto`（默认）时 GameTest 自动插在预备段最前面（报告里带 `auto: true`），一般不用手写：PIE 没跑就开；在跑且地图对得上就沿用；地图不对、`fresh=always`、或 `fresh=code`（默认）且 Lua 编译 / 导表比这次 PIE 新就停掉重开；编辑器开着模态框时失败（在预备段 = 前置不满足）；独立游戏进程里只等世界可玩。`payload.pie` = `reused` / `started` / `restarted` / `game`，重开时 `payload.why` 写原因，`payload.ms` 是耗时 |
 | `pie.start` | `map`, `width`, `height`, `netMode`, `players`, `window` | 主模块（仅编辑器） | 启动 PIE：`window` = `viewport`（默认，开进选中的视口，即关卡编辑器当前活动的关卡视口，2.5.0 起；运行配置 `pieWindow` 可改默认）/ `new`（独立窗口 + `width`×`height`）；找不到看得见的关卡视口时退回独立窗口；netMode=listenServer 可开监听服务器会话（players 为玩家窗口总数，至少 1），并等到全部世界跑起来；PIE 已经在跑同一张地图（单人）时沿用当前会话，不报错 |
 | `pie.stop` | — | 主模块（仅编辑器） | 退出 PIE。请求只是入队，用 wait until=pieStopped 等它真的结束 |
 | `level.load` | `map`, `unsaved` | 主模块（仅编辑器） | 在编辑器里打开关卡（PIE 之前切换起始地图用它）。2.9.0 起走 UELink 的 `editor.map`，不弹保存对话框：当前关卡有没保存的改动时 `unsaved` = `error`（默认，这一步失败并列出哪些没保存）/ `discard`（丢掉改动再打开），等加载完才算这一步结束；已经是这张图直接通过。UELink 2.22 以前没有 `editor.map`，照旧直接加载。游戏里切图（PIE / 游戏进程）用 `api` 调 `World.Open` |
@@ -281,6 +283,29 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 - 点完打开的新界面记在 `hint.opened`（没开录制截图时也记）；停止录制时给有候选的步骤算 `also`（写了跳过条件的写进条件；只列了候选的记成 `hint.state.also`，面板加条件时带上）：后面紧挨着、目标在这些新界面上的步骤（中间的 `wait` 一起），阻挡界面规则管的界面不算。
 - 拖动不推断。
 
+### 自动管 PIE（`pie`，2.10.0 起）
+
+脚本不用再手写 `pie.start`：从场景文件跑（`gt.run scenario=…`、批量）时，GameTest 按脚本顶层的 `pie` 在预备段最前面（项目前置步骤 `setup` 之前）插一步「确保游戏在跑」（`pie.ensure`），写了 `readyWhen` 再插一步「等游戏就绪」（`wait until=cond`）。直接给 `steps` 的临时运行不插，接着当前状态跑。
+
+| 写法 | 意思 |
+| --- | --- |
+| 不写 / `"auto"` | 插「确保游戏在跑」 |
+| `"manual"` | 不插，脚本自己写 `pie.start` / `level.load`（多人、独立窗口尺寸、要先切关卡的） |
+| `"none"` | 不插，也不要游戏世界（只有 `editor.*` 的编辑器测试；PIE 停了也不中止） |
+| `{"map": "/Game/…", "window": "viewport", "fresh": "code", "readyWhen": {…}}` | 同 auto，带参数；对象里也可以写 `mode` |
+
+- **自动判断**：没写 `pie` 时，脚本里（任何一段、块里也算）出现 `pie.start` 或 `level.load` 视为 `manual`（旧脚本和录制的脚本照旧），只有 `editor.*`（和 `mark`）视为 `none`。被 `call` 的子脚本不展开看，库脚本自己开 PIE 的在主脚本写 `"pie": "manual"`。报告的 `pie` 写这次的计划和原因（`{mode, why, map, fresh, result, restartWhy?, ms?}`）。
+- **地图**：`pie.map` → 运行参数 `map`（`gt.run params`，或脚本 `params.map` 的默认值）→ 编辑器当前关卡。`map` 可以写包路径或短名。
+- **`fresh`**：PIE 已经在跑时什么情况下重开。`code`（默认）= 面板编译 Lua、导表后调 `gt.artifacts` 记下的产物时间比这次 PIE 开始时间新就重开；`always` 每次重开；`never` 有就用。
+- **`readyWhen`**：项目自己的就绪信号（统一条件，和 `wait until=cond` 的 `cond` 一样），没写只等全部世界可玩。
+- **项目默认**：`_settings.json` 的 `pie: {map, window, fresh, readyWhen}`，脚本没写的字段用它（运行配置里不能写 `mode`）。
+
+**PIE 停了，run 跟着停**：run 进行中 PIE 结束了，而正在执行的不是 `pie.start` / `pie.stop` / `pie.ensure` / `level.load`（也就是不是脚本自己停的），GameTest 在下一帧中止这次 run：当前步记失败「游戏被停止：…」，余下步骤跳过，**收尾段不跑**（它要的世界已经没了），结论 `outcome: "aborted"`、`abortedReason` 写原因。`aborted` 和 `blocked` 一样不算测试失败（`succeeded` 仍是 false），重跑就好。批量运行中整批停（不然下一份又把游戏开起来）。`pie: "none"` 的 run 不中止。
+
+**环境事件**：run 期间 PIE 开始 / 结束、编辑器整个失焦 / 回焦都记进报告的 `environment`（`[{kind, atMs, step?, note?}]`，`kind` = `pieStarted` / `pieEnded` / `focusLost` / `focusBack` / `focusPulled` / `aborted`，最多 100 条），也挂到当时那一步的 `payload.environment`。有的项目在应用失活时自己退出玩法，失败步骤上看到 `focusLost` 就知道是环境问题。运行配置 `focus: "hold"` 时失焦 1 秒后把游戏视口所在的窗口拉回前台（系统不让抢前台时只记一笔）。
+
+**步骤期间的报错**：每步结束时比一下这一步执行期间新出的错误日志和 Lua 报错，有就写进 `payload.scriptErrors`（`{log, lua, last}`），步骤照常；运行配置 `scriptErrors: "fail"` 时这一步判失败。
+
 ### 运行配置和阻挡界面（1.2.0-beta.6 起）
 
 场景根下的 `_settings.json` 是整个项目共用的运行配置（跟着场景进版本管理，不放 UE 的 Config；列场景时跳过它）。面板 GameTest 页「运行设置」读写它（`gt.config`），也可以直接改文件：
@@ -310,6 +335,8 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 `clickVia`（1.2.0-beta.7 起）是 `click` 没写 `via` 时的点击方式，`code`（默认）或 `pointer`，场景顶层的 `clickVia` 优先。
 
 `pieWindow`（2.5.0 起）是 `pie.start` 没写 `window` 时 PIE 开在哪：`viewport`（默认，选中的视口）或 `new`（独立窗口）。
+
+`pie`（2.10.0 起）是项目默认的 PIE 设置 `{map, window, fresh, readyWhen}`，`scriptErrors`（2.10.0 起）是步骤期间出现报错怎么算：`warn`（默认，只记进 `payload.scriptErrors`）/ `fail`；`focus`（2.10.0 起）是编辑器被切到后台怎么办：`record`（默认，只记环境事件）/ `hold`（拉回前台）。见「自动管 PIE」。
 
 `setup`（1.2.5 起）是**前置步骤**：写法和场景里的步骤一样，从场景文件跑（`gt.run scenario=…`、批量）时先跑这几步再跑场景，用来放清引导、重置任务、发道具这类 GM 指令，让每次回放从同一个存档状态开始。场景顶层写 `"setup": false` 的不跑（专门测新号、测引导的场景）；直接给 `steps` 的临时运行（面板「从这一步开始运行」、Agent 试一步）不跑。报告里前置步骤带 `setup: true`，`index` 是它在前置步骤里的序号，不占场景的步骤序号；失败证据放 `failures/setup-NN/`，历史和批量里前置步骤失败记成第 0 步。前置步骤写错时整次运行不开始。
 
@@ -430,9 +457,10 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 | `gt.scenarios` | `query`、`offset`、`limit`（默认 200） | `scenarios: [{name, relativePath, _note, steps, revision, tags, parseError?}]`、`total` |
 | `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（1.7.0 起，全部照做）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name` | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）。都在后台跑 |
 | `gt.step` | `step: {action, ...}`、`objects?`（2.1.0：名字 → 引用或来源字符串，步骤里可以写名字和 `{"$obj": 名}`） | 这一步的结果：`ok`、`status`、`message`、`payload` |
-| `gt.job` | `steps`（只回最后几步，默认 50） | 当前 / 最近一次 run：`status`、`busy`、`total`（已完成）、`planned`、`failed`、`steps`；2.8.0 起多 `phase`（跑着时：`setup` / `steps` / `teardown`）、`phases`（`{setup|steps|teardown: {done, total}}`，只数该段顶层节点（块算一步，2.9.5 起 group 这类块也算），同一节点只算一次）；2.9.5 起段里所有记录（块里的、子脚本里的）都带 `setup` / `teardown`，子脚本里的叶子也带 `calls`；推送事件 `gt.job` 的 `phase` 是作业进度（`progress` / `finished`），跑到哪段放在 `section`、`outcome`（`passed` / `failed` / `blocked`）；批量运行时多 `batch`（见下） |
+| `gt.job` | `steps`（只回最后几步，默认 50） | 当前 / 最近一次 run：`status`、`busy`、`total`（已完成）、`planned`、`failed`、`steps`；2.8.0 起多 `phase`（跑着时：`setup` / `steps` / `teardown`）、`phases`（`{setup|steps|teardown: {done, total}}`，只数该段顶层节点（块算一步，2.9.5 起 group 这类块也算），同一节点只算一次）；2.9.5 起段里所有记录（块里的、子脚本里的）都带 `setup` / `teardown`，子脚本里的叶子也带 `calls`；推送事件 `gt.job` 的 `phase` 是作业进度（`progress` / `finished`），跑到哪段放在 `section`、`outcome`（`passed` / `failed` / `blocked`，2.10.0 起多 `aborted`）；批量运行时多 `batch`（见下） |
 | `gt.runs` | — | 本次会话最近的 run 摘要（含 `outputDir`） |
-| `gt.report` | `runId` | 完整报告（每步的状态、消息、payload、耗时；跑的是场景文件时有 `scenario`；失败的步骤 `payload.evidence` 是失败证据的路径） |
+| `gt.report` | `runId` | 完整报告（每步的状态、消息、payload、耗时；跑的是场景文件时有 `scenario`；失败的步骤 `payload.evidence` 是失败证据的路径）。2.10.0 起还在跑的 run 也能查：回当前快照，带 `running: true`、`phase`、`at`；报告多 `pie`、`environment`、`abortedReason`（`outcome: aborted` 时） |
+| `gt.artifacts` | `kind`（`lua` / `tables` / 别的）、`atUtc`（ISO 8601，可省 = 现在） | 2.10.0：面板编译 Lua、导表完成后告诉 GameTest 项目产物更新了，下次 run 的「确保游戏在跑」在 `fresh=code` 时据此重开 PIE。不带 `kind` 只读状态。回 `pie: {running, startedAtUtc?, artifactsAtUtc?, artifactsKind?, stale?, staleReason?}`（`gt.health` 也带这一段） |
 | `gt.stop` | — | 取消当前 run；批量运行中时整批取消（没轮到的标 `skipped`） |
 | `gt.history` | `scenario`（可省） | 按场景文件的运行历史（跨编辑器会话，每个场景最近 10 次）。给 `scenario`：`runs: [{runId, succeeded, startedAtUtc, durationMs, total, failed, failedStep?, failedPath?（1.11.2，块里的步骤失败时的路径）, message?, outputDir, revision?}]`，最新在前；不给：`scenarios: {路径: "pfpp…"}`（最新在前，`p` 通过、`f` 失败），列表上画历史条用 |
 | `gt.config` | `config`（可省）、`dryRun` | 运行配置（场景根的 `_settings.json`，见「运行配置和阻挡界面」）。不给 `config` 是读：`{path, exists, config, settingsUiWaitTimeoutMs}`；给 `config` 是校验后整份写回（`dryRun: true` 只校验不写），另带 `message`。格式错时报哪一条错了 |
@@ -479,7 +507,7 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
             { "scenario": "smoke/bag.json", "status": "pending" }] }
 ```
 
-`status`：`pending`、`running`、`passed`、`failed`（带 `failedStep`、`message`）、`blocked`（2.8.0，预备段没通过，带 `message`；汇总 `blocked` 计数）、`error`（没能开始，例如解析失败）、`skipped`（被取消）。批量运行时作业的 `busy` 一直为真（两个场景之间也是），`gt.step` 和单独的 `gt.run` 会被拒绝。
+`status`：`pending`、`running`、`passed`、`failed`（带 `failedStep`、`message`）、`blocked`（2.8.0，预备段没通过，带 `message`；汇总 `blocked` 计数）、`aborted`（2.10.0，游戏被停止，带 `message`；汇总 `aborted` 计数）、`error`（没能开始，例如解析失败）、`skipped`（被取消）。批量运行时作业的 `busy` 一直为真（两个场景之间也是），`gt.step` 和单独的 `gt.run` 会被拒绝。
 
 ### 运行历史（1.2.0 起）
 

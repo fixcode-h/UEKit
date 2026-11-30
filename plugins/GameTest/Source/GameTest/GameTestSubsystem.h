@@ -118,7 +118,7 @@ private:
 	 * 把要跑的东西解析成脚本：场景文件整份解析（块、守护、call 的子脚本），临时步骤只解析步骤；
 	 * 从场景跑时把运行配置的 setup 接在最前面。写错了返回空，OutResult 是错误返回体（带 diagnostics）。
 	 */
-	TSharedPtr<FGameTestScript> BuildScript(const FGameTestScenarioRun& InRun, const FGameTestRunConfig& InConfig, TSharedPtr<FJsonObject>& OutResult) const;
+	TSharedPtr<FGameTestScript> BuildScript(const FGameTestScenarioRun& InRun, const FGameTestRunConfig& InConfig, TSharedPtr<FJsonObject>& OutResult, TSharedPtr<FJsonObject>& OutPie) const;
 
 	bool StartRunOnGameThread(const FGameTestScenarioRun& InRun, FString& OutRunId, bool& bOutAlreadyFinished, TSharedPtr<FJsonObject>& OutResult);
 
@@ -207,4 +207,20 @@ private:
 
 	/** 把执行器新完成的步骤各写一行 LogGameTest。 */
 	void LogFinishedSteps();
+
+	//~ 2.10.0 盯着 PIE 和编辑器焦点 --------------------------------------------
+	/** PIE 开始 / 结束（编辑器委托）：记 PIE 开始时间；run 中途不是脚本停的就中止 run（下一帧做）。 */
+	void OnPieEvent(bool bInStarted);
+	/** 编辑器进程整个失焦 / 回焦（Slate）：记进 run 的环境事件；focus=hold 时过 1 秒拉回前台。 */
+	void OnActivationChanged(bool bInActive);
+	/** focus=hold 时把游戏视口所在的窗口拉回前台（每帧看一次）。 */
+	void HoldFocus(double InNowSeconds);
+
+	/** PIE 不是脚本停的：下一帧开头中止 run（不在引擎结束 PIE 的调用栈里动执行器）。 */
+	FString PendingAbortReason;
+	FDelegateHandle ActivationHandle;
+	/** 这次 run 的运行配置 focus=hold。 */
+	bool bHoldFocus = false;
+	/** 失焦的时刻（GameTestClock）；没失焦为 0。 */
+	double FocusLostAt = 0.0;
 };
