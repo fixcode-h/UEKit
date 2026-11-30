@@ -37,135 +37,16 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Rendering/DrawElements.h"
-#include "Widgets/SLeafWidget.h"
-#include "Widgets/SOverlay.h"
 #include "Widgets/SWindow.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
-
-namespace
-{
-	/** 最后一步之后高亮还留多久：run 结束时不会"啪"地消失，让人来得及看最后一眼。 */
-	constexpr double GHighlightLingerSeconds = 2.5;
-
-	/** 高亮层的 Z 序：盖在游戏自己的 UMG 之上（UMG 的 zOrder 通常是个位数）。 */
-	constexpr int32 GHighlightZOrder = 1000;
-
-	const FLinearColor HighlightSuccessColor(0.35f, 1.0f, 0.45f, 1.0f);
-	const FLinearColor HighlightFailureColor(1.0f, 0.35f, 0.35f, 1.0f);
-}
-
-/**
- * 线框层画的数据。和覆盖层共享所有权：视口可能比子系统的持有者活得久
- * （PIE 停了、换了视口，没来得及摘掉），覆盖层再画时读的仍是活着的数据，不会读到已释放的持有者。
- */
-struct FGameTestHighlightPaint
-{
-	/**
-	 * 要画的框（**本层局部坐标**，单位是物理像素）。由执行器给的快照矩形减去窗口位置得到——
-	 * 别在画的时候读控件几何：那条路上有视口 DPI 与窗口坐标两层换算，实测会把框画歪。
-	 */
-	bool bHasRect = false;
-	FVector2D RectMin = FVector2D::ZeroVector;
-	FVector2D RectMax = FVector2D::ZeroVector;
-
-	/** 这一步成没成（决定框的颜色）。 */
-	bool bSucceeded = true;
-};
-
-/** 高亮覆盖层的持有者：Slate 类型只出现在本翻译单元里，头文件不必把 Slate 拖给每个包含它的模块。 */
-struct FGameTestHighlightHolder
-{
-	/** 加进视口的那一层：外层 SOverlay 负责铺满，内层只画。 */
-	TSharedPtr<SWidget> Overlay;
-
-	/** 覆盖层加在哪个视口上：摘的时候只从这个视口摘，视口换了（新的 PIE）不会摘错、也不会留下孤儿层。 */
-	TWeakObjectPtr<UGameViewportClient> Viewport;
-
-	/** 要画的数据，和覆盖层共享。 */
-	TSharedRef<FGameTestHighlightPaint> Paint = MakeShared<FGameTestHighlightPaint>();
-
-	/** 到这个时刻还没新动作就把覆盖层摘掉。 */
-	double ExpiresAt = 0.0;
-};
-
-void FGameTestHighlightHolderDeleter::operator()(FGameTestHighlightHolder* InHolder) const
-{
-	delete InHolder;
-}
-
-namespace
-{
-	/**
-	 * 线框层：把目标控件在屏幕上的矩形换算进本层坐标后描一个框。
-	 *
-	 * 它自己不下判断——框谁、成没成由持有者给（源头是执行器的 touch 记录）。用
-	 * `AbsoluteToLocal` 而不是自己减窗口位置：窗口缩放/DPI 变化时它仍然对得上。
-	 */
-	class SGameTestHighlightOverlay : public SLeafWidget
-	{
-	public:
-		SLATE_BEGIN_ARGS(SGameTestHighlightOverlay) {}
-			SLATE_ARGUMENT(TSharedPtr<FGameTestHighlightPaint>, Paint)
-		SLATE_END_ARGS()
-
-		void Construct(const FArguments& InArgs)
-		{
-			Paint = InArgs._Paint;
-		}
-
-		virtual FVector2D ComputeDesiredSize(float) const override
-		{
-			// 尺寸由外层 SOverlay 铺满决定，本层只负责画。
-			return FVector2D::ZeroVector;
-		}
-
-		virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InMyCullingRect, FSlateWindowElementList& OutDrawElements, const int32 InLayerId, const FWidgetStyle& InWidgetStyle, const bool bInParentEnabled) const override
-		{
-			// 基类（SLeafWidget）把 OnPaint 关成 private，不打算被调用：本层自己起一套层号。
-			const int32 LayerId = InLayerId;
-
-			const FGameTestHighlightPaint* Holder = Paint.Get();
-			if (Holder == nullptr || !Holder->bHasRect)
-			{
-				return LayerId;
-			}
-
-			const FLinearColor Color = Holder->bSucceeded ? HighlightSuccessColor : HighlightFailureColor;
-			const FPaintGeometry PaintGeometry = InAllottedGeometry.ToPaintGeometry();
-
-			// 持有者给的是**窗口客户区物理像素**的矩形；这一层从窗口左上角起还带一点平移与缩放，
-			// 所以两个角都要过一遍 `AbsoluteToLocal`——它同时消掉平移与缩放（实测：只除缩放会让
-			// 框整体下移一整行、只减窗口位置会让框小一圈）。
-			const FVector2D Min = InAllottedGeometry.AbsoluteToLocal(Holder->RectMin);
-			const FVector2D Max = InAllottedGeometry.AbsoluteToLocal(Holder->RectMax);
-
-			const TArray<FVector2D> Outline = {
-				FVector2D(Min.X, Min.Y),
-				FVector2D(Max.X, Min.Y),
-				FVector2D(Max.X, Max.Y),
-				FVector2D(Min.X, Max.Y),
-				FVector2D(Min.X, Min.Y),
-			};
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, PaintGeometry, Outline,
-				ESlateDrawEffect::None, Color, /*bAntialias=*/true, /*Thickness=*/2.5f);
-
-			return LayerId + 1;
-		}
-
-	private:
-		TSharedPtr<FGameTestHighlightPaint> Paint;
-	};
-}
 
 UGameTestSubsystem* UGameTestSubsystem::Get()
 {
 	return GEngine != nullptr ? GEngine->GetEngineSubsystem<UGameTestSubsystem>() : nullptr;
 }
 
-// 构造与析构定义在这里而不是头文件里：头文件只有高亮持有者的前向声明，
-// TUniquePtr 的删除器需要完整类型（否则 UHT 生成的翻译单元会报"删除不完整类型"）。
+// 构造与析构定义在这里而不是头文件里：成员里的 TUniquePtr 都在这个翻译单元里析构。
 UGameTestSubsystem::UGameTestSubsystem() = default;
 UGameTestSubsystem::~UGameTestSubsystem() = default;
 
@@ -174,6 +55,7 @@ void UGameTestSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
 	Super::Initialize(InCollection);
 
 	Runner = MakeUnique<FGameTestRunner>();
+	Overlay = MakeUnique<FGameTestRunOverlay>();
 	LogTap.Attach();
 	Evidence = MakeUnique<FGameTestEvidence>(LogTap);
 	if (const UGameTestSettings* Settings = GetDefault<UGameTestSettings>())
@@ -228,7 +110,7 @@ void UGameTestSubsystem::Deinitialize()
 
 	RootedObjects.Reset();
 	Handles.Reset();
-	ClearHighlight();
+	Overlay.Reset();
 	Runner.Reset();
 	if (Evidence.IsValid())
 	{
@@ -285,7 +167,10 @@ bool UGameTestSubsystem::Tick(float InDeltaSeconds)
 	LogFinishedSteps();
 	Evidence->Tick(Now);
 	DriveBatch();
-	UpdateHighlight(Now);
+	if (Overlay.IsValid())
+	{
+		Overlay->Tick(Runner->GetTouch(), Runner->IsBusy(), Now);
+	}
 
 	// run 期间每 5 秒记一条：编辑器被节流/卡住时，这是唯一能确认"游戏线程还在走"的证据。
 	if (Runner->IsBusy() && Now - LastHeartbeatLog > 5.0)
@@ -384,100 +269,6 @@ void UGameTestSubsystem::RestoreBackgroundThrottle()
 	bool bIgnored = false;
 	GameTestEditor::SetBackgroundThrottleEnabled(bPreviousThrottleValue, bIgnored);
 	bThrottleOverridden = false;
-}
-
-void UGameTestSubsystem::UpdateHighlight(double InNowSeconds)
-{
-	UGameViewportClient* ViewportClient = GEngine != nullptr ? GEngine->GameViewport : nullptr;
-	if (ViewportClient == nullptr)
-	{
-		// 没有游戏视口（编辑器没起 PIE、命令行、无头）：没什么可框的，静默跳过。
-		ClearHighlight();
-		return;
-	}
-
-	// 视口换了（PIE 停了又起）：旧层跟着旧视口走，这里重建，不往新视口上叠一个指着旧数据的层。
-	if (Highlight.IsValid() && Highlight->Viewport.Get() != ViewportClient)
-	{
-		ClearHighlight();
-	}
-
-	// 「框过没有」记在子系统上、不记在覆盖层持有者上：持有者到点就摘掉了，记在它身上的话
-	// 下一帧会把同一个 touch 当成新的再框一遍，框就永远摘不掉（停止回放后红框一直挂着）。
-	const int64 Serial = Runner->GetTouchSerial();
-	const bool bIsNewTouch = Runner->GetTouchedWidget().IsValid() && HighlightedSerial != Serial;
-
-	if (bIsNewTouch)
-	{
-		if (!Highlight.IsValid())
-		{
-			Highlight.Reset(new FGameTestHighlightHolder());
-
-			// 外层 SOverlay 负责铺满视口；HitTestInvisible——框不能挡住游戏自己的输入。
-			Highlight->Overlay = SNew(SOverlay)
-				.Visibility(EVisibility::HitTestInvisible)
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Fill)
-				[
-					SNew(SGameTestHighlightOverlay).Paint(Highlight->Paint)
-				];
-
-			ViewportClient->AddViewportWidgetContent(Highlight->Overlay.ToSharedRef(), GHighlightZOrder);
-			Highlight->Viewport = ViewportClient;
-		}
-
-		// 执行器给的是"快照坐标系"的矩形（与截图标注同一份），本层的原点是窗口客户区左上角
-		// → 减掉窗口位置即可。窗口位置在这儿算一次，别留到每帧的画里。
-		FVector2D RectMin = FVector2D::ZeroVector;
-		FVector2D RectMax = FVector2D::ZeroVector;
-		const bool bHasRect = Runner->GetTouchedRect(RectMin, RectMax);
-		if (bHasRect)
-		{
-			FVector2D WindowPosition = FVector2D::ZeroVector;
-			if (const TSharedPtr<SWindow> Window = ViewportClient->GetWindow())
-			{
-				WindowPosition = Window->GetPositionInScreen();
-			}
-
-			Highlight->Paint->RectMin = RectMin - WindowPosition;
-			Highlight->Paint->RectMax = RectMax - WindowPosition;
-		}
-		Highlight->Paint->bHasRect = bHasRect;
-
-		HighlightedSerial = Serial;
-		Highlight->Paint->bSucceeded = Runner->WasTouchSuccessful();
-		Highlight->ExpiresAt = InNowSeconds + GHighlightLingerSeconds;
-	}
-
-	// 到点了就摘掉：覆盖层只在"还有东西可看"的时候存在。
-	if (Highlight.IsValid() && InNowSeconds > Highlight->ExpiresAt)
-	{
-		ClearHighlight();
-	}
-
-	if (Highlight.IsValid() && Highlight->Overlay.IsValid())
-	{
-		// 目标控件可能在动（动画、列表滚动）：每帧重画一次，框才跟得住它。
-		Highlight->Overlay->Invalidate(EInvalidateWidgetReason::Paint);
-	}
-}
-
-void UGameTestSubsystem::ClearHighlight()
-{
-	if (Highlight.IsValid() && Highlight->Overlay.IsValid())
-	{
-		// 只从当初加上去的那个视口摘；它已经没了（PIE 停了）就不用摘，层跟着视口一起释放。
-		// 画的数据和层共享所有权，层哪怕多活几帧也不会读到已释放的内存。
-		if (UGameViewportClient* ViewportClient = Highlight->Viewport.Get())
-		{
-			ViewportClient->RemoveViewportWidgetContent(Highlight->Overlay.ToSharedRef());
-		}
-		// 先把画的数据清掉：万一层还挂在别处，也不再画框。
-		Highlight->Paint->bHasRect = false;
-	}
-
-	Highlight.Reset();
 }
 
 TSharedPtr<FGameTestScript> UGameTestSubsystem::BuildScript(const FGameTestScenarioRun& InRun, const FGameTestRunConfig& InConfig, TSharedPtr<FJsonObject>& OutResult, TSharedPtr<FJsonObject>& OutPie) const
@@ -592,6 +383,10 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	Request.Pie = PiePlan;
 	Request.bFailOnScriptErrors = RunConfig.ScriptErrors == TEXT("fail");
 	bHoldFocus = RunConfig.Focus == TEXT("hold");
+	if (Overlay.IsValid())
+	{
+		Overlay->SetEnabled(RunConfig.bOverlay);
+	}
 	FocusLostAt = 0.0;
 	if (const UGameTestSettings* Settings = GetDefault<UGameTestSettings>())
 	{
@@ -899,7 +694,10 @@ void UGameTestSubsystem::CancelCurrentRun()
 		Runner->Cancel(TEXT("收到 stop 请求"));
 	}
 	// 人按了停止：画面上 GameTest 画的东西立刻撤掉，不留「最后一步」的余影（正常跑完才留 2.5 秒给人看）。
-	ClearHighlight();
+	if (Overlay.IsValid())
+	{
+		Overlay->Clear();
+	}
 	GameTestKeyPreview::Clear();
 }
 

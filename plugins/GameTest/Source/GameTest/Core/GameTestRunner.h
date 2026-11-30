@@ -16,6 +16,34 @@ class UWorld;
 struct FGameTestWidgetNode;
 
 /**
+ * 「刚碰过的控件」（运行覆盖层读，2.12.0 起带上是哪一步、按什么规则找的、做完没有）。
+ * 执行器只记事实，画不画、画在哪由覆盖层决定：执行器是算法层，不该知道 Slate 或视口。
+ */
+struct FGameTestTouch
+{
+	enum class EState : uint8
+	{
+		/** 这一步还在做（等界面、按下还没松开） */
+		Running,
+		Succeeded,
+		Failed,
+	};
+
+	/** 每碰一次控件 +1（同一个控件连点两次也算两次）；0 = 还没碰过。 */
+	int64 Serial = 0;
+	TWeakObjectPtr<UWidget> Widget;
+	/** 碰的时候控件在屏幕上的矩形（快照坐标，和截图标注同一份）；控件还活着时覆盖层每帧按它当前的位置重算。 */
+	bool bHasRect = false;
+	FVector2D Min = FVector2D::ZeroVector;
+	FVector2D Max = FVector2D::ZeroVector;
+	EState State = EState::Running;
+	/** 「第 3 步 · 点购买」：步骤标签加名称（没写名称用动作名）。 */
+	FString StepText;
+	/** 找控件用的规则（选择器或对象引用的说明），没有时为空。 */
+	FString Rule;
+};
+
+/**
  * 一步执行时能看到、能改的东西。
  *
  * 它同时是执行器与动作实现之间的唯一契约：动作不直接碰子系统，
@@ -208,28 +236,10 @@ public:
 	// 执行器只负责**记录事实**（哪一步、碰了谁、成没成），画不画、画在哪由订阅方决定：
 	// 执行器是算法层，不该知道 Slate 或视口的存在。
 
-	/** 每完成一步 +1；订阅方比对它就知道要不要重画。 */
-	int64 GetTouchSerial() const
+	/** 刚碰过的控件、这一步是谁、成没成（序号每碰一次 +1，订阅方比对它就知道要不要重画）。 */
+	const FGameTestTouch& GetTouch() const
 	{
-		return TouchSerial;
-	}
-
-	TWeakObjectPtr<UWidget> GetTouchedWidget() const
-	{
-		return TouchedWidget;
-	}
-
-	/** 刚碰过的控件在屏幕上的矩形（快照坐标系）；没有几何信息时为 false。 */
-	bool GetTouchedRect(FVector2D& OutMin, FVector2D& OutMax) const
-	{
-		OutMin = TouchedMin;
-		OutMax = TouchedMax;
-		return bTouchedHasRect;
-	}
-
-	bool WasTouchSuccessful() const
-	{
-		return bTouchedSucceeded;
+		return Touch;
 	}
 
 	/** 正在执行（跨帧等待中）的那一步；两步之间或没有 run 时为空。阻挡界面处理据此避开这一步要点的界面。 */
@@ -289,13 +299,10 @@ private:
 	/** 本次 run 的起跑时刻（`GameTestClock::Now()`），用来算报告的墙钟耗时。 */
 	double StartedAtSeconds = 0.0;
 
-	/** 刚碰过的控件与它的成败（高亮层读）。 */
-	TWeakObjectPtr<UWidget> TouchedWidget;
-	bool bTouchedHasRect = false;
-	FVector2D TouchedMin = FVector2D::ZeroVector;
-	FVector2D TouchedMax = FVector2D::ZeroVector;
-	bool bTouchedSucceeded = false;
-	int64 TouchSerial = 0;
+	/** 刚碰过的控件与它的成败（运行覆盖层读）。 */
+	FGameTestTouch Touch;
+	/** 正在跑的这一步碰过控件、成败还没定（CompleteCurrentStep 填上）。 */
+	bool bTouchPending = false;
 
 	TFunction<bool(double)> PendingPredicate;
 

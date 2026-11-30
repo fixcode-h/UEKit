@@ -121,7 +121,7 @@ const TArray<FString>& GameTestRunConfig::KnownFields()
 	static const TArray<FString> Fields = {
 		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
-		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"),
+		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"),
 	};
 	return Fields;
 }
@@ -289,6 +289,12 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		return false;
 	}
 
+	if (InJson.HasField(TEXT("overlay")) && !InJson.TryGetBoolField(TEXT("overlay"), OutConfig.bOverlay))
+	{
+		OutError = TEXT("overlay 要写 true（跑测试时在游戏画面上标出点击位置和操作的控件，默认）或 false（不画）");
+		return false;
+	}
+
 	// 前置步骤只检查是不是对象：动作和字段由开跑时的步骤解析检查（和场景步骤同一套，报错带「前置第 N 步」）。
 	if (const TArray<TSharedPtr<FJsonValue>>* SetupItems = GameTestJson::TryGetArray(InJson, TEXT("setup")))
 	{
@@ -354,6 +360,11 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	if (!InConfig.Focus.IsEmpty())
 	{
 		Json->SetStringField(TEXT("focus"), InConfig.Focus);
+	}
+	if (!InConfig.bOverlay)
+	{
+		// 默认开，文件里只留关掉的
+		Json->SetBoolField(TEXT("overlay"), false);
 	}
 	if (InConfig.Setup.Num() > 0)
 	{

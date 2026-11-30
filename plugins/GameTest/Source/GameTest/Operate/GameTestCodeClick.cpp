@@ -5,6 +5,7 @@
 
 #include "Input/GameTestInput.h"
 #include "Observe/GameTestSlate.h"
+#include "Observe/Overlay/GameTestClickMark.h"
 #include "Operate/GameTestOps.h"
 
 #include "Blueprint/UserWidget.h"
@@ -110,6 +111,8 @@ bool GameTestCodeClick::Click(const TSharedPtr<SWidget>& InTarget, const FVector
 		{
 			OutPayload.SetField(GAMETEST_JSON_KEY(Pair.Key), Pair.Value);
 		}
+		// 委托点击没有鼠标位置：在要点的那一点（默认控件中心）画个示意标记，人能看出点的是哪个
+		GameTestClickMark::Note(InScreen, GameTestClickMark::EKind::Code);
 		OutPayload.SetStringField(TEXT("via"), TEXT("code"));
 		OutPayload.SetStringField(TEXT("clicked"),
 			FString::Printf(TEXT("%s（%s）"), *Clickable->GetName(), *Clickable->GetClass()->GetName()));

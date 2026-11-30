@@ -2,6 +2,17 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.12.0
+
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：`FSlateFontMeasure::Measure`（量标签文字宽度）、`FSlateDrawElement::MakeBox` / `MakeText`、`UGameViewportClient::GetGameViewportWidget`。
+
+### 新功能
+- **跑测试时画面上标出点了哪里、操作的是哪个控件** — 每一步操作的控件描框（做着是黄、成功绿、失败红），框上一块标签写「第 N 步 · 步骤名称」、控件名（类）和找它用的规则；点击位置画十字圈和一圈扩散的波纹，旁边写怎么点的（真实鼠标 / 虚拟鼠标 / 代码点击）。对着游戏画面就能核对点得对不对。运行配置 `overlay: false` 关掉；截证据图时不画，不影响 OCR
+
+### 改进
+- **同一个按钮连点两次，框也闪两次** — 以前只在换了控件时才重画，连点同一个按钮看不出点了第二下
+- **框的颜色只跟着这一步** — 以前碰控件的步骤之后跟着一步等待，框会被染成等待那一步的成败；做着的步骤（等界面、按住没松）现在一直显示黄框，不在等的中途淡掉
+
 ## v2.11.0
 
 > 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。没用新的引擎接口（条目还是经 `UListView::GetDisplayedEntryWidgets`、`UDynamicEntryBox::GetAllEntries` 取）。
