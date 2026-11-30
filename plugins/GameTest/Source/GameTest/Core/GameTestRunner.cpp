@@ -2,6 +2,7 @@
 
 #include "Core/GameTestRunner.h"
 #include "Core/GameTestClock.h"
+#include "Core/Events/GameTestEventWatch.h"
 #include "Observe/Ref/GameTestRefAmbient.h"
 
 #include "Api/GameTestProjectApis.h"
@@ -709,6 +710,8 @@ void FGameTestRunner::FinishRun()
 	bActive = false;
 	bStepInFlight = false;
 	bHasReport = true;
+	// events.watch 的监听只活到这次 run 结束：留着会让下一次 run 读到上一次的事件、委托继续回调
+	GameTestEventWatch::Reset();
 	SkipGate.Reset();
 	bVerifying = false;
 	NextStepNotBefore = 0.0;

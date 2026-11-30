@@ -31,6 +31,8 @@ struct GAMETEST_API FGameTestPathSegment
 	FString Name;
 	FGameTestValue Index;
 	TArray<FGameTestValue> Args;
+	/** Call：Lua 的冒号调用 `:Name(Args)`（2.10.0），前面那一级当 self。只有 Lua 的来源和成员认。 */
+	bool bMethod = false;
 
 	/** 给人看的写法（`.Items`、`[0]`、`.GetCount()`），报「第几段取不到」时拼路径用。 */
 	FString ToDisplay() const;

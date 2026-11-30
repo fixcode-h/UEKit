@@ -18,7 +18,7 @@ FString FGameTestPathSegment::ToDisplay() const
 		{
 			Shown.Add(Arg.ToDisplay(40));
 		}
-		return FString::Printf(TEXT(".%s(%s)"), *Name, *FString::Join(Shown, TEXT(", ")));
+		return FString::Printf(TEXT("%s%s(%s)"), bMethod ? TEXT(":") : TEXT("."), *Name, *FString::Join(Shown, TEXT(", ")));
 	}
 	default:
 		return TEXT(".") + Name;

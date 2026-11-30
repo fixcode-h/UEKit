@@ -223,7 +223,7 @@ bool GameTestLuaBridge::IsModuleLoaded(UWorld* InWorld, const FString& InModule,
 	return true;
 }
 
-bool GameTestLuaBridge::Call(UWorld* InWorld, UObject* InSelf, const FString& InModule, const TArray<TSharedPtr<FJsonValue>>& InFunctionKeys, const TArray<TSharedPtr<FJsonValue>>& InArgs, TArray<FGameTestLuaValue>& OutResults, FString& OutError)
+bool GameTestLuaBridge::Call(UWorld* InWorld, UObject* InSelf, const FString& InModule, const TArray<TSharedPtr<FJsonValue>>& InFunctionKeys, const TArray<TSharedPtr<FJsonValue>>& InArgs, TArray<FGameTestLuaValue>& OutResults, FString& OutError, bool bInMethod)
 {
 	if (!IsAvailable())
 	{
@@ -251,7 +251,7 @@ bool GameTestLuaBridge::Call(UWorld* InWorld, UObject* InSelf, const FString& In
 	Args->SetArrayField(TEXT("keys"), Keys);
 	Args->SetArrayField(TEXT("args"), InArgs);
 	// 实例表上的函数按方法调：Lua 里写的是 self:Fn()
-	Args->SetBoolField(TEXT("self"), InSelf != nullptr && InModule.IsEmpty());
+	Args->SetBoolField(TEXT("self"), bInMethod || (InSelf != nullptr && InModule.IsEmpty()));
 	Args->SetNumberField(TEXT("timeoutMs"), GCallTimeoutMs);
 	TSharedPtr<FJsonObject> Out;
 	if (!FAgentPanelBridge::Get().CallOp(TEXT("lua.call"), Args, Out, OutError))

@@ -132,7 +132,7 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 | `obj.call` | `obj`, `part`, `function`, `args`, `saveAs`, `expect` | 主模块 | 2.0.0 起（取代 `invoke`）：调对象上的函数；`obj` 也可以是来源字符串 `@sub.X` / `@luaMod.X`，静态函数省略 `obj` 写 `类名.函数` |
 | `obj.close` | `obj`, `how`, `verify`, `verifyMs` | 主模块（`pop` 在 GameTestCommonUI） | 2.0.0 起（取代 `widget.close` / `widget.call`）：按 `how` 依次试关闭方式（`call` / `lua` / `click` / `visibility` / `remove` / `pop` / `key` / `destroy`），每种做完核对 `verify`（`gone` 默认 / `hidden` / `none`）；省略 `how` 用 `closeRules` 或按类推荐，见 game-test-ref.md 5.2 |
 | `snapshot` | `geometry`, `props` | 主模块 | 控件树快照：AI 的主要观察手段；给 target 就只取那棵子树，props=true 带出类自己的属性 |
-| `wait` | `until`, `seconds`, `actor`, `tag`, `point`, `radius`, `cond` | 主模块 | 跨帧等待谓词成立：pieReady/pieStopped/seconds/actorNear（actorNear 用 actor 或 tag + point + radius）/cond（条件，见 game-test-script.md）。2.0.0 起 `widget` / `widgetGone` 删掉（`cond_removed`），改 `until=cond` + `{obj, prop: "@:exists", op: "is", value: true/false}` 或 `obj.wait` |
+| `wait` | `until`, `seconds`, `actor`, `tag`, `point`, `radius`, `cond`, `failFast` | 主模块 | 跨帧等待谓词成立：pieReady/pieStopped/seconds/actorNear（actorNear 用 actor 或 tag + point + radius）/cond（条件，见 game-test-script.md）。2.0.0 起 `widget` / `widgetGone` 删掉（`cond_removed`），改 `until=cond` + `{obj, prop: "@:exists", op: "is", value: true/false}` 或 `obj.wait` |
 | `click` | `via`, `at`, `button` | 主模块（要 target） | 点击控件：先等控件可操作（见下面「UI 动作怎么执行」）。`via` 取 `code`（默认，1.2.0-beta.7 起）或 `pointer`，没写时按场景 / 运行配置的 `clickVia`。`code` 不动鼠标：从目标往上（不出所在 WBP）找最近的按钮 / 复选框 / 菜单锚点，调它的委托（按钮依次广播 OnPressed → OnClicked → OnReleased，蓝图和 Lua 绑在哪个上都收得到）；目标是 WBP（列表条目、入口图标）时点它里面唯一可见的那个按钮；都找不到时在控件位置发一组虚拟鼠标事件（移动、按下、松开，同一帧发完，不移系统光标）。结果里 `via` 写实际用的（`code` / `virtualPointer`），`clicked` 写被调的控件。`pointer` 是真实鼠标：还要点击点没被挡住，把光标移过去按下松开，核对接住按下的是不是目标。`at=[x,y]` 控件内位置（0–1，默认中心），`button`（只对 `pointer`）默认 `LeftMouseButton` |
 | `drag` | `at`, `toTarget`, `toAt`, `by`, `button` | 主模块（要 target） | 拖动：从控件内 `at` 处按下，分几帧移到 `toTarget` 控件的 `toAt` 处（或按视口归一化位移 `by=[dx,dy]`，可以是负数）再松开；`toTarget` 和 `by` 二选一。起点和 click 一样先等可操作 |
 | `wheel` | `delta`, `at` | 主模块 | 滚轮：给 target 时先等控件可操作、把光标移到控件上再滚；不给时在光标当前位置滚。`delta` 必填，正数向上、负数向下 |
@@ -147,6 +147,7 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 | `move` | `to`, `toActor`, `toTag`, `yaw`, `pitch`, `radius`, `via`, `fallback`, `teleportCommand`, `drive`, `forwardKey`, `path`, `jumps`, `fly`, `client` | 主模块 | 让本地玩家的角色走到一个点（1.3.0 起），见下面「移动步骤」 |
 | `actor.get` | `class`, `tag`, `client`, `locallyControlled` | 主模块 | 在游戏世界里按 class 或 tag 找 actor（唯一命中），回报对象路径、位置、朝向与速度；多客户端会话可用 client（\"server\" 或 0 起序号）寻址世界、locallyControlled 区分本端与远端 |
 | `net.compare` | `class`, `tag`, `from`, `to`, `tolerance` | 主模块 | 跨端一致性断言：同一玩家对应的 actor 在两端世界的位姿偏差不超过 tolerance（厘米）；from/to 各可给 client 与 locallyControlled（缺省 from=server、to=client0）；给 timeoutMs 则跨帧等到一致 |
+| `events.watch` | `obj`, `events`, `log`, `as` | 主模块 | 2.10.0：从这一步开始记对象上的多播委托触发、日志里出现的文字，`@events.<as>` 读次数和顺序（见 game-test-script.md 4.5）；run 结束自动解绑 |
 | `assert` | `cond`, `expr` | 主模块 | 断言条件成立（条件和表达式见 game-test-script.md，对象判断 `{obj, prop, op, value}` 见 game-test-ref.md 第 4 节）；失败信息里带实际值，不做静默通过。2.0.0 起 `exists` / `visible` / `text` / `checked` 这类按控件写的字段删掉（`cond_removed`） |
 | `probe` | `pointX`, `pointY`, `expect` | 主模块（要 target） | 只读命中测试：这个点上最终会命中谁（返回命中路径与最顶层控件；被遮挡时失败并给出遮挡者） |
 | `stack.push` | `class` | GameTestCommonUI（要 target） | 把可激活控件类推进 CommonUI 层级容器，并等它成为当前界面（Queue 类容器只等进入列表） |
@@ -491,7 +492,8 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 | `screenshot` | `screen.png`，失败那一刻的游戏窗口（截不了时是 `screenshotError`） |
 | `widgets` | `widgets.json`，那一刻屏上的控件树（结构和几何，不含属性，最多 3000 个节点）；`screens` 是屏数 |
 | `target` / `selectorError` | 步骤有 `target` 时再解析一次：找到了是 `target`（路径、类、文字、`visibility`、`enabled`，说明「控件在，但没点成」）；找不到是 `selectorError`，带候选 |
-| `object`（2.3.1） | 这一步引用解析到了对象（`obj.call`、`obj.set`、判断对象属性……，`payload.ref.path` 有值）时，失败那一刻按路径用 `gt.props` 读它一次：`object.json`（和 `gt.props` 的返回同一种形状，最多 400 项，不算同类）。`object: {path, name?, class?, props?}`，读不到或对象已经没了时是 `error` |
+| `players`（2.10.0） | 本地玩家操控的角色此刻在哪：`[{pawn, class, location: [x,y,z], yaw}]` |
+| `object`（2.3.1） | 这一步引用解析到了对象（`obj.call`、`obj.set`、判断对象属性……，`payload.ref.path` 有值）时，失败那一刻按路径用 `gt.props` 读它一次：`object.json`（和 `gt.props` 的返回同一种形状，最多 400 项，不算同类）。`object: {path, name?, class?, location?, props?}`（`location` 2.10.0 起：Actor、组件的世界坐标），读不到或对象已经没了时是 `error` |
 | `log` | `log.txt`：先是本次 run 里 LogGameTest 的每一行（每一步的结果、每次点击送到了哪）和任何类别的警告 / 错误；再是失败前后各 50 行日志，某个类别在这段里超过 20 行（每帧打印的 Lua 日志之类）时只留它的警告和错误，其余折成一句「省略了多少行」（之后的最多等 3 秒，Stop 模式下失败后马上收尾，可能不满 50 行） |
 
 一次 run 最多留 5 份。设置「失败时留证据」（`bCaptureFailureEvidence`，默认开）可以关掉。

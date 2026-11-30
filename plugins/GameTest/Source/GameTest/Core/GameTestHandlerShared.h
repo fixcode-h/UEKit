@@ -169,5 +169,6 @@ namespace GameTestHandlers
 	EGameTestStepStatus HandlePieStop(FGameTestStepContext& InContext);
 	/** 2.10.0：预备段自动插的「确保游戏在跑」（Editor/GameTestHandlersPie.cpp）。 */
 	EGameTestStepStatus HandlePieEnsure(FGameTestStepContext& InContext);
+	EGameTestStepStatus HandleEventsWatch(FGameTestStepContext& InContext);
 	EGameTestStepStatus HandleLevelLoad(FGameTestStepContext& InContext);
 }

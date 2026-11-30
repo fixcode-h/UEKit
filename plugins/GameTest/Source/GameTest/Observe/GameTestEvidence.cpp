@@ -14,11 +14,16 @@
 #include "Shot/GameTestShot.h"
 
 #include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Components/Widget.h"
+#include "Components/SceneComponent.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 namespace
 {
@@ -36,6 +41,54 @@ namespace
 
 	/** 一段日志里某个类别超过这么多行就算刷屏：只留它的警告和错误，其余折成一句「省略了几行」。 */
 	constexpr int32 GEvidenceSpamLines = 20;
+
+	/** 位置写成 [x, y, z]（取整到 0.1 cm），和脚本里 point 的写法一样，Agent 能直接抄进断言。 */
+	TArray<TSharedPtr<FJsonValue>> EvidenceVector(const FVector& InValue)
+	{
+		return {
+			MakeShared<FJsonValueNumber>(FMath::RoundToDouble(InValue.X * 10.0) / 10.0),
+			MakeShared<FJsonValueNumber>(FMath::RoundToDouble(InValue.Y * 10.0) / 10.0),
+			MakeShared<FJsonValueNumber>(FMath::RoundToDouble(InValue.Z * 10.0) / 10.0),
+		};
+	}
+
+	/** 对象在世界里的位置（2.10.0）：Actor 取自身，组件取组件；控件、纯数据对象没有位置返回 false。 */
+	bool EvidenceLocationOf(const UObject* InObject, FVector& OutLocation)
+	{
+		if (const AActor* Actor = Cast<AActor>(InObject))
+		{
+			OutLocation = Actor->GetActorLocation();
+			return true;
+		}
+		if (const USceneComponent* Component = Cast<USceneComponent>(InObject))
+		{
+			OutLocation = Component->GetComponentLocation();
+			return true;
+		}
+		return false;
+	}
+
+	/** 本地玩家操控的角色在哪：摆位、走到某处类测试失败时，第一眼要看的就是「人到底在哪」。 */
+	TArray<TSharedPtr<FJsonValue>> EvidencePlayers(UWorld& InWorld)
+	{
+		TArray<TSharedPtr<FJsonValue>> Players;
+		for (FConstPlayerControllerIterator It = InWorld.GetPlayerControllerIterator(); It; ++It)
+		{
+			const APlayerController* Controller = It->Get();
+			const APawn* Pawn = Controller != nullptr ? Controller->GetPawn() : nullptr;
+			if (Pawn == nullptr)
+			{
+				continue;
+			}
+			const TSharedPtr<FJsonObject> Player = MakeShared<FJsonObject>();
+			Player->SetStringField(TEXT("pawn"), Pawn->GetName());
+			Player->SetStringField(TEXT("class"), Pawn->GetClass()->GetName());
+			Player->SetArrayField(TEXT("location"), EvidenceVector(Pawn->GetActorLocation()));
+			Player->SetNumberField(TEXT("yaw"), FMath::RoundToDouble(Pawn->GetActorRotation().Yaw));
+			Players.Add(MakeShared<FJsonValueObject>(Player));
+		}
+		return Players;
+	}
 
 	/** 日志行「类别: 内容」或「类别: 级别: 内容」→ 类别。 */
 	FString EvidenceCategoryOf(const FString& InLine)
@@ -143,6 +196,11 @@ void FGameTestEvidence::Capture(FGameTestStepRecord& InOutRecord, const FString&
 			Evidence->SetStringField(TEXT("widgets"), GameTestShot::ToProjectRelative(WidgetsPath));
 		}
 		Evidence->SetNumberField(TEXT("screens"), Screens.Num());
+		const TArray<TSharedPtr<FJsonValue>> Players = EvidencePlayers(*World);
+		if (Players.Num() > 0)
+		{
+			Evidence->SetArrayField(TEXT("players"), Players);
+		}
 	}
 
 	const FString& Target = InOutRecord.Step.Target;
@@ -221,6 +279,13 @@ void FGameTestEvidence::CaptureObject(const FGameTestStepRecord& InRecord, const
 	if ((*Ref)->TryGetStringField(TEXT("class"), ClassName) && !ClassName.IsEmpty())
 	{
 		Found->SetStringField(TEXT("class"), ClassName);
+	}
+
+	// 位置直接写进报告（不只在 object.json 里）：碰杯测试里摆位靠日志猜了 6 轮，实际坐标一眼就能对上
+	FVector Location = FVector::ZeroVector;
+	if (EvidenceLocationOf(FindObject<UObject>(nullptr, *ObjectPath), Location))
+	{
+		Found->SetArrayField(TEXT("location"), EvidenceVector(Location));
 	}
 
 	// 和面板点开实例时同一条路（gt.props 按 path 读），同类比较不做：证据只要这一个对象此刻的值

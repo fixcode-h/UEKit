@@ -66,9 +66,9 @@ public:
 	/**
 	 * 调 Lua 函数。Self 非空时函数在实例表上找、以方法调（obj:Fn(...)）；Module 非空时在模块表上找（按点调 M.Fn(...)）；
 	 * 都空时从全局表找。InFunctionKeys 是函数的路径（一般就一段函数名）。Args 按顺序（JSON 对象、数组会转成表）。
-	 * 返回值最多 20 个，按顺序写进 OutResults。
+	 * 返回值最多 20 个，按顺序写进 OutResults。bInMethod（2.10.0）：模块 / 全局表里的函数也按方法调（`TI:Fn()`，函数的上一级表当 self）。
 	 */
-	static bool Call(UWorld* InWorld, UObject* InSelf, const FString& InModule, const TArray<TSharedPtr<FJsonValue>>& InFunctionKeys, const TArray<TSharedPtr<FJsonValue>>& InArgs, TArray<FGameTestLuaValue>& OutResults, FString& OutError);
+	static bool Call(UWorld* InWorld, UObject* InSelf, const FString& InModule, const TArray<TSharedPtr<FJsonValue>>& InFunctionKeys, const TArray<TSharedPtr<FJsonValue>>& InArgs, TArray<FGameTestLuaValue>& OutResults, FString& OutError, bool bInMethod = false);
 
 	/** Lua 报错的当前序号（标记「从这之后」用）。 */
 	static uint64 ErrorSeq();
