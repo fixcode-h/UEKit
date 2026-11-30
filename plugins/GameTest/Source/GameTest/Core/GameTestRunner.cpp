@@ -2,6 +2,8 @@
 
 #include "Core/GameTestRunner.h"
 #include "Core/GameTestClock.h"
+#include "Core/GameTestHandlerShared.h"
+#include "Observe/Ref/GameTestRef.h"
 #include "Core/Events/GameTestEventWatch.h"
 #include "Observe/Ref/GameTestRefAmbient.h"
 
@@ -119,8 +121,7 @@ bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGame
 	bStepInFlight = false;
 	bHasReport = false;
 	NextStepNotBefore = 0.0;
-	TouchedWidget.Reset();
-	bTouchedSucceeded = false;
+	Touch.Widget.Reset();
 	return true;
 }
 
@@ -279,6 +280,13 @@ void FGameTestRunner::StartCurrentStep(double InNowSeconds)
 	CurrentStep = NextLeaf.Step;
 	const FGameTestStep& Step = CurrentStep;
 
+	// 画面中上方的「正在执行」横条（运行覆盖层读）：开步就换成这一步
+	++Banner.Serial;
+	Banner.RunName = Report.Name;
+	Banner.StepText = DescribeStepTitle(Step);
+	Banner.Detail = Step.Note.IsEmpty() ? DescribeStepRule(Step) : Step.Note;
+	Banner.State = FGameTestTouch::EState::Running;
+
 	CurrentRecord = FGameTestStepRecord();
 	CurrentRecord.Step = Step;
 	CurrentRecord.StartedAt = InNowSeconds;
@@ -406,21 +414,48 @@ void FGameTestRunner::RunHandler(double InNowSeconds)
 	CompleteCurrentStep(Status, Context.Message, InNowSeconds);
 }
 
+FString FGameTestRunner::DescribeStepTitle(const FGameTestStep& InStep)
+{
+	return FString::Printf(TEXT("%s · %s"), *InStep.Label(), InStep.Title.IsEmpty() ? *InStep.Action.ToString() : *InStep.Title);
+}
+
+FString FGameTestRunner::DescribeStepRule(const FGameTestStep& InStep)
+{
+	if (!InStep.Target.IsEmpty())
+	{
+		return GameTestHandlers::DescribeTarget(InStep.Target);
+	}
+	if (InStep.Params.IsValid() && InStep.Params->HasField(TEXT("obj")))
+	{
+		// 对象引用写在参数里（obj.* 动作）：和面板「选对象」同一种说法
+		FGameTestTarget Target;
+		if (FGameTestTarget::FromJson(MakeShared<FJsonValueObject>(InStep.Params), Target))
+		{
+			return Target.Describe();
+		}
+	}
+	return FString();
+}
+
 void FGameTestRunner::RecordTouch(const FGameTestStepContext& InContext)
 {
-	const bool bHasTarget = InContext.TouchedWidget.IsValid();
-	const bool bChanged = bHasTarget && TouchedWidget.Get() != InContext.TouchedWidget.Get();
-
-	TouchedWidget = InContext.TouchedWidget;
-	bTouchedHasRect = InContext.bTouchedHasRect;
-	TouchedMin = InContext.TouchedMin;
-	TouchedMax = InContext.TouchedMax;
-
-	// 只有真的换了控件才 bump：同一步里的重复解析（快照、断言各解析一次）不该被当作新动作。
-	if (bChanged || (bHasTarget && TouchSerial == 0))
+	if (!InContext.TouchedWidget.IsValid())
 	{
-		++TouchSerial;
+		// 这一步没碰控件（等待、控制台……）：上一个标记照常淡出，不把它改成这一步的成败
+		bTouchPending = false;
+		return;
 	}
+
+	// 每一步碰到控件都算一次新的：同一个按钮连点两次，画面上也要闪两次（以前只在换了控件时才重画）
+	++Touch.Serial;
+	Touch.Widget = InContext.TouchedWidget;
+	Touch.bHasRect = InContext.bTouchedHasRect;
+	Touch.Min = InContext.TouchedMin;
+	Touch.Max = InContext.TouchedMax;
+	Touch.State = FGameTestTouch::EState::Running;
+	Touch.StepText = DescribeStepTitle(CurrentRecord.Step);
+	Touch.Rule = DescribeStepRule(CurrentRecord.Step);
+	bTouchPending = true;
 }
 
 void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FString& InMessage, double InNowSeconds)
@@ -429,7 +464,15 @@ void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FS
 	CurrentRecord.Message = InMessage;
 	CurrentRecord.FinishedAt = InNowSeconds;
 	CurrentRecord.PausedMs = (GameTestClock::PausedSeconds() - CurrentRecord.PausedAtStart) * 1000.0;
-	bTouchedSucceeded = (InStatus == EGameTestStepStatus::Succeeded || InStatus == EGameTestStepStatus::Already);
+	Banner.State = (InStatus == EGameTestStepStatus::Succeeded || InStatus == EGameTestStepStatus::Already)
+		? FGameTestTouch::EState::Succeeded : FGameTestTouch::EState::Failed;
+	// 只改这一步自己碰的那个标记的成败：没碰控件的步骤不该把上一步的框染成自己的颜色
+	if (bTouchPending)
+	{
+		const bool bOk = InStatus == EGameTestStepStatus::Succeeded || InStatus == EGameTestStepStatus::Already;
+		Touch.State = bOk ? FGameTestTouch::EState::Succeeded : FGameTestTouch::EState::Failed;
+		bTouchPending = false;
+	}
 	SkipGate.Reset();
 	bVerifying = false;
 

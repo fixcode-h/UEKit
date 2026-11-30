@@ -4,6 +4,7 @@
 
 #include "Core/GameTestJson.h"
 #include "Observe/GameTestWidgetNode.h"
+#include "Observe/Overlay/GameTestRunOverlay.h"
 #include "GameTestSettings.h"
 
 #include "Dom/JsonObject.h"
@@ -180,7 +181,13 @@ bool GameTestShot::CaptureGameWindow(UWorld* InWorld, const FString& InAbsoluteP
 
 	TArray<FColor> Pixels;
 	FIntVector Size = FIntVector::ZeroValue;
-	if (!FSlateApplication::Get().TakeScreenshot(ShotWidget, Pixels, Size))
+	bool bTaken = false;
+	{
+		// TakeScreenshot 会重绘一遍窗口：这一遍里运行覆盖层（点击标记、控件标签）不画，证据图只留游戏画面和自己的标注，OCR 不被标签文字干扰
+		const FGameTestRunOverlay::FHideScope HideOverlay;
+		bTaken = FSlateApplication::Get().TakeScreenshot(ShotWidget, Pixels, Size);
+	}
+	if (!bTaken)
 	{
 		OutMessage = TEXT("TakeScreenshot 失败（窗口不可绘？）");
 		return false;

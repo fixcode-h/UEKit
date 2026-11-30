@@ -8,6 +8,7 @@
 #include "Core/GameTestRunner.h"
 #include "Core/GameTestRunStore.h"
 #include "Observe/GameTestEvidence.h"
+#include "Observe/Overlay/GameTestRunOverlay.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "GameTestSubsystem.generated.h"
 
@@ -16,14 +17,6 @@ class UWidget;
 struct FGameTestScenarioRun;
 struct FGameTestRunConfig;
 struct FGameTestScript;
-
-/** 高亮覆盖层的持有者：Slate 类型同样只留在 .cpp 里。 */
-struct FGameTestHighlightHolder;
-
-struct FGameTestHighlightHolderDeleter
-{
-	void operator()(FGameTestHighlightHolder* InHolder) const;
-};
 
 /**
  * 常驻宿主（编辑器与游戏进程都有）。
@@ -147,19 +140,13 @@ private:
 	void ApplyBackgroundThrottleOverride();
 	void RestoreBackgroundThrottle();
 
-	/**
-	 * 把执行器刚碰过的控件框在游戏窗口最上层（每次 tick 调，只在确有变化时才动覆盖层）。
-	 *
-	 * 没有视口（命令行 / 无头）时静默跳过——这条是给人眼看的，不该让任何一步因此失败。
-	 */
-	void UpdateHighlight(double InNowSeconds);
-	void ClearHighlight();
-
 	TUniquePtr<FGameTestRunner> Runner;
-	TUniquePtr<FGameTestHighlightHolder, FGameTestHighlightHolderDeleter> Highlight;
 
-	/** 已经框过的 touch 序号（执行器的序号只增不减）：同一个 touch 只框一次，到点摘掉后不再重画。 */
-	int64 HighlightedSerial = -1;
+	/**
+	 * 运行覆盖层（2.12.0）：在游戏视口上标出这一步操作的控件、点在哪（每次 tick 调，只在有变化时才动覆盖层）。
+	 * 没有视口（命令行 / 无头）时静默跳过——这层是给人眼看的，不该让任何一步因此失败。
+	 */
+	TUniquePtr<FGameTestRunOverlay> Overlay;
 
 	/** 本次会话的 run 历史（`gt.runs` 的回查范围）；每次收尾的完整报告也同时落盘。 */
 	GameTestRunStore RunHistory;

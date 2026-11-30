@@ -4,6 +4,7 @@
 
 #include "Core/GameTestWorld.h"
 #include "Observe/GameTestSlate.h"
+#include "Observe/Overlay/GameTestClickMark.h"
 
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -188,6 +189,8 @@ bool GameTestInput::SendKeyTo(const FKey& InKey, bool bInDown, const TSharedPtr<
 			FSlateApplicationBase::CursorPointerIndex, Position, Position, Pressed, InKey, 0.0f, Modifiers);
 		if (bInDown)
 		{
+			// 画面上标出按在哪（运行覆盖层读）：虚拟光标开着时系统光标没动，按的是记下的虚拟位置
+			GameTestClickMark::Note(Position, IsVirtualCursor() ? GameTestClickMark::EKind::Virtual : GameTestClickMark::EKind::Pointer);
 			App.ProcessMouseButtonDownEvent(nullptr, Event);
 		}
 		else
@@ -268,6 +271,7 @@ bool GameTestInput::SendVirtualClick(const FVector2D& InScreenPosition, FString&
 	const FPointerEvent Down(
 		FSlateApplicationBase::CursorPointerIndex, InScreenPosition, InScreenPosition, Pressed, Button, 0.0f, Modifiers);
 	App.ProcessMouseButtonDownEvent(nullptr, Down);
+	GameTestClickMark::Note(InScreenPosition, GameTestClickMark::EKind::Virtual);
 
 	const FPointerEvent Up(
 		FSlateApplicationBase::CursorPointerIndex, InScreenPosition, InScreenPosition, TSet<FKey>(), Button, 0.0f, Modifiers);

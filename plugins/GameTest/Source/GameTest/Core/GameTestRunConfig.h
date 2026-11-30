@@ -84,6 +84,11 @@ struct GAMETEST_API FGameTestRunConfig
 	 * 空表示默认。
 	 */
 	FString Focus;
+	/**
+	 * 跑测试时在游戏画面上标出这一步操作的控件（框 + 第几步、控件名、规则）和点在哪（2.12.0，默认开）。
+	 * 只给人看，不进截图、不影响结果。
+	 */
+	bool bOverlay = true;
 };
 
 class GAMETEST_API GameTestRunConfig
