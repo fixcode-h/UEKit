@@ -117,6 +117,10 @@
 | `explore` | `in`, `clicks`, `seconds`, `intervalMs`, `seed`, `deny`, `defaultDeny`, `backKey`, `backWaitMs`, `depth`, `hitchMs`, `ignoreErrors`, `stopOnProblem`, `failOnProblem`, `saveAs` | 主模块 | 乱点冒烟：在界面里随机点此刻能点的控件，盯报错、卡死、返回键退不出，出问题给出复现步骤，见下面「乱点冒烟」 |
 | `net.compare` | `class`, `tag`, `from`, `to`, `tolerance` | 主模块 | 跨端一致性断言：同一玩家对应的 actor 在两端世界的位姿偏差不超过 tolerance（厘米）；from/to 各可给 client 与 locallyControlled（缺省 from=server、to=client0）；给 timeoutMs 则跨帧等到一致 |
 | `events.watch` | `obj`, `events`, `log`, `as` | 主模块 | 从这一步开始记对象上的多播委托触发、日志里出现的文字，`@events.<as>` 读次数和顺序（见 game-test-script.md 4.5）；run 结束自动解绑 |
+| `shot.match` | `baseline`, `tolerance`, `ignore`, `waitMs`, `update` | 主模块 | 比图断言：截游戏视口（给 target 只截那个控件）和本机基线比，差异块比例超过 `tolerance`（默认 0.02）就失败；没有基线时这次的画面存成基线、记警告不算失败，见下面「比图」 |
+| `perf.watch` | `as`, `stats`, `hitchMs` | 主模块 | 从这一步起记帧时间、游戏 / 渲染线程时间、内存（断点和调试暂停的帧不算），`@perf.<as>` 读摘要，见下面「性能」 |
+| `perf.check` | `as`, `limits`, `minFrames` | 主模块 | 性能断言：`perf.watch` 的摘要逐项和 `limits`（指标 → 上限）比，见下面「性能」 |
+| `ui.lint` | `rules`, `ignore`, `allow` | 主模块 | 界面规范检查：文字溢出、没翻译的本地化键、超出视口、可点控件被挡住、可点控件叠在一起，问题数超过 `allow`（默认 0）就失败，见下面「界面规范检查」 |
 | `assert` | `cond`, `expr` | 主模块 | 断言条件成立（条件和表达式见 game-test-script.md，对象判断 `{obj, prop, op, value}` 见 game-test-ref.md 第 4 节）；失败信息里带实际值，不做静默通过 |
 | `probe` | `pointX`, `pointY`, `expect` | 主模块（要 target） | 只读命中测试：这个点上最终会命中谁（返回命中路径与最顶层控件；被遮挡时失败并给出遮挡者） |
 | `stack.push` | `class` | GameTestCommonUI（要 target） | 把可激活控件类推进 CommonUI 层级容器，并等它成为当前界面（Queue 类容器只等进入列表） |
@@ -243,6 +247,62 @@
 - `repro.steps` 是复现序列：从上次回到起始界面算起、到发现第一个问题为止的那几下（点击后跟一步等 `intervalMs`，按返回键写成 `key`），最多 40 下。面板的「存成脚本」把乱点这一步换成它另存一份脚本。写不出引用的控件写成一步 `mark` 说明点了什么。
 - `trail` 只列最近 12 下，全部在 `file` 里。
 
+### 比图（`shot.match`）
+
+截一张图和本机保存的基线比，用来发现「界面看起来不对了」（错位、缺图、换了颜色），断言写不出的视觉回归交给它。
+
+```json
+{ "id": "shop-look", "action": "shot.match", "target": { "obj": "shop" }, "baseline": "商店首页", "tolerance": 0.02,
+  "ignore": [{ "obj": "shop", "part": "Txt_Countdown" }, { "rect": [0.8, 0, 0.2, 0.1] }], "title": "商店首页长得和基线一样" }
+```
+
+- **基线在哪**：本机 `Saved/GameTest/baselines/<脚本路径>/<baseline>@<宽>x<高>@<语言>.png`，**不进版本管理**（每台机器、每个分辨率、每种语言各一份）。`baseline` 不写用步骤 id；直接给 `steps` 的临时运行放在 `_steps/` 下。
+- **第一次跑**：还没有这份基线时把这次的画面存成基线，这一步**通过并记警告**（`payload.created: true`、`warning`）。`update: true` 强制把这次的画面换成基线（同样记警告）。面板比图检查器里「设为基线」「接受为新基线」做的是同一件事。
+- **怎么比**：按 8×8 像素分块，块里亮度差和色差的均值超过阈值才算这块不同，抗锯齿、压缩噪声、细微的渐变抖动不算。`payload.ratio` 是不同块占比，超过 `tolerance` 失败；`regions` 是不同块连成的最大 5 块区域（视口归一化矩形）。
+- **不比的区域**：`ignore` 每项是对象引用（同 `target` 的写法，取它的屏幕矩形；这次找不到的记进 `ignoreMissing`，不失败）或 `{ "rect": [x, y, w, h] }`（视口归一化坐标，给了 `target` 时是相对控件的）。倒计时、头像、随机推荐位这类每次都变的放进去。
+- **等一会**：界面刚打开还在播动画时，`waitMs`（默认 1000，最多 30000）内每 0.25 秒重截一次，对上就过，到时间还不对才失败。
+- **分辨率不一样**：这次的尺寸和基线不同时直接失败并说明（基线按分辨率分文件，换了窗口大小会先自动存一份新的）。
+- **结果**：`payload` 带 `ratio`、`blocks`、`diffBlocks`、`regions`、`current`（这次的图）、有差异时还有 `diff`（差异热图）和 `baselineCopy`（基线的副本），都是 run 目录下的相对路径；每次比的结果追加进基线旁边的 `<基线>.log.jsonl`（最近 30 次），面板「最近几次差异」读它。
+
+### 性能（`perf.watch` / `perf.check`）
+
+`perf.watch` 从这一步开始按帧采样，`perf.check` 拿到这一步为止的摘要和上限比：
+
+```json
+{ "id": "w", "action": "perf.watch", "as": "battle", "hitchMs": 50 },
+{ "id": "loop", "action": "loop", "times": 20, "do": [ … ] },
+{ "id": "c", "action": "perf.check", "as": "battle", "limits": { "frame.p95": 33, "hitches": 0, "mem.deltaMB": 50 } }
+```
+
+- **采什么**：`stats` 选 `frame`（帧时间）、`game`（游戏线程）、`render`（渲染线程）、`mem`（进程内存），不写全采。帧时间超过 `hitchMs`（默认 100）记一次卡顿。断点暂停、调试暂停和测试自己卡住的帧不算进去（`excluded` 记跳过了几帧）。
+- **指标**：`frame.p50` / `p95` / `p99` / `max` / `avg`、`hitches`、`game.p95` / `max` / `avg`、`render.p95` / `max` / `avg`（毫秒），`mem.deltaMB`（现在减开始）、`mem.peakMB`、`mem.nowMB`。
+- **断言**：`limits` 是「指标 → 上限」，实际 ≤ 上限算过；采到的帧少于 `minFrames`（默认 10）判不了，算失败。`payload.checks` 是每项 `{metric, actual, limit, ok}`，`payload.perf` 是完整摘要，`payload.curve` 是帧时间曲线文件。
+- **在条件里读**：`@perf.<as>.frame.p95`、`@perf.<as>.hitches`、`@perf.<as>.mem.deltaMB`（见 game-test-script.md 4.3），可以写进 `assert` 或 `wait until=cond`。
+- **曲线**：run 结束（或同名再 `perf.watch` 一次）写 `perf-<as>.json`，最多 1500 个点（每段取最大值，卡顿不会被平均掉）。
+- 测长稳（反复进出、连续战斗）时把 `perf.watch` 放在循环外面，`perf.check` 放在循环后面。同一次运行可以开多个不同 `as` 的。
+
+### 界面规范检查（`ui.lint`）
+
+查屏上看得见的控件有没有常见的界面问题，不用一项项写断言：
+
+```json
+{ "id": "lint", "action": "ui.lint", "target": { "obj": "shop" }, "ignore": ["Debug"], "allow": 0 }
+```
+
+| 规则 | 默认查 | 查什么 |
+| --- | --- | --- |
+| `overflow` | 是 | 文字要的大小比分到的大（被截断或溢出） |
+| `lockey` | 是 | 显示的是没翻译的本地化键（`#` 开头，或 `Shop_Title_01` 这种几段字母开头的键名） |
+| `offscreen` | 是 | 控件超出视口 |
+| `occluded` | 是 | 可点的控件中心被别的控件挡住（命中测试打不到它） |
+| `overlap` | 是 | 两个可点的控件叠在一起超过 30%（套在一起的不算） |
+| `empty` | 否 | 文本是空的（很多界面故意留空，`rules` 里写了才查） |
+
+- `rules` 写了就只查写的那几条；`ignore` 是要跳过的控件名、路径或界面类名里的字（不分大小写）；问题数超过 `allow`（默认 0）这一步失败。
+- 给 `target` 只查那个界面，不给查整个画面上加进视口的界面。看不见的（不可见、被裁掉、在折叠的父控件里）不查。
+- `payload` 带 `checked`（看了几个控件）、`total`、`counts`（每条规则几处）、`issues`（前 20 条：规则、界面、控件、说明、矩形），更多写进 `NN-ui-lint.json`。
+- 运行配置 `uiLint` 打开后不用写步骤：跑测试时每个界面第一次出现就查一遍，结果在报告的 `uiLint`（见「运行配置」）。
+
 ### 已达成就跳过（`skipIf`）
 
 录一步的目的常常是让界面变成某个样子：点开关让「重置点」勾上、点「领取」让按钮变成「已领取」。回放时界面已经是那个样子了，再点一次反而把勾取消、或者卡在一个点了没反应的按钮上。步骤写 `skipIf`，回放到这一步先看一眼，已经达成就不做：
@@ -321,6 +381,8 @@
   "clickVia": "code",
   "pieWindow": "viewport",
   "randomSeed": 42,
+  "timeScale": 1,
+  "uiLint": true,
   "setup": [
     { "action": "console", "command": "gm.ResetGuide" }
   ],
@@ -346,7 +408,11 @@
 
 `setup`是**前置步骤**：写法和场景里的步骤一样，从场景文件跑（`gt.run scenario=…`、批量）时先跑这几步再跑场景，用来放清引导、重置任务、发道具这类 GM 指令，让每次回放从同一个存档状态开始。场景顶层写 `"setup": false` 的不跑（专门测新号、测引导的场景）；直接给 `steps` 的临时运行（面板「从这一步开始运行」、Agent 试一步）不跑。报告里前置步骤带 `setup: true`，`index` 是它在前置步骤里的序号，不占场景的步骤序号；失败证据放 `failures/setup-NN/`，历史和批量里前置步骤失败记成第 0 步。前置步骤写错时整次运行不开始。
 
-`randomSeed`（可选整数）：每次开跑前用它调 `FMath::RandInit`、`FMath::SRandInit`，固定引擎全局随机（蓝图 Random 节点、`FMath::Rand` / `FRand`），日志里记一行。游戏自己的 `FRandomStream`、Lua 的 `math.random`、服务器下发的结果管不到，用前置步骤里项目的 GM 固定。
+`randomSeed`（可选整数）：每次开跑前用它调 `FMath::RandInit`、`FMath::SRandInit`，固定引擎全局随机（蓝图 Random 节点、`FMath::Rand` / `FRand`），日志里记一行。没写时每次随机挑一个种子，**都记进报告的 `seed`**（固定的另带 `seedFixed: true`）；某次失败想原样重跑，把报告里的 `seed` 传给 `gt.run seed=…`（面板报告上「用同一种子重跑」）。优先级：`gt.run seed` > `randomSeed`。游戏自己的 `FRandomStream`、Lua 的 `math.random`、服务器下发的结果管不到，用前置步骤里项目的 GM 固定；脚本里可以读 `Run.Seed` 自己去设。
+
+`timeScale`（0.1–20，默认 1）：跑测试时把游戏世界的时间缩放成这个倍数（`SetGlobalTimeDilation`，PIE 重开、切图后的新世界也会设上），run 结束改回原值，报告里记 `timeScale`。用来加快长流程（等冷却、等动画）或放慢看清楚。`wait until=seconds` 等的是**游戏时间**（真实时间 = 秒数 ÷ 倍数）；`uiStepGapMs`、`waitMs`、超时这类都是真实时间。脚本里读 `Run.TimeScale`。
+
+`uiLint`：`true` 或 `{ "rules": [...], "ignore": [...] }`（写法同 `ui.lint` 步骤）。打开后跑测试时每 0.5 秒看一眼画面，每个界面第一次出现时做一次界面规范检查，结果写进报告的 `uiLint`（`screens` 查过的界面、`total`、前 20 条 `issues`，全部在 run 目录的 `ui-lint.json`），只记录、不让步骤失败。
 
 `rerunOnFail`（0–3，没写时批量和夜间回归按 1、单跑按 0）：一个场景失败后原样再跑几次（同一个随机种子）。再跑通过的结论记 `flaky`「时好时坏」，算不通过（先修等待条件、动画这类不稳定）；还失败记 `failed`。只算最后一次进历史和批量，前几次的报告在 `gt.runs` 里，最后一次的报告带 `attempt`（第几次）和 `firstRunId`。临时步骤、调试跑法（`from` / `to` / `through` / `breakpoints` / `pauseOnFail`）不重跑。`gt.run rerunOnFail` 盖过它。
 
@@ -448,7 +514,7 @@
 | `gt.health` | — | `version`、`process`（editor / game）、`busy`、`runId`、`editor`（PIE 状态）、`worldPresent`、`playable`、`map`、`scenarioRoot`、`outputRoot`、`record`、`nav`（`{state: missing / building / ready, world}`）；装了 EnhancedInput 模块时有 `activeInjections` |
 | `gt.actions` | — | `common`、`actions: [{name, params, targetRequired, editorOnly, summary, module}]`、`unavailable: [{name, module, plugin}]` |
 | `gt.scenarios` | `query`、`offset`、`limit`（默认 200） | `scenarios: [{name, relativePath, _note, steps, revision, tags, parseError?}]`、`total` |
-| `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（全部照做）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name`；自测：`selftest: true`（插件自带的全部自测场景，见「自测场景」）；按表跑：`scenario` + `rows: [{label?, params}]`（最多 200 行，每行一组参数，行名没写用「第 N 行」，`#` 换成 `-`）；`rerunOnFail`（0–3，失败后原样再跑几次，见「运行配置」） | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）；按表跑：`batchId`、`rows`（行数），`batch.items` 每项带 `row`。都在后台跑 |
+| `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（全部照做）、`seed`（固定随机种子，报告里的 `seed` 原样传回来重跑同一次）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name`；自测：`selftest: true`（插件自带的全部自测场景，见「自测场景」）；按表跑：`scenario` + `rows: [{label?, params}]`（最多 200 行，每行一组参数，行名没写用「第 N 行」，`#` 换成 `-`）；`rerunOnFail`（0–3，失败后原样再跑几次，见「运行配置」） | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）；按表跑：`batchId`、`rows`（行数），`batch.items` 每项带 `row`。都在后台跑 |
 | `gt.step` | `step: {action, ...}`、`objects?`（名字 → 引用或来源字符串，步骤里可以写名字和 `{"$obj": 名}`） | 这一步的结果：`ok`、`status`、`message`、`payload` |
 | `gt.job` | `steps`（只回最后几步，默认 50） | 当前 / 最近一次 run：`status`、`busy`、`total`（已完成）、`planned`、`failed`、`steps`；`phase`（跑着时：`setup` / `steps` / `teardown`）、`phases`（`{setup|steps|teardown: {done, total}}`，只数该段顶层节点（块算一步，group 这类块也算），同一节点只算一次）；段里所有记录（块里的、子脚本里的）都带 `setup` / `teardown`，子脚本里的叶子也带 `calls`；推送事件 `gt.job` 的 `phase` 是作业进度（`progress` / `finished`），跑到哪段放在 `section`、`outcome`（`passed` / `failed` / `flaky` / `blocked` / `aborted`）；批量运行时多 `batch`（见下）；`game`（`{running, map?, startedAtUtc?, stale?, staleReason?}`，推送事件也带） |
 | `gt.runs` | — | 本次会话最近的 run 摘要（含 `outputDir`；前置不满足、游戏被停止时带 `outcome`：`blocked` / `aborted`） |

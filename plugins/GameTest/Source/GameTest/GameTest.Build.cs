@@ -44,6 +44,10 @@ public class GameTest : ModuleRules
 			"ApplicationCore",
 			// 抓控件的实时画面压 JPEG（gt.pick）
 			"ImageWrapper",
+			// 比图读写基线 PNG（FImage、FImageUtils::LoadImage，shot.match）
+			"ImageCore",
+			// perf.watch 读游戏线程 / 渲染线程的帧耗时（GGameThreadTime、GRenderThreadTime）
+			"RenderCore",
 			"InputCore",
 			"DeveloperSettings",
 			"Projects",

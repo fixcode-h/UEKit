@@ -120,7 +120,7 @@ FString GameTestRunConfig::GetPath()
 const TArray<FString>& GameTestRunConfig::KnownFields()
 {
 	static const TArray<FString> Fields = {
-		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
+		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("uiLint"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
 		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("rerunOnFail"), TEXT("replay"),
 	};
@@ -251,6 +251,33 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 			return false;
 		}
 		OutConfig.TimeScale = static_cast<float>(Scale);
+	}
+	if (InJson.HasField(TEXT("uiLint")))
+	{
+		bool bOn = false;
+		const TSharedPtr<FJsonObject> Lint = GameTestJson::TryGetObject(InJson, TEXT("uiLint"));
+		if (Lint.IsValid())
+		{
+			for (const auto& Pair : Lint->Values)
+			{
+				const FString Key = GAMETEST_JSON_KEY(Pair.Key);
+				if (Key != TEXT("rules") && Key != TEXT("ignore"))
+				{
+					OutError = FString::Printf(TEXT("uiLint 不认识字段 %s（写 true，或 {\"rules\": [...], \"ignore\": [...]}，同 ui.lint 动作）"), *Key);
+					return false;
+				}
+			}
+			OutConfig.UiLint = Lint;
+		}
+		else if (GameTestJson::TryGetBool(InJson, TEXT("uiLint"), bOn))
+		{
+			OutConfig.UiLint = bOn ? MakeShared<FJsonObject>() : nullptr;
+		}
+		else
+		{
+			OutError = TEXT("uiLint 写 true（每个界面出现时查一次界面规范）或 {\"rules\": [...], \"ignore\": [...]}");
+			return false;
+		}
 	}
 
 	if (InJson.HasField(TEXT("move")))
@@ -395,6 +422,17 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	if (!FMath::IsNearlyEqual(InConfig.TimeScale, 1.0f))
 	{
 		Json->SetNumberField(TEXT("timeScale"), InConfig.TimeScale);
+	}
+	if (InConfig.UiLint.IsValid())
+	{
+		if (InConfig.UiLint->Values.Num() == 0)
+		{
+			Json->SetBoolField(TEXT("uiLint"), true);
+		}
+		else
+		{
+			Json->SetObjectField(TEXT("uiLint"), InConfig.UiLint);
+		}
 	}
 	if (InConfig.Move.IsValid() && InConfig.Move->Values.Num() > 0)
 	{

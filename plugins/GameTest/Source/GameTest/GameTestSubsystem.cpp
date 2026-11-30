@@ -441,6 +441,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	GameTestDeterminism::ApplySeed(InRun.Seed, RunConfig.RandomSeed, Request);
 	UE_LOG(LogGameTest, Display, TEXT("run '%s' 随机种子 %d（%s）"), *RunName, Request.RandomSeed.Get(0), Request.bSeedFixed ? TEXT("固定") : TEXT("按时间"));
 	Request.TimeScale = RunConfig.TimeScale;
+	Request.UiLint = RunConfig.UiLint;
 
 	FString StartError;
 	FGameTestRuntimeState RuntimeState;

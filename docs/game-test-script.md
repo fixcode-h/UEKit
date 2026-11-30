@@ -176,6 +176,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `@cvar.<名字>` | 控制台变量 |
 | `$var` | 变量里的对象 |
 | `@events.<名字>` | `events.watch` 记下的事件：`{count, seq, counts, last}`，`@events.X.count >= 1` 判断「事件触发过」 |
+| `@perf.<名字>` | `perf.watch` 到现在的性能摘要：`{frames, excluded, seconds, frame{p50,p95,p99,max,avg}, hitches, game{…}, render{…}, mem{startMB,nowMB,peakMB,deltaMB}}`，`@perf.X.frame.p95 <= 33` 判断「这段够流畅」（见 game-test.md「性能」） |
 
 路径：`.成员`、`[下标]`、`["Map 键"]`；UObject 走反射（`FProperty`，结构体、数组、Set、Map、对象引用、软引用不加载），Lua 表走 UnLua（按项目里的 UnLua 头选接口，二次开发版）。
 `.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。Lua 表上的方法写 `:Fn(参数)`（`@luaMod.Mgr.Inst:GetCount()`，把前面的表当 self 传；只认 Lua 来源，UObject 上写冒号报错）。多客户端时判断和步骤可带 `client`。
@@ -334,6 +335,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | 等待 | `Wait.Seconds(n)`、`Wait.Frames(n)`、`Wait.Until(cond, timeoutMs)`、`Wait.Loading(timeoutMs?)` | | `Loading`：等地图、流送关卡加载完，且没有异步加载中的包（`IsAsyncLoading`） |
 | 性能 | `Perf.Fps()` → float、`Perf.FrameMs()` → float、`Perf.MemoryMB()` → float | ✓ | 冒烟检查用 |
 | 随机 | `Random.Seed(n)` | | `FMath::RandInit` + Lua `math.randomseed`（有 Lua 时），让结果可复现 |
+| 运行 | `Run.Seed()` → int、`Run.TimeScale()` → float | ✓ | 这次运行的随机种子（报告的 `seed`，传给 `gt.run seed` 能重跑同一次）和时间缩放（运行配置 `timeScale`） |
 | 截图 | `Screen.Shot(name?)` → path | | 同 `screenshot` 动作：只截游戏视口（含 UMG），PIE 开在选中的视口里也不会截进编辑器界面 |
 
 动作（`click`、`key`、`type`、`move`、`drag`、`wait`、`assert`、`screenshot`、`console`…）见 game-test.md「动作」；面板把它们和接口一起列在节点面板里。

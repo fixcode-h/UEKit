@@ -116,6 +116,14 @@ namespace
 	}
 }
 
+namespace GameTestBuiltin
+{
+	//~ 一种一个文件登记的动作（各自文件里 GameTestActions::Register）
+	void RegisterActionsShotMatch();
+	void RegisterActionsPerf();
+	void RegisterActionsUiLint();
+}
+
 namespace
 {
 	/** 主模块自带的动作（顺序即文档顺序）。可选模块的动作由它们自己登记。 */
@@ -240,6 +248,16 @@ namespace
 	TArray<FGameTestActionInfo>& GetRegistry()
 	{
 		static TArray<FGameTestActionInfo> Registry = MakeBuiltinActions();
+		// 主模块里按「一种一个文件」登记的动作（2.13.0 起：比图、性能、界面检查）：实现和说明写在各自的文件里，
+		// 这里只在第一次取表时叫一遍。先置位再登记：Register 会回头取这张表
+		static bool bFileActionsRegistered = false;
+		if (!bFileActionsRegistered)
+		{
+			bFileActionsRegistered = true;
+			GameTestBuiltin::RegisterActionsShotMatch();
+			GameTestBuiltin::RegisterActionsPerf();
+			GameTestBuiltin::RegisterActionsUiLint();
+		}
 		return Registry;
 	}
 }

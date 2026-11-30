@@ -176,6 +176,8 @@ struct GAMETEST_API FGameTestReport
 	bool bSeedFixed = false;
 	/** 运行配置的 timeScale（2.13.0），1 不写进 JSON。 */
 	float TimeScale = 1.0f;
+	/** 运行配置开了 uiLint 时，各界面出现时查到的界面规范问题（2.13.0，`{screens, total, issues, file?}`）；没开为空。 */
+	TSharedPtr<FJsonObject> UiLint;
 	/** run 期间的环境事件（2.10.0）：PIE 开始 / 结束、编辑器失焦 / 回焦，`{kind, atMs, step?, note?}`，按时间顺序。 */
 	TArray<TSharedPtr<FJsonValue>> Environment;
 	/**
@@ -294,6 +296,8 @@ struct GAMETEST_API FGameTestRunRequest
 	bool bSeedFixed = false;
 	/** 运行配置的 timeScale（2.13.0）：1 = 不改。进报告。 */
 	float TimeScale = 1.0f;
+	/** 运行配置的 uiLint（2.13.0）：每个界面出现时查一次界面规范；空 = 不查。 */
+	TSharedPtr<FJsonObject> UiLint;
 	/** 这次的 PIE 计划（2.10.0，进报告的 `pie`）；不管 PIE 时为空。 */
 	TSharedPtr<FJsonObject> Pie;
 	/** 步骤执行期间出现 Lua 报错就判这一步失败（2.10.0，运行配置 scriptErrors=fail）；默认只记进 payload。 */

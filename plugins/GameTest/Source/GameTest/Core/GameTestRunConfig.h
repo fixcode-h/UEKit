@@ -62,6 +62,11 @@ struct GAMETEST_API FGameTestRunConfig
 	/** 全局时间缩放（2.13.0，0.1–20，1 = 不改）：每个游戏世界出现时设一次、run 收尾还原（GameTestDeterminism）。 */
 	float TimeScale = 1.0f;
 	/**
+	 * 每个界面出现时查一次界面规范（2.13.0）：`uiLint: true` 或 `{rules, ignore}`（同 ui.lint 动作）；没写时为空 = 不查。
+	 * 只记进报告的 uiLint，不让 run 失败——要卡住的写 ui.lint 步骤。
+	 */
+	TSharedPtr<FJsonObject> UiLint;
+	/**
 	 * move 步骤的默认设置和录制快捷键（`fallback`、`teleportCommand`、`radius`、`drive`、`forwardKey`、`hotkeys`），
 	 * 原样存成 JSON（校验见 GameTestMove::ValidateDefaults）；没写时为空。
 	 */

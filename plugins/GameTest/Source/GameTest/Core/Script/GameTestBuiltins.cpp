@@ -74,6 +74,7 @@ namespace GameTestBuiltin
 	void RegisterSourceLua();
 	void RegisterSourceCVar();
 	void RegisterSourceEvents();
+	void RegisterSourcePerf();
 	void RegisterMemberReflect();
 	void RegisterMemberLua();
 	//~ 表达式函数（Core/Expr/Functions）
@@ -105,6 +106,15 @@ namespace GameTestBuiltin
 	//~ run 观察者（2.13.0）
 	void RegisterRunObserverTriage();
 	void RegisterRunObserverReplay();
+	void RegisterObserverPerf();
+	void RegisterObserverUiLintAuto();
+	//~ 界面规范规则（Observe/Checks/Lint）
+	void RegisterLintOverflow();
+	void RegisterLintLocKey();
+	void RegisterLintEmpty();
+	void RegisterLintOffscreen();
+	void RegisterLintOccluded();
+	void RegisterLintOverlap();
 }
 
 void GameTestBuiltins::EnsureRegistered()
@@ -184,6 +194,7 @@ void GameTestBuiltins::EnsureRegistered()
 	GameTestBuiltin::RegisterSourceLua();
 	GameTestBuiltin::RegisterSourceCVar();
 	GameTestBuiltin::RegisterSourceEvents();
+	GameTestBuiltin::RegisterSourcePerf();
 	GameTestBuiltin::RegisterMemberReflect();
 	GameTestBuiltin::RegisterMemberLua();
 
@@ -220,4 +231,14 @@ void GameTestBuiltins::EnsureRegistered()
 	//~ run 观察者（登记顺序即调用顺序：先分诊，回放落盘时分诊结果已在 payload 里）
 	GameTestBuiltin::RegisterRunObserverTriage();
 	GameTestBuiltin::RegisterRunObserverReplay();
+	GameTestBuiltin::RegisterObserverPerf();
+	GameTestBuiltin::RegisterObserverUiLintAuto();
+
+	//~ 界面规范规则（顺序即 ui.lint 报问题的顺序）
+	GameTestBuiltin::RegisterLintOverflow();
+	GameTestBuiltin::RegisterLintLocKey();
+	GameTestBuiltin::RegisterLintEmpty();
+	GameTestBuiltin::RegisterLintOffscreen();
+	GameTestBuiltin::RegisterLintOccluded();
+	GameTestBuiltin::RegisterLintOverlap();
 }

@@ -159,6 +159,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetNumberField(TEXT("timeScale"), TimeScale);
 	}
+	if (UiLint.IsValid())
+	{
+		Json->SetObjectField(TEXT("uiLint"), UiLint);
+	}
 	if (Environment.Num() > 0)
 	{
 		Json->SetArrayField(TEXT("environment"), Environment);
