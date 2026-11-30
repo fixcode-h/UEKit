@@ -171,6 +171,11 @@ struct GAMETEST_API FGameTestReport
 	FString AbortedReason;
 	/** 这次 run 的 PIE 计划和结果（2.10.0，`{mode, why, map, fresh, result}`）；不管 PIE 的 run 为空。 */
 	TSharedPtr<FJsonObject> Pie;
+	/** 这次的种子和是否固定（2.13.0）：失败后「用同一种子重跑」把它传回 gt.run seed。没开始跑时不写。 */
+	TOptional<int32> Seed;
+	bool bSeedFixed = false;
+	/** 运行配置的 timeScale（2.13.0），1 不写进 JSON。 */
+	float TimeScale = 1.0f;
 	/** run 期间的环境事件（2.10.0）：PIE 开始 / 结束、编辑器失焦 / 回焦，`{kind, atMs, step?, note?}`，按时间顺序。 */
 	TArray<TSharedPtr<FJsonValue>> Environment;
 	/**
@@ -283,8 +288,12 @@ struct GAMETEST_API FGameTestRunRequest
 	TArray<TSharedRef<FGameTestGuardDef>> Guards;
 	/** 断点、from / to、pauseOnFail。 */
 	FGameTestDebugOptions Debug;
-	/** 运行配置的 randomSeed：脚本自己的随机（FGameTestFlowContext::Random）也用它，没写就按时间。 */
+	/** 这次的种子（GameTestDeterminism::ApplySeed 定）：脚本自己的随机（FGameTestFlowContext::Random）从它出发，进报告的 seed。 */
 	TOptional<int32> RandomSeed;
+	/** 种子是固定的（gt.run seed 或运行配置 randomSeed，引擎全局随机也用了它）；false = 按时间现生成的。 */
+	bool bSeedFixed = false;
+	/** 运行配置的 timeScale（2.13.0）：1 = 不改。进报告。 */
+	float TimeScale = 1.0f;
 	/** 这次的 PIE 计划（2.10.0，进报告的 `pie`）；不管 PIE 时为空。 */
 	TSharedPtr<FJsonObject> Pie;
 	/** 步骤执行期间出现 Lua 报错就判这一步失败（2.10.0，运行配置 scriptErrors=fail）；默认只记进 payload。 */

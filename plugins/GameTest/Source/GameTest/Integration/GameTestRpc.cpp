@@ -426,6 +426,18 @@ namespace
 			ToRun.bIgnoreSkipIf = bIgnoreSkipIf;
 		}
 
+		// 用同一种子重跑（2.13.0）：报告里的 seed 原样传回来
+		if (Args.IsValid() && Args->HasField(TEXT("seed")))
+		{
+			double SeedNumber = 0.0;
+			if (!Args->TryGetNumberField(TEXT("seed"), SeedNumber) || SeedNumber != FMath::FloorToDouble(SeedNumber))
+			{
+				Error = TEXT("seed 要写整数（报告里的 seed 原样传回来）");
+				return false;
+			}
+			ToRun.Seed = static_cast<int32>(SeedNumber);
+		}
+
 		FString RunId;
 		TSharedPtr<FJsonObject> Result;
 		if (!Subsystem->BeginScenarioFileRun(ToRun, RunId, Result))

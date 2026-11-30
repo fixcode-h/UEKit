@@ -93,6 +93,8 @@ namespace GameTestBuiltin
 	void RegisterApiWait();
 	void RegisterApiRuntime();
 	void RegisterApiProject();
+	//~ run 观察者（Core/Run 的扩展点）
+	void RegisterObserverDeterminism();
 }
 
 void GameTestBuiltins::EnsureRegistered()
@@ -194,4 +196,7 @@ void GameTestBuiltins::EnsureRegistered()
 
 	//~ 深度检查
 	GameTestBuiltin::RegisterDeepChecks();
+
+	//~ run 观察者
+	GameTestBuiltin::RegisterObserverDeterminism();
 }

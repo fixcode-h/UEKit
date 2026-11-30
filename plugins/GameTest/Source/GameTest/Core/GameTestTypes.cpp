@@ -147,6 +147,18 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetObjectField(TEXT("pie"), Pie);
 	}
+	if (Seed.IsSet())
+	{
+		Json->SetNumberField(TEXT("seed"), Seed.GetValue());
+		if (bSeedFixed)
+		{
+			Json->SetBoolField(TEXT("seedFixed"), true);
+		}
+	}
+	if (!FMath::IsNearlyEqual(TimeScale, 1.0f))
+	{
+		Json->SetNumberField(TEXT("timeScale"), TimeScale);
+	}
 	if (Environment.Num() > 0)
 	{
 		Json->SetArrayField(TEXT("environment"), Environment);

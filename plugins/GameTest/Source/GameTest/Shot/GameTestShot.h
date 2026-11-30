@@ -31,5 +31,12 @@ public:
 	 * 截当前游戏视口（含 UMG；2.5.0 起只截视口，PIE 开在选中的视口里时不会把整个编辑器截进来）。
 	 * @param InAnnotateNodes 非空时按控件在视口里的位置画编号框，图例写进 OutPayload 的 boxes。
 	 */
+	/**
+	 * 只拿像素、不存盘（2.13.0，`shot.match` 比图用）：截当前游戏视口，像素是 BGRA（FColor），行优先。
+	 * OutOrigin 是截图左上角在 Slate 绝对坐标里的位置、OutScale 是「像素 / Slate 单位」：控件快照的 Position / Size 按
+	 * (Position - OutOrigin) * OutScale 换成截图里的像素矩形。
+	 */
+	static bool CapturePixels(UWorld* InWorld, TArray<FColor>& OutPixels, FIntPoint& OutSize, FVector2D& OutOrigin, float& OutScale, FString& OutMessage);
+
 	static bool CaptureGameWindow(UWorld* InWorld, const FString& InAbsolutePath, const TArray<TSharedPtr<FGameTestWidgetNode>>* InAnnotateNodes, FString& OutMessage, TSharedPtr<FJsonObject>& OutPayload);
 };

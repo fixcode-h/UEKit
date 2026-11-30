@@ -62,6 +62,8 @@ struct GAMETEST_API FGameTestScenarioRun
 	TSharedPtr<FJsonValue> SkipIf;
 	/** 这一次运行「全部照做」（`gt.run ignoreSkipIf`）：忽略所有跳过条件。 */
 	bool bIgnoreSkipIf = false;
+	/** 这一次用的种子（`gt.run seed`，2.13.0）：盖过运行配置的 randomSeed，「用同一种子重跑」传它。 */
+	TOptional<int32> Seed;
 };
 
 /**
