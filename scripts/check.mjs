@@ -122,6 +122,22 @@ for (const p of plugins) {
       fail(`${rel} 有 \`T x(U(*y));\` 这种写法，会被解析成函数声明：改成 T x{ U(*y) };`)
     // 格式串参数（见 printf-args.mjs）：5.8 编译期核对，对不上直接编不过
     if (/\.(h|cpp|inl)$/.test(f)) for (const issue of findPrintfIssues(text)) fail(`${rel} ${issue}`)
+    // 三元一边是 MakeShared（TSharedRef）一边是 nullptr，MSVC 找不到共同类型直接 C2446（GameTest 2.13.0 的 GameTestRunConfig.cpp）
+    if (/\?\s*MakeShared\w*<[^;]*?>\([^;]*?\)\s*:\s*nullptr|\?\s*nullptr\s*:\s*MakeShared/.test(text))
+      fail(`${rel} 三元表达式里 MakeShared 和 nullptr 放在两边：TSharedRef 不能转成 nullptr，改成 if / else，或写 TSharedPtr<T>(MakeShared<T>())`)
+    // 局部变量叫 LogXxx 会遮蔽引擎的同名日志类别（LogPath、LogTemp…），UE 把 C4459 当错误（GameTest 2.13.0 的 GameTestBaseline.cpp）
+    if (f.endsWith('.cpp') && /^\s+(const\s+)?(FString|FName|auto|bool|int32)\s+Log[A-Z]\w*\s*[=;]/m.test(text))
+      fail(`${rel} 有局部变量叫 Log 开头的名字：会遮蔽引擎的日志类别（C4459），换个名字`)
+    // UWidget 的成员函数里局部变量叫 Slot / WidgetTree 会遮蔽成员（C4458，GameTest 2.13.0 的 GameTestSelfTestScreen.cpp）
+    if (f.endsWith('.cpp')) {
+      let inMember = false
+      for (const [i, line] of text.split('\n').entries()) {
+        if (/^\S[^(]*\bU\w+::\w+\(/.test(line)) inMember = true
+        else if (/^\}/.test(line)) inMember = false
+        else if (inMember && /\bU\w*Slot\s*\*\s*Slot\s*=|\bUWidgetTree\s*\*\s*WidgetTree\s*=/.test(line))
+          fail(`${rel} 第 ${i + 1} 行局部变量叫 Slot / WidgetTree：在 U 类的成员函数里会遮蔽 UWidget 的成员（C4458），换个名字`)
+      }
+    }
     // 原始字符串内容里有 `)"` 会提前结束（见 raw-string.mjs）
     if (/\.(h|cpp|inl)$/.test(f)) for (const issue of findRawStringIssues(text)) fail(`${rel} ${issue}`)
     // CQTest 的测试类是 struct 定义，结尾少了分号时本文件报 C1004「意外的文件尾」，合并编译时还会连累下一个文件

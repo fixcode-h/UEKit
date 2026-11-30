@@ -35,10 +35,10 @@ namespace
 	{
 		UButton* Button = InTree.ConstructWidget<UButton>(UButton::StaticClass(), InName);
 		Button->AddChild(MakeSelfTestText(InTree, *FString::Printf(TEXT("%s_Label"), InName), InLabel));
-		if (UHorizontalBoxSlot* Slot = Cast<UHorizontalBoxSlot>(InRow.AddChild(Button)))
+		if (UHorizontalBoxSlot* ChildSlot = Cast<UHorizontalBoxSlot>(InRow.AddChild(Button)))
 		{
-			Slot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
-			Slot->SetVerticalAlignment(VAlign_Center);
+			ChildSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+			ChildSlot->SetVerticalAlignment(VAlign_Center);
 		}
 		return Button;
 	}
@@ -51,10 +51,10 @@ namespace
 		Popup->SetHorizontalAlignment(HAlign_Center);
 		Popup->SetVerticalAlignment(VAlign_Center);
 		Popup->SetVisibility(ESlateVisibility::Collapsed);
-		if (UOverlaySlot* Slot = InRoot.AddChildToOverlay(Popup))
+		if (UOverlaySlot* ChildSlot = InRoot.AddChildToOverlay(Popup))
 		{
-			Slot->SetHorizontalAlignment(HAlign_Fill);
-			Slot->SetVerticalAlignment(VAlign_Fill);
+			ChildSlot->SetHorizontalAlignment(HAlign_Fill);
+			ChildSlot->SetVerticalAlignment(VAlign_Fill);
 		}
 		UBorder* Box = InTree.ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("%s_Box"), InName));
 		Box->SetBrushColor(FLinearColor(0.12f, 0.14f, 0.2f, 1.f));
@@ -69,9 +69,9 @@ namespace
 UPanelWidget* UGameTestSelfTestScreen::AddRow(UVerticalBox* InParent, const TCHAR* InName)
 {
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), InName);
-	if (UVerticalBoxSlot* Slot = InParent->AddChildToVerticalBox(Row))
+	if (UVerticalBoxSlot* ChildSlot = InParent->AddChildToVerticalBox(Row))
 	{
-		Slot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		ChildSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 	}
 	return Row;
 }
@@ -87,10 +87,10 @@ TSharedRef<SWidget> UGameTestSelfTestScreen::RebuildWidget()
 		UBorder* Back = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Backdrop"));
 		Back->SetBrushColor(FLinearColor(0.05f, 0.06f, 0.08f, 0.96f));
 		Back->SetPadding(FMargin(40.f));
-		if (UOverlaySlot* Slot = Root->AddChildToOverlay(Back))
+		if (UOverlaySlot* ChildSlot = Root->AddChildToOverlay(Back))
 		{
-			Slot->SetHorizontalAlignment(HAlign_Fill);
-			Slot->SetVerticalAlignment(VAlign_Fill);
+			ChildSlot->SetHorizontalAlignment(HAlign_Fill);
+			ChildSlot->SetVerticalAlignment(VAlign_Fill);
 		}
 		UVerticalBox* Body = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Body"));
 		Back->AddChild(Body);

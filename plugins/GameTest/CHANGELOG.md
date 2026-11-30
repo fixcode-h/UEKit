@@ -2,6 +2,13 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.13.1
+
+> 修了 2.13.0 在 UE 5.9 上报的编译错误；改后还没在本地用 UE 完整编译验证过，编译有问题请反馈。
+
+### 修复
+- **UE 5.9 上编不过** — 运行设置里 `uiLint: true/false` 的解析（C2446）、比图基线日志的局部变量和引擎日志类别 `LogPath` 重名（C4459）、自测界面里局部变量和控件成员 `Slot` 重名（C4458）
+
 ## v2.13.0
 
 > 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口（按表跑、历史 30 次没有新用到的）：乱点和自测：`IPluginManager::FindPlugin`（找插件目录里的 SelfTest/）、`UUserWidget::SetIsFocusable` / `HasFocusedDescendants` / `SetKeyboardFocus`（自测界面接住 Esc）、`FRandomStream`；失败分诊和回放：`UWidgetTree::ForEachWidget`、`UPanelWidget::GetAllChildren`（附近对象）、`FImageUtils` 的 JPEG 压缩经原来的实时画面截法（失败前回放）、`FFileHelper::SaveArrayToFile`（写回放帧）；比图、性能、界面规范、种子和时间缩放：`FImageUtils::LoadImage`、`FImage::CopyTo` / `AsBGRA8`（读 PNG 基线，新依赖 ImageCore 模块）、`FInternationalization::GetCurrentLanguage`（基线按语言分）、`GGameThreadTime` / `GRenderThreadTime`（新依赖 RenderCore 模块）、`FApp::GetDeltaTime`、`FPlatformMemory::GetStats`、`SWidget::GetDesiredSize` / `GetClipping` / `GetParentWidget` / `Advanced_IsWindow`、`UGameplayStatics::SetGlobalTimeDilation`、`FMath::SRandInit`。
