@@ -358,8 +358,8 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 | 操作 | 参数 | 返回 |
 | --- | --- | --- |
-| `gt.run` | game-test.md「操作」里的参数 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停；`to` 也可以写段名 `setup`（预备段跑完停）/ `steps`（开始段跑完停，收尾段之前，现场留着），写的步骤找不到直接报错）、`through`（步骤 id：跑完这一步再暂停，含这一步；写开始段最后一步时停在收尾段之前）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false） | 同原来 |
-| `gt.debug` | `action`：`pause` / `resume` / `step`（单步：执行下一个节点后暂停；块算一个节点时用 `into: true` 进块）/ `breakpoints`（替换为 `ids`） | `state`（`running` / `paused` / `idle`）、`at`（暂停所在步骤 id 和路径）、`vars`（此刻变量，截到 4000 字） |
+| `gt.run` | game-test.md「操作」里的参数 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停；`to` 也可以写段名 `setup`（预备段跑完停）/ `steps`（开始段跑完停，收尾段之前，现场留着），写的步骤找不到直接报错）、`through`（步骤 id：跑完这一步再暂停，含这一步；写开始段最后一步时停在收尾段之前）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false；停住后可以 `gt.debug action=retry` 改了重试）、`rerunOnFail`（0–3，失败后原样再跑几次） | 同原来 |
+| `gt.debug` | `action`：`pause` / `resume` / `step`（单步：执行下一个节点后暂停；块算一个节点时用 `into: true` 进块）/ `breakpoints`（替换为 `ids`）/ `retry`（停在失败上时重做这一步；可带 `step` 换成新写法，见 game-test.md「失败停住后改了重试」） | `state`（`running` / `paused` / `idle`）、`at`（暂停所在步骤 id 和路径）、`vars`（此刻变量，截到 4000 字）、停在失败上时 `failure: {at, message}` |
 | `gt.step` | `step` 可以是块（`if` / `loop` / `group` / `call`…）、可带 `vars` / `params`、`objects`（同场景的 `objects`，值是引用或来源字符串） | 单步同 game-test.md「操作」；块：后台跑成临时 run，回 `runId` |
 | `gt.resolve` | game-test.md「操作」里的参数 + `conds: [{id?, cond}]`、`exprs: [{id?, expr}]`、`vars` | `conds: [{id, holds, parts: [{path, holds, actual, unresolved?}]}]`、`exprs: [{id, value?, type?, unresolved?, error?}]`。不等待、不稳住，只看这一刻 |
 | `gt.validate` | `scenario`（路径）或 `script`（整份 JSON）、`deep`（默认 true：查函数、引用、路径，需要编辑器或游戏进程） | `ok`、`errors` / `warnings`：`[{id?, path, code, message}]`、`checked: {steps, calls, functions, refs, paths, apis, objects}`。不开游戏也能跑（引用的部件查 WBP 资产的控件树，`@.X` / `@.F()` 查类的反射，op 查属性类型：`part_missing` / `prop_missing` / `fn_not_callable` / `op_type`） |
