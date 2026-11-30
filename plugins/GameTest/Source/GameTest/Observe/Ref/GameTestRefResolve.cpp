@@ -12,11 +12,13 @@
 #include "Observe/Ref/GameTestClassFilter.h"
 #include "Observe/Ref/GameTestIdentSuggest.h"
 #include "Observe/Ref/GameTestPropPath.h"
+#include "Observe/Ref/GameTestScreenWalk.h"
 #include "Observe/Sources/GameTestObjectRoots.h"
 #include "Observe/Sources/GameTestPathText.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Widget.h"
 #include "Components/ActorComponent.h"
 #include "Components/ListView.h"
 #include "Dom/JsonObject.h"
@@ -44,35 +46,31 @@ namespace GameTestRefResolveImpl
 		OutResult.Error = InError;
 	}
 
-	/** 屏上的界面：每个视口根界面，以及它们树里嵌套的 UUserWidget（按树的顺序，深的在后）。 */
-	void CollectUserWidgets(UUserWidget* InWidget, const FGameTestClassFilter& InClass, int32 InDepth, TArray<FGameTestRefCandidate>& OutCandidates)
+	/**
+	 * 屏上的控件：从 InRoot 往下（GameTestScreenWalk，和 gt.tree、面板选对象看到的同一批），按树的顺序、深的在后。
+	 * 界面、嵌套界面、ListView 族和 DynamicEntryBox 显示出来的条目都算；类写普通控件（Button、TextBlock）时普通控件也算。
+	 * 条目带上数据对象、序号和容器，@item、:index、:selected 照 in: {obj, part} 时一样能读。bSkipRoot：只要 InRoot 下面的。
+	 */
+	void CollectWidgetsUnder(UWidget* InRoot, const FGameTestClassFilter& InClass, bool bSkipRoot, TArray<FGameTestRefCandidate>& OutCandidates)
 	{
-		if (InWidget == nullptr || InDepth > MaxDepth || OutCandidates.Num() >= MaxCandidates)
+		GameTestScreenWalk::Walk(InRoot, [&](const FGameTestScreenVisit& InVisit)
 		{
-			return;
-		}
-		if (InClass.Matches(InWidget))
-		{
-			FGameTestRefCandidate Candidate;
-			Candidate.Object = InWidget;
-			OutCandidates.Add(Candidate);
-		}
-		if (InWidget->WidgetTree == nullptr)
-		{
-			return;
-		}
-		TArray<UUserWidget*> Nested;
-		InWidget->WidgetTree->ForEachWidget([&Nested](UWidget* Widget)
-		{
-			if (UUserWidget* User = Cast<UUserWidget>(Widget))
+			if (OutCandidates.Num() >= MaxCandidates)
 			{
-				Nested.Add(User);
+				return false;
 			}
+			if ((bSkipRoot && InVisit.Widget == InRoot) || !IsLive(InVisit.Widget) || !InClass.Matches(InVisit.Widget))
+			{
+				return true;
+			}
+			FGameTestRefCandidate Candidate;
+			Candidate.Object = InVisit.Widget;
+			Candidate.Item = InVisit.Item;
+			Candidate.Index = InVisit.Index;
+			Candidate.Container = InVisit.Container;
+			OutCandidates.Add(Candidate);
+			return true;
 		});
-		for (UUserWidget* User : Nested)
-		{
-			CollectUserWidgets(User, InClass, InDepth + 1, OutCandidates);
-		}
 	}
 
 	void CollectScreen(UWorld* InWorld, const FGameTestClassFilter& InClass, TArray<FGameTestRefCandidate>& OutCandidates)
@@ -83,7 +81,7 @@ namespace GameTestRefResolveImpl
 		// 所以倒过来收：候选从最底层、最早加入的开始，many 的 first / last 直接取两头
 		for (int32 Index = Screens.Num() - 1; Index >= 0; --Index)
 		{
-			CollectUserWidgets(Screens[Index], InClass, 0, OutCandidates);
+			CollectWidgetsUnder(Screens[Index], InClass, false, OutCandidates);
 		}
 	}
 
@@ -255,10 +253,16 @@ namespace GameTestRefResolveImpl
 		}
 		if (InRef.In == EGameTestRefIn::Owner)
 		{
+			// 界面：它里面（含条目、嵌套界面）的控件，「父控件是谁」就这样写；只要某个容器的条目时写 part
+			if (UWidget* OuterWidget = Cast<UWidget>(Outer.Get()))
+			{
+				CollectWidgetsUnder(OuterWidget, InClass, true, OutCandidates);
+				return true;
+			}
 			AActor* Actor = Cast<AActor>(Outer.Get());
 			if (Actor == nullptr)
 			{
-				OutError = FString::Printf(TEXT("in.obj 找到的 %s 不是 Actor，没有组件；要找它里面的条目时写 part（容器部件名）"), *Outer.Get()->GetClass()->GetName());
+				OutError = FString::Printf(TEXT("in.obj 找到的 %s 不是界面也不是 Actor：界面找它里面的控件、Actor 找它的组件；要找某个容器的条目时写 part（容器部件名）"), *Outer.Get()->GetClass()->GetName());
 				OutCode = TEXT("ref_need_owner");
 				return false;
 			}
@@ -697,7 +701,8 @@ bool GameTestRefResolve::Collect(const FGameTestRef& InRef, FGameTestFlowContext
 		}
 		return true;
 	}
-	if (Class->IsChildOf(UUserWidget::StaticClass()))
+	// 界面和普通控件（Button、TextBlock……）都在屏上找：普通控件以前落到 TObjectIterator，连对象池里藏着的、别的世界的都收进来
+	if (Class->IsChildOf(UWidget::StaticClass()))
 	{
 		CollectScreen(World, Filter, OutCandidates);
 		return true;

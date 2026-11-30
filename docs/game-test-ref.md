@@ -29,11 +29,40 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`）都按这份�
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `class` | 是 | 类名或资源路径。`U`/`A` 前缀、`_C` 后缀可省（`WBP_Shop`、`WBP_Shop_C`、`/Game/UI/WBP_Shop` 等价）。**按继承认**，子类也算。界面只认直接或间接继承 `UUserWidget` 的。2.1.0 起也可以写 `lua:模块名`（`lua:UI.ShopPanel`，require 用的名字）= 绑定的 Lua 模块是它或它的子类（沿元表 `__index` 的 Lua 继承链）的 UObject；模块没加载（`package.loaded` 里没有）报 `lua_class_missing`，项目没有 UnLua 也报它 |
-| `in` | 否 | 在哪找。字符串：`screen`（屏上的界面，含游戏窗口弹出的子窗口）/ `world`（关卡里的 Actor）/ `lua`（2.1.0：绑了 UnLua 的 UObject，经 UELink `lua.objects`，不含类本身和已标记销毁的；2.2.0 起 `class` 是 `lua:` 类时还有这个类的**纯 Lua 实例**——Lua 框架自己 new 的、不绑 UObject 的表，经 UELink 2.20 的 `lua.instances`，见下）/ `all`（`TObjectIterator`，最后才用）/ 前三个的数组（2.1.0：`["screen", "lua"]` = 几处的并集，同一个对象只算一次、按数组顺序排；数组里有 `all` 或是空数组 = `all`；面板「都不选」写 `all`）/ `@来源.路径`（容器属性里的对象，来源同 game-test-script 4.3）。对象：`{"obj": 引用, "part": "容器部件"}`（另一个对象里某个容器控件的条目：ListView 族、Panel 子项、DynamicEntryBox、挂在 Slate 上的子界面）；`{"obj": 引用}` 且 `class` 是组件类时 = 那个 Actor 的组件。省略时按类推：`lua:` 类 → `lua`；UUserWidget 子类 → `screen`；AActor 子类 → `world`；子系统（`USubsystem` 子类）→ 直接取单例，`ident` 必须为空；UActorComponent 子类且没给 `in` → 校验报 `ref_need_owner` |
+| `in` | 否 | 在哪找。字符串：`screen`（屏上的控件，含游戏窗口弹出的子窗口；2.11.0 起和 `gt.tree`、面板选对象看到的同一批：界面、嵌套界面、ListView 族和 DynamicEntryBox 此刻显示出来的**条目控件**，类写普通控件时也包括 Button、TextBlock 这类普通控件，见 1.1）/ `world`（关卡里的 Actor）/ `lua`（2.1.0：绑了 UnLua 的 UObject，经 UELink `lua.objects`，不含类本身和已标记销毁的；2.2.0 起 `class` 是 `lua:` 类时还有这个类的**纯 Lua 实例**——Lua 框架自己 new 的、不绑 UObject 的表，经 UELink 2.20 的 `lua.instances`，见下）/ `all`（`TObjectIterator`，最后才用）/ 前三个的数组（2.1.0：`["screen", "lua"]` = 几处的并集，同一个对象只算一次、按数组顺序排；数组里有 `all` 或是空数组 = `all`；面板「都不选」写 `all`）/ `@来源.路径`（容器属性里的对象，来源同 game-test-script 4.3）。对象：`{"obj": 引用, "part": "容器部件"}`（另一个对象里某个容器控件的条目：ListView 族、Panel 子项、DynamicEntryBox、挂在 Slate 上的子界面）；`{"obj": 引用}`（不写 `part`）：引用是界面时（2.11.0）= 它里面的控件（含条目、嵌套界面，不含它自己），引用是 Actor 时 = 它的组件。省略时按类推：`lua:` 类 → `lua`；UUserWidget 子类和普通控件类（2.11.0 起，以前落到 `all`）→ `screen`；AActor 子类 → `world`；子系统（`USubsystem` 子类）→ 直接取单例，`ident` 必须为空；UActorComponent 子类且没给 `in` → 校验报 `ref_need_owner` |
 | `ident` | 否 | 唯一标识，数组，**每项都要满足**。每项是一个判断项（第 3 节），或一个条件组（3.5，2.1.6 起）。空 / 省略 = 只按类认 |
 | `many` | 否 | 过滤后还剩多个时：`error`（默认；运行配置 `refDefaults.many` 可改）/ `first`（排序固定：`world` 里关卡放置的在前，再按创建顺序；`screen` 按 ZOrder 从小到大、同 ZOrder 先加入的在前，即最底层）/ `last`（`screen`：最上层，ZOrder 最大、同 ZOrder 后加的在上；其余：最后一个）/ `nearest`（离 `near` 最近，`near` 省略 = 本地 Pawn；只在有世界位置的候选里挑，都没有位置时报 `ref_ambiguous`） |
 | `near` | 否 | `[x,y,z]` / `$var` / `@pawn` / 另一个引用 |
 | `client` | 否 | 多客户端时在哪个世界找（`server` 或序号）。2.0.0 只认字段、不生效：引用一律在步骤的世界里找 |
+
+### 1.1 按规则选控件（2.11.0）
+
+面板「选对象」在界面上挑出来的，和直接写的规则文本是**同一种东西**：类 + 在哪找 + 唯一标识组。选对象面板能看到的屏上控件，写成规则也都能找到（以前列表条目在面板里看得到、按规则却找不到，报 `ref_not_found`）。
+
+| 想按什么选 | 写法 |
+| --- | --- |
+| 类 | `class`（按继承认）。界面写 WBP 类；列表条目写条目的 WBP 类；普通控件写 `Button`、`TextBlock` 等 |
+| 父控件 / 在谁里面 | `in: {"obj": 界面引用}`：这个界面里面的（任意层，含条目）；`in: {"obj": 界面引用, "part": "容器部件"}`：只要这个容器的条目 |
+| 显示的文字 | 条目 / 界面：`{"prop": "@/TxtName:text", "op": "eq", "value": "铁剑"}`（子控件的字）；普通控件自己：`@:text` |
+| 设计器里的名字 | 有名字的用部件：`target: {obj, part: "BtnBuy"}`；普通控件当对象时 `{"prop": "@:name", "op": "eq", "value": "BtnBuy"}`（设计器名就是对象名；运行时生成的控件没有固定名字，别用） |
+| 第几个 | `{"prop": "@:index", "op": "eq", "value": 2}`（从 0 起；条目按数据顺序，面板子项按子项顺序。顺序会变时别用） |
+| 条目数据 | `@item.Data.ItemId`（ListView 族的数据对象）、`@item#cfgId`（数据对象绑的 Lua 表字段）、`@#cfgId`（条目控件绑的 Lua 表字段） |
+| 状态 | `@:selected`、`@:onScreen`、`@:enabled` 等（3.2） |
+| 几个条件一起 | `ident` 里平铺 = 都满足；`{"any": [...]}` = 任一（3.5） |
+
+```jsonc
+// 背包列表里名字是「铁剑」的那一格，点它的「装备」按钮
+{ "action": "click", "target": { "obj": { "class": "WBP_BagEntry", "in": { "obj": "bag" },
+    "ident": [ { "prop": "@/TxtName:text", "op": "eq", "value": "铁剑" } ] }, "part": "BtnEquip" } }
+
+// 弹窗里文字是「确定」的按钮（运行时生成、没有设计器名字）
+{ "action": "click", "target": { "class": "Button", "in": { "obj": { "class": "WBP_Confirm" } },
+    "ident": [ { "prop": "@:text", "op": "eq", "value": "确定" } ] } }
+```
+
+- 屏上只走**此刻显示出来**的条目控件：ListView 滚出屏的条目没有控件，要么先 `scroll`，要么写 `in: {obj, part: 列表}` 按 `@item` 认（这种写法会把没显示的条目滚出来）。
+- 普通控件类在整个屏上找时候选可能很多，最好配 `in: {obj: 界面}` 收窄。
+- 同一个 WBP 类既在界面里嵌着、又在列表里当条目时，按 `screen` 两边都会收到，靠 `in` 或 `ident` 区分（否则 `ref_ambiguous`）。
 
 **引用的三种写法**（凡是写引用的地方都接受）：
 
@@ -406,6 +435,7 @@ game-test-script 第 4 节的统一条件里，「一条判断」新增并**取�
 
 ## 12. 版本
 
+- GameTest 2.11.0：按规则选控件（1.1）：`in: screen` 收列表 / DynamicEntryBox 的条目控件和普通控件，`in: {obj: 界面}` 找界面里面的控件，普通控件类默认在屏上找。
 - GameTest 2.0.0：本文全部（实现和本文不同的地方已在对应小节写明：`obj.close` 的 `click` 只做代码点击、关闭方式同步做一次再跨帧核对、`gt.highlight` 不避开截图、`gt.props` 没有 `changing`、`gt.tree` 和引用的 `client` 没做、skipIf 不再自动把没生成的列表条目滚出来）。需要 UELink ≥ 2.12.0（不变）。
 - GameTest 2.1.6：`ident` 条件组（3.5）、判断项 `not`、路径里的函数带常量参数（3.1）、`gt.props` 的 `functions` 给带参数的 `path` 和 `args`。
 - GameTest 2.1.4：`gt.props` 的 `class` 模式给默认值。
