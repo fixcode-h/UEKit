@@ -262,7 +262,7 @@ namespace
 	}
 }
 
-namespace GGameTestRefs
+namespace GameTestRefs
 {
 	FGameTestValue EvalJson(const TSharedPtr<FJsonValue>& InJson, FGameTestFlowContext& InContext)
 	{
