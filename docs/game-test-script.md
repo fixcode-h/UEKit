@@ -1,51 +1,40 @@
-# GameTest 脚本（schemaVersion 3，1.9.0 起）
+# GameTest 脚本
 
-这份是 GameTest 脚本化的**协议**：场景格式 v3、统一条件、表达式、守护、调函数、对象定位、接口库和新增的 `/rpc` 操作。
+GameTest 脚本的**协议**：场景结构（三段、收尾）、块（如果 / 循环 / 调用 / 变量）、表达式、统一条件、守护、调函数、Lua 节点、接口库、运行配置、脚本相关的 `/rpc` 操作和错误码。
 GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、流程图、Agent 工具和技能）都按这份实现；改字段先改这里。
-平铺步骤、选择器、动作、录制这些 1.x 的内容仍以 [game-test.md](game-test.md) 为准，这里只写新增和变化。
-设计取舍见项目设计稿「GameTest 脚本化与流程图 · 定稿」。
-
-> **2.0.0（schemaVersion 4）、2.1.0（schemaVersion 5）改了这份协议里定位、判断、操作对象的部分，以 [game-test-ref.md](game-test-ref.md) 为准**：
-> - 场景只认 `schemaVersion: 5`，别的版本报 `schema_old`（不迁移，按新写法重写）。
-> - 属性路径是 v5（game-test-ref.md 3.1）：`@.X`、`@/部件.X`、`@/部件:状态`、`@#Lua字段`、`@item.X`、`@item#X`、`@:状态`；本文里的 `@self.X`、`@lua.X`、`:状态` 这些旧写法报 `path_old`（取值来源 `@pawn`、`@sub.X`、`@luaMod.X` 这类不是属性路径，不变）。
-> - 选择器字符串（`WBP_X:Root/Btn`、`$item>BtnClaim`）全部换成部件写法 `{"obj": 引用, "part": "部件名"}`（`selector_removed`）。
-> - 第 4.1 节按控件写的判断（`target` + `visible` / `text` / `field`…）换成 `{obj, prop, op, value}`（`cond_removed`），第 3 节的 `text(sel)` 这类函数换成 `prop(引用, "@/部件:状态")`（`expr_removed`）。
-> - 第 6 节 `invoke` → `obj.call`（`object` 改名 `obj`），`widget.close` / `widget.call` → `obj.close`，`find` → `obj.find`（`action_removed`）。
-> - 第 7 节对象定位器换成对象引用（`class` + `ident`），`objectKeys` → `identRules`，`object_not_found` / `object_ambiguous` 改名 `ref_not_found` / `ref_ambiguous`。
-> - `skipIf` 写 `{cond, also?, settleMs?, verify?, verifyTimeoutMs?}`；`set from` 的 `target` 是部件写法。
->
-> 下面各节在对应的地方标了「2.0.0」，没标的照旧。
+对象引用、部件、属性路径和判断项见 [game-test-ref.md](game-test-ref.md)；动作清单、UI 动作的执行、录制见 [game-test.md](game-test.md)。只写当前写法（schemaVersion 5），历史写法和迁移见 [game-test-history.md](game-test-history.md)。
 
 ## 1. 场景文件
 
 ```json
 {
   "kind": "gametest-scenario",
-  "schemaVersion": 3,
+  "schemaVersion": 5,
   "name": "每日福利",
   "tags": ["daily"],
   "params": { "account": { "default": "qa_01", "type": "string", "note": "登录用的账号" } },
   "vars": { "skipped": 0 },
-  "objects": { "shopNpc": { "class": "BP_ShopNpc_C", "key": { "NpcId": 1001 } } },
-  "guards": [ { "id": "g1", "name": "新手引导出现", "when": { "target": "WBP_Guide:.", "onScreen": true },
+  "objects": { "shopNpc": { "class": "BP_ShopNpc_C", "ident": [ { "prop": "@.NpcId", "op": "eq", "value": 1001 } ] } },
+  "guards": [ { "id": "g1", "name": "新手引导出现", "when": { "obj": { "class": "WBP_Guide" }, "prop": "@:onScreen", "op": "is", "value": true },
                 "do": [ { "action": "call", "script": "common/翻完引导" } ] } ],
   "setup": [ … ],
-  "steps": [ … ]
+  "steps": [ … ],
+  "teardown": [ … ]
 }
 ```
 
 | 字段 | 说明 |
 | --- | --- |
-| `schemaVersion` | `5`（2.1.0 起；2.0.x 是 `4`，1.9–1.11 是 `3`）。别的版本报 `schema_old`（不迁移）；比支持的高就拒绝并提示升级 |
+| `schemaVersion` | `5`。别的版本报 `schema_old`；比支持的高就拒绝并提示升级 |
 | `params` | 参数：`{名字: {default, type?, note?}}`。`type`：`string` / `int` / `float` / `bool` / `vector` / `object` / `any`（默认按 `default` 推断）。`gt.run params` 和 `call with` 传入 |
 | `vars` | 脚本变量初值：`{名字: 值}` |
-| `objects` | 对象引用：`{名字: 引用}`（2.0.0 起，game-test-ref.md 第 1、6 节；1.x 是第 7 节的定位器） |
+| `objects` | 对象引用：`{名字: 引用}`（game-test-ref.md 第 1、6 节） |
 | `guards` | 本脚本的守护（第 5 节） |
 | `setup`、`steps` | 步骤数组；`steps` 是主流程 |
-| `teardown`（2.7.0） | 收尾段，步骤数组。主流程跑完、中途失败（含守护处理不掉、`return`）、第一次按「停止」都会接着跑它，用来退出玩法、关界面、恢复状态，免得这一份失败把批量里后面几份带崩。规则见 1.3 节 |
+| `teardown` | 收尾段，步骤数组。主流程跑完、中途失败（含守护处理不掉、`return`）、第一次按「停止」都会接着跑它，用来退出玩法、关界面、恢复状态，免得这一份失败把批量里后面几份带崩。规则见 1.3 节 |
 
 **步骤 id**：每个步骤（含块里的）可以有 `id`（字母数字下划线，场景内唯一）。面板存盘时自动补（`s3`、`if1`、`loop2`、`g1`）。
-报告、历史、断点、`from` / `to` 都按 id；没有 id 的按路径（`steps.3.do.0.then.1`）。读 v1 / v2 时不补 id、不改文件。
+报告、历史、断点、`from` / `to` 都按 id；没有 id 的按路径（`steps.3.do.0.then.1`）。
 
 ### 1.1 引用
 
@@ -53,11 +42,11 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | --- | --- |
 | `$名字` | 参数或变量（先找变量，再找参数）。整个值就是 `$名字` 时保持原类型；嵌在字符串里时按文字替换（`"第 $i 页"`） |
 | `$名字.字段`、`$名字[0]` | 结构体、Map、数组、返回值的成员 |
-| `$item` | `loop each` 当前条目（2.0.0 起是条目控件这个对象）：部件写法里 `{"obj": "$item", "part": "BtnClaim"}`；值里 `$item.字段` |
-| `{"$obj": "名字"}` | `objects` 里的对象（运行时按引用找）；2.0.0 起写引用的地方直接写名字 |
+| `$item` | `loop each` 当前条目（条目控件这个对象）：部件写法里 `{"obj": "$item", "part": "BtnClaim"}`；值里 `$item.字段` |
+| `{"$obj": "名字"}` | `objects` 里的对象（运行时按引用找）；写引用的地方也可以直接写名字 |
 | `"=表达式"` | 以 `=` 开头的字符串是表达式（第 3 节）。要写真正以 `=` 开头的文字，写 `"\\=..."` |
 
-### 1.2 三段：预备 / 开始 / 结束（2.8.0；界面上 2026-11-30 前叫执行前 / 执行 / 执行后）
+### 1.2 三段：预备 / 开始 / 结束
 
 | 段 | 字段 | 放什么 | 失败算什么 |
 | --- | --- | --- | --- |
@@ -69,7 +58,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 - 记录和推送事件的 `calls`：这一步是在哪个 `call` 里跑的（外层到内层每个 call 步骤的 id，没写 id 用路径）；主脚本自己的步骤没有。子脚本步骤的 `path` 相对子脚本，要和 `calls` 一起认。
 - `gt.job` 的 `phase` / `phases` 见 game-test.md。
 
-### 1.3 收尾段（`teardown`，2.7.0）
+### 1.3 收尾段（`teardown`）
 
 - **什么时候跑**：主流程（`setup` + `steps`）结束后一定跑一遍，不管通过、失败还是 `return`；正在跑时按「停止」（`gt.stop`）也先跑收尾段再停，收尾段里再按一次停止就立刻结束。`from` / `to`、断点不影响：转去收尾段时清掉暂停状态，收尾段从头跑、不停在断点上。
 - **怎么转过去**：主流程里还没跑的步骤记 `skipped`（消息「未执行（…，转去跑收尾段）」），开着的块记失败、收掉作用域（`call` 进去的子脚本作用域一起退出），然后在主脚本的作用域里跑收尾段：`params`、`vars`、`objects` 都能用，变量是主流程跑到的值。
@@ -80,35 +69,35 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 ## 2. 块和新动作
 
-所有步骤共用的字段：`id`、`title`（节点名称，2.6.0 起：很短的一句中文说这一步做什么，画布节点、运行记录、报告、对话卡片先显示它）、`note`（详细说明：为什么这样做、要注意什么）、`onFail`（`stop` 默认 / `continue` / `retry`）+ `retries`、`timeoutMs`、`skipIf`（统一条件 + 原有 `also` / `verify`）、`guards`（只在这一块里生效）、`expectNoErrors`（这一步 / 这一块执行期间日志里出现 Error、Ensure、Lua 报错就算失败，默认 false）、`disabled`（true 时跳过，报告记 `disabled`）、`hooks`（附带 GM，2.3.0 起，见 2.1）。
+所有步骤共用的字段：`id`、`title`（节点名称：很短的一句中文说这一步做什么，画布节点、运行记录、报告、对话卡片先显示它）、`note`（详细说明：为什么这样做、要注意什么）、`onFail`（`stop` 默认 / `continue` / `retry`）+ `retries`、`timeoutMs`、`skipIf`（统一条件 + 原有 `also` / `verify`）、`guards`（只在这一块里生效）、`expectNoErrors`（这一步 / 这一块执行期间日志里出现 Error、Ensure、Lua 报错就算失败，默认 false）、`disabled`（true 时跳过，报告记 `disabled`）、`hooks`（附带 GM，见 2.1）。
 
 | `action` | 字段 | 说明 |
 | --- | --- | --- |
 | `group` | `name`, `do`, `recorded?`（录制产生的段，面板默认折叠） | 步骤段 |
 | `if` | `cond`, `then`, `elif: [{cond, then}]`, `else` | 从上往下第一条成立的走；都不成立走 `else`（可省）。`branch: "state"` 只是面板画成「按状态分支」的提示，执行一样 |
-| `loop` | 四选一：`until`（每轮做完看，成立就出）/ `while`（每轮开始前看）/ `times`（整数或 `$var`）/ `each`（容器，2.0.0 起写部件写法 `{obj, part}`）+ `as`（默认 `item`）或 `in`（数组或 `$var`，配 `as`）；`max`（最多几轮，0 或不写 = 不限（1.11.3 起；以前除 `times` 外必填），写正数时上限 1000000；不限时靠整块的 `timeoutMs` 或「停止」收住）、`gapMs`、`onMax`（`fail` 默认 / `continue`）、`do` | 循环变量 `$index`（从 0）。`each` 遍历容器条目，自动滚动沿用 1.7 |
+| `loop` | 四选一：`until`（每轮做完看，成立就出）/ `while`（每轮开始前看）/ `times`（整数或 `$var`）/ `each`（容器，部件写法 `{obj, part}`）+ `as`（默认 `item`）或 `in`（数组或 `$var`，配 `as`）；`max`（最多几轮，0 或不写 = 不限，写正数时上限 1000000；不限时靠整块的 `timeoutMs` 或「停止」收住）、`gapMs`、`onMax`（`fail` 默认 / `continue`）、`do` | 循环变量 `$index`（从 0）。`each` 遍历容器条目（没显示的条目会滚出来） |
 | `call` | `script`（相对场景根，`.json` 可省）、`with`（参数） | 子脚本自己的 `guards` 在调用期间生效、和外层叠加；自己的 `vars` 独立；最多嵌套 8 层；加载时查环。返回值：子脚本 `return` 带的 `value` 存进 `saveAs` |
-| `set` | `var`、`value`（值、`$ref`、表达式）；或 `from: {target, read: "text"/"number"/"visible"/"enabled"/"exists"/"checked"/"count"/"onScreen"}`（2.0.0 起 `target` 是部件写法，按 `prop(引用, "@/部件:状态")` 读） | 没在 `vars` 里声明的变量第一次 `set` 时创建 |
-| `obj.call`（2.0.0 前是 `invoke`） | `obj`, `part`, `function`, `args`, `saveAs`, `expect` | 调函数（第 6 节） |
+| `set` | `var`、`value`（值、`$ref`、表达式）；或 `from: {target, read: "text"/"number"/"visible"/"enabled"/"exists"/"checked"/"count"/"onScreen"}`（`target` 是部件写法，按 `prop(引用, "@/部件:状态")` 读） | 没在 `vars` 里声明的变量第一次 `set` 时创建 |
+| `obj.call` | `obj`, `part`, `function`, `args`, `saveAs`, `expect` | 调函数（第 6 节） |
 | `api` | `api`, `args`, `saveAs`, `expect`, `client` | 调接口库里的接口（第 8 节） |
 | `break` / `continue` | `cond?` | 出最内层循环 / 进下一轮 |
 | `return` | `cond?`, `value?` | 结束当前脚本（被 `call` 时回到调用处） |
 | `fail` | `message`（可用表达式） | 主动失败 |
-| `gm.run`（2.3.0） | `gm: {kind, name}`、`args`、`run` | 执行一条 Agent 面板的 GM（C++ / Lua / 控制台 / 自定义 GM / 宏）：`run` 里一般是 `api Gm.Run`、`api Gm.Lua`、`console`、`obj.call`。GameTest 不读面板的 gm.json：面板存盘、运行前按 GM 库把它展开成步骤写进 `run`，这里只跑 `run`；`gm` 记是哪条（报告带 `payload.gm`）。`args` 在外层求值（可写 `$变量`、`= 表达式`），`run` 里按 `$参数名` 用，出了这一步看不到。缺 `run` 加载时报 `bad_type`。（`gm` 这个名字是控制台 GM 命令的叶子动作，所以叫 `gm.run`） |
-| `obj.do`（2.9.0） | `obj`、`part?`、`each?`、`ops`、`run` | 对象调用：对同一个对象依次调几个函数、读写几个字段（`ops`：`[{kind: "call", function, args, saveAs?, expect?} / {kind: "get", prop, saveAs} / {kind: "set", prop, value}]`）。和 `gm.run` 一样，面板存盘、运行前把 `ops` 展开成 `obj.call` / `obj.set` / `set` 步骤写进 `run`，这里只跑 `run`；缺 `run` 加载时报 `bad_type`。只调项目实际的业务接口，不为测试另写接口 |
-| `lua`（2.9.0） | `code`、`args?`、`lib?`、`saveAs?`、`expect?` | 跑一段写在节点里的 Lua（第 6.1 节）。代码存在脚本 JSON 里，**不存成 .lua 文件** |
-| `luafn`（2.9.0） | `fn`、`args?`、`lib`、`saveAs?`、`expect?` | 调面板函数库里的一个函数（第 6.1 节） |
-| `obj.close`（2.0.0 起，取代 `widget.close` / `widget.call`） | `obj`, `how`, `verify`, `verifyMs` | 关界面 / 对象，见 game-test-ref.md 5.2 |
-| `obj.find` / `obj.wait` / `obj.set`（2.0.0 起） | 见 game-test-ref.md 5.3 | |
-| `assert` | `expr` / `cond` | `cond` 是统一条件；`expr` 是表达式（2.0.0 起按控件写的判断字段删掉） |
-| `wait` | 原有字段 + `until: "cond"` + `cond` | 等到统一条件成立（2.0.0 起 `until: widget / widgetGone` 删掉） |
+| `gm.run` | `gm: {kind, name}`、`args`、`run` | 执行一条 Agent 面板的 GM（C++ / Lua / 控制台 / 自定义 GM / 宏）：`run` 里一般是 `api Gm.Run`、`api Gm.Lua`、`console`、`obj.call`。GameTest 不读面板的 gm.json：面板存盘、运行前按 GM 库把它展开成步骤写进 `run`，这里只跑 `run`；`gm` 记是哪条（报告带 `payload.gm`）。`args` 在外层求值（可写 `$变量`、`= 表达式`），`run` 里按 `$参数名` 用，出了这一步看不到。缺 `run` 加载时报 `bad_type`。（`gm` 这个名字是控制台 GM 命令的叶子动作，所以叫 `gm.run`） |
+| `obj.do` | `obj`、`part?`、`each?`、`ops`、`run` | 对象调用：对同一个对象依次调几个函数、读写几个字段（`ops`：`[{kind: "call", function, args, saveAs?, expect?} / {kind: "get", prop, saveAs} / {kind: "set", prop, value}]`）。和 `gm.run` 一样，面板存盘、运行前把 `ops` 展开成 `obj.call` / `obj.set` / `set` 步骤写进 `run`，这里只跑 `run`；缺 `run` 加载时报 `bad_type`。只调项目实际的业务接口，不为测试另写接口 |
+| `lua` | `code`、`args?`、`lib?`、`saveAs?`、`expect?` | 跑一段写在节点里的 Lua（第 6.1 节）。代码存在脚本 JSON 里，**不存成 .lua 文件** |
+| `luafn` | `fn`、`args?`、`lib`、`saveAs?`、`expect?` | 调面板函数库里的一个函数（第 6.1 节） |
+| `obj.close` | `obj`, `how`, `verify`, `verifyMs` | 关界面 / 对象，见 game-test-ref.md 5.2 |
+| `obj.find` / `obj.wait` / `obj.set` | 见 game-test-ref.md 5.3 | |
+| `assert` | `expr` / `cond` | `cond` 是统一条件；`expr` 是表达式 |
+| `wait` | 原有字段 + `until: "cond"` + `cond` | 等到统一条件成立 |
 
 - 块里的超时：`timeoutMs` 写在块上是整块的总时限；块里的每步各自的等待时限不变。
-- `timeoutMs` 写 0 = 不限时（1.11.3 起）：叶子步骤一直等到成立或被「停止」，块不设总时限；不写才用默认（`DefaultStepTimeoutMs` / 动作自己的默认）。
+- `timeoutMs` 写 0 = 不限时：叶子步骤一直等到成立或被「停止」，块不设总时限；不写才用默认（`DefaultStepTimeoutMs` / 动作自己的默认）。
 - `onFail: retry` 写在块上是整块重做（从块的第一步开始）。
 - 校验：未知字段、未知动作、`call` 找不到 / 成环、`$变量` 未定义、`id` 重复都在加载和 `gt.validate` 时报出来。
 
-### 2.1 附带 GM（`hooks`，2.3.0）
+### 2.1 附带 GM（`hooks`）
 
 任何步骤（叶子或块）都可以带 `hooks: {before?, after?, fail?}`，每组是步骤列表（面板写的是 `gm.run`，别的步骤也认）：
 
@@ -129,7 +118,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 | 函数 | 说明 |
 | --- | --- |
-| `prop(引用, "属性路径")` | 2.0.0 起：对象的属性或算出状态（`prop("shop", "@TxtGold:text")`、`prop($item, ":selected")`）。1.x 的 `text(sel)` `number(sel)` `visible(sel)` `enabled(sel)` `exists(sel)` `onScreen(sel)` `checked(sel)` `count(sel)` 报 `expr_removed`，按提示改成 `prop` |
+| `prop(引用, "属性路径")` | 对象的属性或算出状态（`prop("shop", "@/TxtGold:text")`、`prop($item, "@:selected")`） |
 | `len(x)` `str(x)` `num(x)` `int(x)` `bool(x)` | 长度、类型转换 |
 | `round(x, n?)` `floor(x)` `ceil(x)` `abs(x)` `min(…)` `max(…)` `clamp(x, a, b)` | 数值 |
 | `contains(a, b)` `startsWith(a, b)` `endsWith(a, b)` `lower(s)` `upper(s)` `trim(s)` `replace(s, a, b)` `split(s, sep)` `join(arr, sep)` `format(fmt, …)`（`{0}` `{1}`） | 文字 |
@@ -150,23 +139,19 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
   "settleMs": 300, "elseSettleMs": 1000 }
 ```
 
-`all` / `any` / `not` 任意嵌套；只有一条判断时不用包。`if`、`loop until/while`、`wait until:"cond"`、守护 `when`、`skipIf`、`assert cond`、`invoke expect` 都用它。
-旧的条件对象（1.6 起的 `exists` / `visible` / `field` / `any` …）2.0.0 起报 `cond_removed`，改写成对象判断。
+`all` / `any` / `not` 任意嵌套；只有一条判断时不用包。`if`、`loop until/while`、`wait until:"cond"`、守护 `when`、`skipIf`、`assert cond`、`obj.call expect` 都用它。
 
 ### 4.1 判断
 
 | 看什么 | 写法 |
 | --- | --- |
-| 对象的属性或状态（2.0.0 起取代下面三行） | `{obj: 引用, prop: "@/部件:状态" / "@:onScreen" / "@.X", op, value}`，见 game-test-ref.md 第 3、4 节 |
-| ~~界面在不在屏上~~（1.x） | `target`（界面选择器 `WBP_X:.`）+ `onScreen: true/false` → 2.1.0：`{obj, prop: "@:onScreen", op: "is", value}` |
-| ~~控件~~（1.x） | `target` + `exists` / `visible` / `enabled` / `checked` / `selected` / `text` / `textContains` / `textLike` / `textMatches` / `image` / `count` → 2.1.0：`prop` 写 `@/部件:exists` / `@/部件:shown` / `@/部件:text`… |
-| ~~文字里的数字、控件的字段~~（1.x） | `target` + `number` / `field` → 2.1.0：`prop` 写 `@/部件:text`（数字用 `expr: "num(prop(…)) > 3"`）/ `@.X` |
+| 对象的属性或状态（界面在不在屏上、控件文字、勾选、字段……） | `{obj: 引用, prop: "@/部件:状态" / "@:onScreen" / "@.X", op, value}`，见 game-test-ref.md 第 3、4 节 |
 | 代码变量 | `value: "@来源.路径"` + 比较 |
 | 脚本变量 | `value: "$var"` + 比较 |
 | 接口 | `api` + `args` + 比较（只读接口） |
 | 表达式 | `expr` |
 | 附近的 Actor | `actorNear`（同 wait 谓词） |
-| 对象在某个位置（2.10.0） | `at: {obj: 引用, point: [x,y,z], tol: 10, base: "feet" / "center", axes: "xyz" / "xy"}`：`feet`（默认）按胶囊底部比，摆位、传送后直接断言实际坐标，不靠日志猜；引用命中多个对象（同一个 NPC 可能有带模型的和纯逻辑的两个 Actor，看业务）时报告里列出每个的位置和距离 |
+| 对象在某个位置 | `at: {obj: 引用, point: [x,y,z], tol: 10, base: "feet" / "center", axes: "xyz" / "xy"}`：`feet`（默认）按胶囊底部比，摆位、传送后直接断言实际坐标，不靠日志猜；引用命中多个对象（同一个 NPC 可能有带模型的和纯逻辑的两个 Actor，看业务）时报告里列出每个的位置和距离 |
 | 常用名 | `alias: "名字"` + 比较（展开成 `_vars.json` 里的定义） |
 
 比较：`equals` / `ne` / `gt` / `gte` / `lt` / `lte` / `in: [..]` / `contains` / `matches`（正则）；没写比较时，`value` / `api` / `field` 按真值算（非 0、非空、true）。
@@ -175,7 +160,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 - `settleMs`（默认 300）：连续成立这么久才算成立。写在条件根上，对整棵树算。
 - `elseSettleMs`（默认 1000）：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
-- 反面判断（`:exists` / `:shown` / `:onScreen` 为 false）只在它所在的对象已经找到时才算数（同 skipIf 规则）；对象层的 `:exists false` 在对象找不到时就是成立（2.0.0）。
+- 反面判断（`:exists` / `:shown` / `:onScreen` 为 false）只在它所在的对象已经找到时才算数（同 skipIf 规则）；对象层的 `@:exists` 为 false 在对象找不到时就是成立。
 - 读不到（对象不在、字段不存在）：这条判断不成立，报告里 `unresolved: 原因`。
 
 ### 4.3 取值来源
@@ -185,27 +170,26 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `@gi` / `@gs` / `@gm` / `@ps` / `@pc` / `@pawn` / `@hud` | GameInstance、GameState、GameMode（只有服务器 / 单机）、本地 PlayerState、PlayerController、Pawn、HUD |
 | `@sub.<类名>` | 子系统（GameInstance / World / LocalPlayer / Engine，按类名找，`U` 前缀可省） |
 | `@actor[tag=X]` / `@actor[class=BP_X]` / `@actor[name=大纲名]` | 世界里唯一命中的 Actor（多个时报错并列出） |
-| `@obj.<名字>` | `objects` 里的对象（2.0.0 起按引用找） |
+| `@obj.<名字>` | `objects` 里的对象（按引用找） |
 | `@luaMod.<require 路径>` | Lua 模块表（`require` 过的；没加载不主动 require，读不到） |
 | `@luaG.<名字>` | Lua 全局变量 |
 | `@cvar.<名字>` | 控制台变量 |
 | `$var` | 变量里的对象 |
-
-| `@events.<名字>`（2.10.0） | `events.watch` 记下的事件：`{count, seq, counts, last}`，`@events.X.count >= 1` 判断「事件触发过」 |
+| `@events.<名字>` | `events.watch` 记下的事件：`{count, seq, counts, last}`，`@events.X.count >= 1` 判断「事件触发过」 |
 
 路径：`.成员`、`[下标]`、`["Map 键"]`；UObject 走反射（`FProperty`，结构体、数组、Set、Map、对象引用、软引用不加载），Lua 表走 UnLua（按项目里的 UnLua 头选接口，二次开发版）。
-`.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。Lua 表上的方法写 `:Fn(参数)`（2.10.0，`@luaMod.Mgr.Inst:GetCount()`，把前面的表当 self 传；只认 Lua 来源，UObject 上写冒号报错）。多客户端时判断和步骤可带 `client`。
+`.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。Lua 表上的方法写 `:Fn(参数)`（`@luaMod.Mgr.Inst:GetCount()`，把前面的表当 self 传；只认 Lua 来源，UObject 上写冒号报错）。多客户端时判断和步骤可带 `client`。
 
-### 4.4 等不到时尽早失败（`failFast`，2.10.0）
+### 4.4 等不到时尽早失败（`failFast`）
 
 `wait until=cond` 等的东西根本不存在（Lua 模块没加载、函数 / 字段 / 变量名写错、值一直是 nil）时，游戏能玩了 10 秒还是这样就直接失败，消息说「等不到：…多半是名字写错或没注册」，不干等到超时。对象还没生成不算（那是正常的「还要等」）。确实要等更久写 `failFast: 秒数`，不要这个行为写 `failFast: false`。
 
-### 4.5 盯事件（`events.watch`，2.10.0）
+### 4.5 盯事件（`events.watch`）
 
 ```json
-{ "action": "events.watch", "params": { "obj": "@sub.QuestSubsystem", "events": ["OnQuestFinished"], "as": "quest" } }
-{ "action": "events.watch", "params": { "log": ["碰杯成功", "LogCheers: finish"], "as": "cheers" } }
-{ "action": "assert", "params": { "cond": { "value": "@events.quest.count", "gte": 1 } } }
+{ "action": "events.watch", "obj": "@sub.QuestSubsystem", "events": ["OnQuestFinished"], "as": "quest" }
+{ "action": "events.watch", "log": ["碰杯成功", "LogCheers: finish"], "as": "cheers" }
+{ "action": "assert", "cond": { "value": "@events.quest.count", "gte": 1 } }
 ```
 
 - `obj` + `events`：绑对象上的多播委托（蓝图事件分发器、`DECLARE_DYNAMIC_MULTICAST_DELEGATE`），只记触发次数，不收参数；`log`：日志行里包含这些文字（不分大小写，不是正则）就记一次。两者可以一起写，记到同一个 `as` 下。
@@ -228,9 +212,9 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `do` | 步骤数组（任意步骤和块，常见 `call`、`obj.close`、`console`、`obj.call`） |
 | `check` | `beforeStep`（每步开始前）/ `whileWaiting`（等待中每 0.2 秒）/ `both`（默认） |
 | `after` | 处理完：`retry`（回到被打断的那一步重新开始等，默认）/ `skip`（那一步算跳过）/ `fail` |
-| `max` | 一次 run 里最多触发几次（默认 20），超过算失败；写 0 = 不限（1.11.3 起） |
+| `max` | 一次 run 里最多触发几次（默认 20），超过算失败；写 0 = 不限 |
 | `cooldownMs` | 两次触发的最短间隔（默认 1000） |
-| `unlessStepTargets` | 正在执行的那一步的 `target` / `toTarget` / `obj` 落在这个界面里时不触发（默认 true）。2.0.0 起按引用比：`when` 里对象判断的引用和步骤的引用一样时（内联的按类、命名的按名字）不触发；一边内联一边写名字时对不上 |
+| `unlessStepTargets` | 正在执行的那一步的 `target` / `toTarget` / `obj` 落在这个界面里时不触发（默认 true）。按引用比：`when` 里对象判断的引用和步骤的引用一样时（内联的按类、命名的按名字）不触发；一边内联一边写名字时对不上 |
 | `onFail` | `do` 失败时：`stop`（整个 run 失败，默认）/ `ignore`（记一条警告继续） |
 
 - 生效范围：`_settings.json` 的 `guards`（全局）+ 场景顶层 + 每层块的 `guards` + 正在被 `call` 的子脚本的，全部叠加。顺序：块内层 → 脚本 → 全局，同层按数组顺序。
@@ -240,34 +224,18 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 - 处理完核对：`do` 做完后再判断一次 `when`，还成立记 `stillThere`（`after` 照常），连续 3 次还成立算失败。
 - 报告：步骤 `payload.guards: [{id, name, at: "beforeStep"/"waiting", ms, steps, ok, message?}]`；run 的 `guards: {id: 次数}`；推送 `gt.flow phase=guard`。
 
-### 5.1 取代阻挡界面
+### 5.1 从 `blockers` 改过来
 
-1.9.0 读到 `_settings.json` 里只有 `blockers` 时一次性改写成 `guards`，原文件存成 `_settings.json.bak`（已存在就 `.bak.1`…），写回后日志记一条；文件写不了（只读、P4 没签出）时这次按改写后的跑，下次再试。
-`blockers` 和 `guards` 同时出现（改写后又被旧工具写回了 `blockers`）时报错：「blockers 已改成 guards，见 docs/game-test-script.md 第 5.1 节」。
-`gt.config` 写回时保留文件里它不认识的字段（`api`、`objectKeys`…）。
+旧的运行配置 `blockers`（阻挡界面）读到时一次性改写成 `guards`，对照表见 [game-test-history.md](game-test-history.md)。`blockers` 和 `guards` 同时出现时报错。`gt.config` 写回时保留文件里它不认识的字段。
 
-| `blockers[]` | `guards[]` |
-| --- | --- |
-| `widget: "WBP_X"` | `when: {"obj": {"class": "WBP_X"}, "prop": "@:onScreen", "op": "is", "value": true}`（2.1.0 起的路径写法） |
-| `delayMs` | `when.settleMs` |
-| `action: "close"` | `do: [{"action": "obj.close", "obj": {"class": "WBP_X"}, "how": [{"by": "remove"}]}]` |
-| `action: "call"` + `function` | `do: [{"action": "obj.close", "obj": {"class": "WBP_X"}, "how": [{"by": "call", "function": "…"}]}]` |
-| `action: "command"` + `command` | `do: [{"action": "console", "command": "…"}]` |
-| `name` | `name`；`id` 按 `b1`、`b2` 补 |
-| 处理同一实例只一次 | `cooldownMs` + 处理完核对 |
-
-`payload.blockers` 不再写，改成 `payload.guards`。
-
-## 6. 调函数（`invoke`，2.0.0 起是 `obj.call`）
-
-> 2.0.0：动作名 `obj.call`，`object` 改名 `obj`（写引用，或下面的来源字符串 `@sub.X` / `@luaMod.X`）；`part` 调部件上的函数；`{"target": …}`、`{"$obj": …}` 写法去掉（直接写引用）。参数类型、返回、`expect` 照旧，UObject 参数的 `{"target": "…"}` 改成部件写法。报告仍是 `payload.invoke`。
+## 6. 调函数（`obj.call`）
 
 ```json
-{ "action": "invoke", "object": "@sub.UQuestSubsystem", "function": "AcceptQuest",
+{ "action": "obj.call", "obj": "@sub.UQuestSubsystem", "function": "AcceptQuest",
   "args": { "QuestId": "$questId", "bForce": false }, "saveAs": "ok", "expect": { "equals": true } }
 ```
 
-- `object`：第 4.3 节的来源、`{"target": "WBP_Bag:."}`（界面）、`{"$obj": "名字"}`、`$var`、`@luaMod.路径`（模块表，`function` 是模块上的函数）、`@lua` 配 `target`（界面绑的 Lua 实例）。省略 `object` 且 `function` 写成 `类名.函数` 时调静态函数（蓝图函数库、`static UFUNCTION`）。
+- `obj`：引用（`objects` 里的名字、内联引用、`$var`），或第 4.3 节的来源字符串（`@sub.X`、`@luaMod.路径`：模块表，`function` 是模块上的函数）；`part` 调部件上的函数。省略 `obj` 且 `function` 写成 `类名.函数` 时调静态函数（蓝图函数库、`static UFUNCTION`）。`each: true` 时引用命中几个就每个都调（见 game-test-ref.md 5.3）。
 - 能调的：`BlueprintCallable`、`BlueprintPure`、`Exec`（含 CheatManager）UFUNCTION；Lua 表上的函数（`_settings.json` `allowLuaInvoke`，默认 true）。私有、`DevelopmentOnly` 在 Shipping、编辑器专用函数在游戏进程里报 `fn_not_callable`。
 - `WorldContextObject` / `meta=(WorldContext=…)` 参数自动填当前世界。
 - `args` 按参数名给（Lua 函数按顺序，也可以给数组）。参数类型：
@@ -279,14 +247,14 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | 结构体（字段都可构造：FVector、FRotator、FVector2D、FLinearColor、FColor、FTransform、FGameplayTag、FGameplayTagContainer、项目 USTRUCT） | JSON 对象（`FJsonObjectConverter`）或引擎文本 `"(X=1,Y=2,Z=3)"`（`ImportText`）；FGameplayTag 写 `"Tag.A.B"` |
 | 数组 / Set / Map（元素是上面这些） | JSON 数组 / 对象 |
 | 资产、类、软引用 | 路径字符串（`/Game/…`），类写类名或路径 |
-| UObject（Actor、组件、界面、数据对象） | 只能是能重新找到的：`{"$obj": "名字"}`、`$var`（这次运行里拿到的对象）、`{"target": "…"}`（界面 / 控件）、`@来源` |
+| UObject（Actor、组件、界面、数据对象） | 只能是能重新找到的：`objects` 里的名字 / `{"$obj": "名字"}`、内联引用、部件写法 `{obj, part}`、`$var`（这次运行里拿到的对象）、`@来源` |
 | 委托、接口（`TScriptInterface`）、原始指针、`out` 的复杂引用 | 不支持：`gt.vars` 里标 `callable: false` + `why` |
 
-- 返回：`saveAs` 存返回值；有输出参数时存成 `{ReturnValue, 参数名…}`。`expect` 是统一条件，对返回值判断（判断里不写 `target` / `value` 时就是看返回值本身）。
-- 报告：`payload.invoke: {object, function, args, returned, ms}`（值超长截到 500 字）。
+- 返回：`saveAs` 存返回值；有输出参数时存成 `{ReturnValue, 参数名…}`。`expect` 是统一条件，对返回值判断（判断里不写 `obj` / `value` 时就是看返回值本身）。
+- 报告：`payload.invoke: {object, function, args, returned, value, ms}`（`returned` 是显示文字，超长截到 500 字；`value` 是带类型的返回值）。
 - 实现：参数打包和 `ProcessEvent` 复用 UELink 调函数（`ue.call`）同一份代码。
 
-### 6.1 Lua 代码节点和函数库（`lua` / `luafn`，2.9.0）
+### 6.1 Lua 代码节点和函数库（`lua` / `luafn`）
 
 测试用的 Lua **只写在节点里或面板的函数库里**，不往游戏项目里加 .lua 文件，也不存成 .lua 文件（用户 2026-11-28 定）。能用「执行 GM」「对象调用」做到的先用它们，最后才写 Lua。
 
@@ -306,25 +274,9 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 - 开关：`_settings.json` `allowLuaInvoke` 为 false 时报 `lua_disabled`。只在游戏或编辑器世界里跑，没有世界报 `engine_unavailable`。
 - 实现：经 UELink 的 `lua.exec`（不改 UELink），GameTest 把代码包一层：建环境、`load` 时设好代码块名字、把返回值编成 JSON。
 
-## 7. 对象定位器（2.0.0 起换成对象引用）
+## 7. 对象引用
 
-> 2.0.0：`objects` 的值、`gt.vars scope=object` 的参数都是对象引用（game-test-ref.md 第 1 节：`class` + `in` + `ident` + `many` + `near`）。`key` → `ident: [{prop: "@.路径", op: "eq", value}]`（2.1.0 路径写法），`component` → 另起一个 `in: {obj: Actor 引用}` 的组件引用，`in: "world" / "widgets"` → 按类自动（UUserWidget 在屏上找，Actor 在世界里找）。下面是 1.x 的写法，留作迁移参考。
-
-```json
-{ "class": "BP_ShopNpc_C", "in": "world", "key": { "NpcId": 1001 }, "component": null, "near": null, "client": 0 }
-```
-
-| 字段 | 说明 |
-| --- | --- |
-| `class` | 类名（`BP_X_C`、`ANpc`、`U` / `A` 前缀可省）或路径；子类也算 |
-| `in` | `world`（默认：关卡里的 Actor）/ `widgets`（屏上的界面）/ 来源路径（`@sub.UQuestSubsystem.ActiveQuests`：容器属性里的对象）/ `all`（`TObjectIterator`，最后才用） |
-| `key` | `{路径: 值}`，都要等于（`$var`、表达式可用）；路径同第 4.3 节，Lua 字段写 `@lua.id` |
-| `component` | 在找到的 Actor 上再取组件（类名或名字） |
-| `near` | `[x, y, z]` 或 `$var` 或 `@pawn`：多个时取最近的 |
-
-- 解析：按 `in` + `class` 找候选，按 `key` 过滤。0 个：等到超时（受步骤的 `timeoutMs`）。1 个：用它。多个：有 `near` 取最近；没 `key` 取**第一个**（排序固定：关卡里放的在前，再按名字），报告标 `byFirst: true`；有 `key` 还多个报 `object_ambiguous`，列出每个候选的标识值。
-- `_settings.json` 的 `objectKeys: [{class, by: [路径…]}]`：抓这一类时默认勾这些。
-- 报告：`payload.object: {name?, class, picked, by, byFirst?}`。
+`objects` 的值、`gt.vars scope=object` 的参数、接口库里的 `loc` 都是对象引用（类 + 在哪找 + 唯一标识组），见 [game-test-ref.md](game-test-ref.md) 第 1 节。
 
 ## 8. 接口库
 
@@ -332,23 +284,23 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 ### 8.1 自带接口
 
-参数写法：`obj` 指对象（第 6 节 UObject 写法任一种），`sel` 指控件选择器，`cls` 指类名，`loc` 指定位器或类名。✓ = 只读（能当条件、能进表达式）。
+参数写法：`obj` 指对象（第 6 节 UObject 写法任一种），`sel` 指部件写法或引用（`shop`、`{obj: shop, part: BtnBuy}`、`WBP_Shop`），`cls` 指类名，`loc` 指对象引用或类名。✓ = 只读（能当条件、能进表达式）。
 
 | 分类 | 接口 | 只读 | 说明 |
 | --- | --- | --- | --- |
-| 对象 | `Object.Find(loc)` → obj | ✓ | 第 7 节规则；找不到等到超时 |
+| 对象 | `Object.Find(loc)` → obj | ✓ | 按引用规则；找不到等到超时 |
 | | `Object.FindAll(loc)` → [obj] | ✓ | 不等待 |
 | | `Object.Count(loc)` → int、`Object.Exists(loc)` → bool | ✓ | 不等待 |
 | | `Object.IsValid(obj)` → bool、`Object.Class(obj)` → string、`Object.Name(obj)` → string、`Object.IsA(obj, cls)` → bool | ✓ | |
-| | `Object.Get(obj, path)` → 值 | ✓ | 反射或 `@lua.` |
+| | `Object.Get(obj, path)` → 值 | ✓ | 反射或 Lua 字段（属性路径 game-test-ref.md 3.1） |
 | | `Object.Set(obj, path, value)` | | 只许可构造的值类型；网络同步属性在服务器改（`client` 指定） |
-| | `Object.Call(obj, fn, args)` → 值 | 看函数 | 等于 `invoke` |
+| | `Object.Call(obj, fn, args)` → 值 | 看函数 | 等于 `obj.call` |
 | 界面 | `Widget.IsShown(cls 或 sel)` → bool | ✓ | 按继承 UUserWidget 认，子类也算 |
 | | `Widget.Find(cls, key?)` → obj、`Widget.List()` → [{class, name, z, visible, obj}]、`Widget.Top()` → obj | ✓ | `Top` = 最上层可见、可交互的界面（按视口 ZOrder，再按创建先后）；`Find` 同类开了几个取最上面的 |
 | | `Widget.Focused()` → obj | ✓ | 当前键盘焦点所在控件 |
 | | `Widget.State(sel)` → {exists, visible, enabled, text, checked, selected} | ✓ | |
 | | `Widget.Text(sel)` → string、`Widget.Number(sel)` → number、`Widget.Items(sel)` → [obj]、`Widget.ItemCount(sel)` → int | ✓ | 条目含没滚到的（ListView 按数据对象） |
-| | `Widget.Close(sel)`、`Widget.CallFn(sel, fn)` | | 同 `widget.close` / `widget.call` |
+| | `Widget.Close(sel)`、`Widget.CallFn(sel, fn)` | | 关界面、调界面上的无参函数（步骤里用 `obj.close` / `obj.call`） |
 | | `Widget.InputMode()` → `game` / `ui` / `gameAndUi`、`Widget.CursorVisible()` → bool | ✓ | 判断现在键盘、鼠标在给谁（5.4 读不到输入模式本身：视口忽略输入算 `ui`，否则光标显示算 `gameAndUi`） |
 | 玩家 | `Player.Pawn(client?)` / `Player.Controller(client?)` / `Player.State(client?)` → obj | ✓ | |
 | | `Player.Location()` → vec、`Player.Rotation()` → rot | ✓ | |
@@ -375,92 +327,79 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | Lua | `Lua.Get(module, path)` → 值、`Lua.Global(name)` → 值、`Lua.Loaded(module)` → bool | ✓ | 模块按 require 路径；没加载的不主动加载 |
 | | `Lua.Call(module, fn, args)` → 值 | | 受 `allowLuaInvoke`；多个返回值给数组 |
 | | `Lua.Errors(since?)` → [{message, traceback, at}] | ✓ | 只 Lua 报错（含被 pcall 接住但打了日志的） |
-| GM（2.3.0） | `Gm.Run(name, args?, owner?)` → {output, …} | | 执行 C++ GM（Exec 函数、UAgentPanelGMLibrary 的函数），走 UELink 的 `gm.run`，和面板 GM 页一样；失败 `gm_failed` |
+| GM | `Gm.Run(name, args?, owner?)` → {output, …} | | 执行 C++ GM（Exec 函数、UAgentPanelGMLibrary 的函数），走 UELink 的 `gm.run`，和面板 GM 页一样；失败 `gm_failed` |
 | | `Gm.Lua(code, name?)` → {results, output} | | 执行 Lua GM（面板按扫描结果拼好的调用代码），走 UELink 的 `lua.exec`，受 `allowLuaInvoke`；失败 `gm_failed` |
 | 日志 | `Log.Mark()` → {log, lua} | | 记下日志和 Lua 报错的当前位置，给 `since` 用 |
 | | `Log.Contains(text, category?, since?)` → bool、`Log.Count(text, category?, since?)` → int、`Log.Errors(since?)` → [{category, verbosity, message}] | ✓ | `since` 省略 = 本次 run 开始；Errors 含 Error、Ensure、Lua 报错 |
 | 等待 | `Wait.Seconds(n)`、`Wait.Frames(n)`、`Wait.Until(cond, timeoutMs)`、`Wait.Loading(timeoutMs?)` | | `Loading`：等地图、流送关卡加载完，且没有异步加载中的包（`IsAsyncLoading`） |
 | 性能 | `Perf.Fps()` → float、`Perf.FrameMs()` → float、`Perf.MemoryMB()` → float | ✓ | 冒烟检查用 |
 | 随机 | `Random.Seed(n)` | | `FMath::RandInit` + Lua `math.randomseed`（有 Lua 时），让结果可复现 |
-| 截图 | `Screen.Shot(name?)` → path | | 同 `screenshot` 动作：只截游戏视口（含 UMG），2.5.0 起 PIE 开在选中的视口里也不会截进编辑器界面 |
+| 截图 | `Screen.Shot(name?)` → path | | 同 `screenshot` 动作：只截游戏视口（含 UMG），PIE 开在选中的视口里也不会截进编辑器界面 |
 
-现有动作（`click`、`key`、`type`、`move`、`drag`、`wait`、`assert`、`screenshot`、`console`、`gm`…）保持原样；面板把它们和接口一起列在节点面板里。
+动作（`click`、`key`、`type`、`move`、`drag`、`wait`、`assert`、`screenshot`、`console`…）见 game-test.md「动作」；面板把它们和接口一起列在节点面板里。
 
-### 8.2 项目接口（2.9.0 起停用）
+### 8.2 项目接口（不用）
 
-2.9.0 起不再认项目接口：不许为了测试专门写 C++ / Lua 接口（`Source/**/GameTestApi`、`GameTestApi/*.lua`），测试调项目实际的业务接口（用户 2026-11-28 定）。
+不为测试专门写 C++ / Lua 接口，测试调项目实际的业务接口：能用 GM 的用「执行 GM」（`gm.run`）；业务对象上的函数用「对象调用」（`obj.do`）；都不行再写节点内 Lua（`lua`）或面板函数库（`luafn`）。脚本里调 `项目.*` 接口报 `api_missing`。
 
-- 编辑器启动、编译后不再自动扫 C++ 项目接口；`gt.api.scan` 只留给面板迁移时列出旧接口。
-- 场景根的 `_api.json` 里还有接口时，`gt.api` 的 `loadError` 说明已停用、怎么改；脚本里调 `项目.*` 接口报 `api_missing`。
-- 改法：能用 GM 的用「执行 GM」；业务对象上的函数用「对象调用」（`obj.do`）；都不行再写节点内 Lua（`lua`）或面板函数库（`luafn`）。面板 UE 插件的「迁出测试接口」把旧的 Lua 接口搬进函数库。
-
-## 9. 运行配置新增（`_settings.json`）
+## 9. 运行配置（`_settings.json`，脚本相关的字段）
 
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
 | `guards` | `[]` | 全局守护 |
-| `api` | — | 项目接口文件夹，2.9.0 起不再用（见 8.2） |
-| `objectKeys` | — | 1.x：对象定位的默认标识。2.0.0 起读到报 `settings_old`，换成 `identRules` |
-| `identRules` / `closeRules` / `refDefaults` / `allowDestroy` | — | 2.0.0 起，见 game-test-ref.md 第 6 节 |
+| `identRules` / `closeRules` / `refDefaults` / `allowDestroy` | — | 见 game-test-ref.md 第 6 节 |
 | `allowLuaInvoke` | `true` | 步骤能调 Lua 函数、跑 `lua` / `luafn` 节点 |
 | `allowLuaInCond` | `false` | 条件、表达式能调 Lua 函数 |
 | `maxCallDepth` | `8` | `call` 最多嵌套 |
-| `blockers` | — | 已废弃，见 5.1 |
 
-场景根的 `_vars.json`：`{"常用名": 判断对象}`，条件里 `alias` 引用。
+场景根的 `_vars.json`：`{"常用名": 判断对象}`，条件里 `alias` 引用。其余运行配置（等待、点击方式、PIE、前置步骤、画面标注……）见 game-test.md「运行配置」。
 
-## 10. 操作（`/rpc`，新增和变化）
+## 10. 操作（`/rpc`，脚本相关）
 
 | 操作 | 参数 | 返回 |
 | --- | --- | --- |
-| `gt.run`（变化） | 原有 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停；2.10.0 起 `to` 也可以写段名 `setup`（预备段跑完停）/ `steps`（开始段跑完停，收尾段之前，现场留着），写的步骤找不到直接报错）、`through`（2.10.0，步骤 id：跑完这一步再暂停，含这一步；写开始段最后一步时停在收尾段之前）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false） | 同原来 |
+| `gt.run` | game-test.md「操作」里的参数 + `params`（对象）、`from` / `to`（步骤 id：从哪一步开始、跑到哪一步停下暂停；`to` 也可以写段名 `setup`（预备段跑完停）/ `steps`（开始段跑完停，收尾段之前，现场留着），写的步骤找不到直接报错）、`through`（步骤 id：跑完这一步再暂停，含这一步；写开始段最后一步时停在收尾段之前）、`breakpoints`（id 数组）、`pauseOnFail`（失败时暂停等人看，默认 false） | 同原来 |
 | `gt.debug` | `action`：`pause` / `resume` / `step`（单步：执行下一个节点后暂停；块算一个节点时用 `into: true` 进块）/ `breakpoints`（替换为 `ids`） | `state`（`running` / `paused` / `idle`）、`at`（暂停所在步骤 id 和路径）、`vars`（此刻变量，截到 4000 字） |
-| `gt.step`（变化） | `step` 可以是块（`if` / `loop` / `group` / `call`…）、可带 `vars` / `params`；2.1.0 起可带 `objects`（同场景的 `objects`，值是引用或来源字符串） | 单步同原来；块：后台跑成临时 run，回 `runId` |
-| `gt.resolve`（变化） | 原有 + `conds: [{id?, cond}]`、`exprs: [{id?, expr}]`、`vars` | `conds: [{id, holds, parts: [{path, holds, actual, unresolved?}]}]`、`exprs: [{id, value?, type?, unresolved?, error?}]`。不等待、不稳住，只看这一刻 |
-| `gt.validate` | `scenario`（路径）或 `script`（整份 JSON）、`deep`（默认 true：查函数、引用、路径，需要编辑器或游戏进程） | `ok`、`errors` / `warnings`：`[{id?, path, code, message}]`、`checked: {steps, calls, functions, refs, paths, apis, objects}`（2.0.0 前 `refs` 叫 `selectors`）。不开游戏也能跑（引用的部件查 WBP 资产的控件树，`@.X` / `@.F()` 查类的反射，op 查属性类型：`part_missing` / `prop_missing` / `fn_not_callable` / `op_type`） |
-| `gt.vars` | `scope`：`widget`（`target` 或 `class`）/ `class`（`name`）/ `subsystem`（`name`，省略列全部子系统）/ `player`（`which`：`gi gs gm ps pc pawn hud`）/ `object`（2.0.0 起 `ref`：对象引用；写 `locator` 报错）/ `lua`（`module`）；`values`（游戏开着时带此刻的值）、`functions`（默认 true）、`filter`、`offset` / `limit`（默认 60，最多 200） | `owner: {class, asset?, luaModule?}`、`groups: [{src: "cpp" / "bp" / "lua", title, class?, asset?, file?, items: [{name, path, type, kind: "prop" / "fn", readOnly, sig?, args?: [{name, type, constructible, why?}], callable?, why?, note?, line?, value?, dim?}]}]`、`total`、`hasMore`、`nextOffset`、`truncated?`。组顺序固定 C++ → 蓝图 → Lua；C++ 组按声明类分小节（离它最近的在前，引擎基类 `UUserWidget` / `AActor` / `UObject` 标 `collapsed`）；`dim`：像动画、计时（Anim / Time / Tick / Hover）的。Lua 组只有游戏开着时由实例表给出（文件扫描由面板做、按同样结构合并）。`subsystem` 不写 `name` 时返回 `subsystems: [{name, path, type, kind: "obj"}]`（游戏开着时）。最多 12000 字 |
-| `gt.widgets` | `asset`（WBP 路径）或 `class`；`filter`、`offset` / `limit`（默认 200） | `asset`、`class`、`parent`（原生父类）、`selector`（整个屏 `WBP_X:.`）、`treeFrom?`（控件树继承自父 WBP 时是父 WBP 的路径）、`luaModule?`、`nodes: [{name, class, selector, depth, isVariable, text?, visibility?, container?: {entryClass?}, userWidget?}]`（`userWidget: true` 是嵌套的 WBP，里面的控件用 `>` 进去，再按它的类调一次）、`total`、`hasMore?`、`nextOffset?`、`truncated?`。只在编辑器进程（GameTestEditor 模块）。读资产的 WidgetTree，不用开游戏。最多 12000 字 |
-| `gt.api` | `query`、`category`、`src`（`builtin` / `cpp` / `lua`）、`readOnly`、`offset` / `limit`（默认 60） | `items: [{name, category, src, display?, sig, args, returns, readOnly, waits?, note?, file?, line?}]`、`rejected`（`src` 不是 builtin 时；不写 `src` 时有就带）、`total`、`hasMore`、`nextOffset?`、`truncated?`、`loadError?`（`_api.json` 读不了，自带接口照常列）。`_api.json` 改了（面板写 Lua 段）按修改时间自动重读 |
-| `gt.api.scan` | `dryRun` | 编辑器进程：重扫 C++ 项目接口，写 `_api.json` 的 `cpp` 段。`counts: {items, rejected}`、`path`、`changed`（内容变没变，没变不写文件）、`folders`、`rejected`（前 30 条，含原因） |
-| `gt.pick`（1.10.0） | `action`：`start`（开始抓：`frames` 默认 true、`fps` 0.5–10 默认 2、`maxWidth` 默认 640、`quality` 30–95 默认 70、`ttlMs` 默认 60000、`withFrame` 马上带一帧）/ `stop` / `at`（`x`、`y` 视口归一化坐标，面板画面上点的那一下）/ `frame`（马上截一帧） | `start`：`active`、`recording`（录制中时游戏里的 Ctrl+Alt 点归录制器）、`frame?`、`frameError?`；`at`：同 `gt.inspect`，偏向按钮 / 勾选框（点到按钮里的文字时往上最多 4 层换成按钮），多 `via: "panel"`；没有 UMG 控件时多 `actor: {class, name, label?, nativeClass?}`（玩家视角射线打到的 Actor）；`frame`：`{jpg, width, height}`（jpg 是 base64）。会话是租约：面板隔一会儿再 `start` 续上，到 `ttlMs` 没续就停，不会一直截图 |
-| `gt.watch`（1.10.0） | `id`（面板起的名字）、`items: {键: {op, args}}`（`op` 只能是只读的 `gt.resolve` / `gt.vars` / `gt.inspect`，最多 16 项）、`intervalMs`（100–5000，默认 200）、`ttlMs`（默认 60000）；`stop: true` 取消 | `id`、`results: {键: 操作的返回或 {error}}`（登记时马上回一份完整的）、`intervalMs`。之后每隔 `intervalMs` 重算，变了的键才推 `gt.watch` 事件。同一个 id 再登记就是换查询兼续租；最多 32 个，满了挤掉最早的 |
-| `gt.editrec.start`（1.11.0） | `name` | 开始录 UE 编辑器操作（第 15 节），返回同 `gt.editrec.status`。只在开着界面的编辑器进程（GameTestEditor 模块）；正在录游戏操作时拒绝 |
-| `gt.editrec.stop`（1.11.0） | `save`（默认 true） | 同 `gt.record.stop`：`name`、`target: "editor"`、`steps`、`seconds`、`path?`（场景根下 `recorded/<名字>.json`，标签 `recorded`、`editor`）、`absolutePath?`、`preview`（前 20 步） |
-| `gt.editrec.status`（1.11.0） | `last`（默认 20） | `recording`、`target: "editor"`、`name`、`steps`、`seconds`、`modal?`（录到的模态框标题）、`last` |
-| `gt.editrec.mark`（1.11.0） | `text` | 插一条 `mark` |
+| `gt.step` | `step` 可以是块（`if` / `loop` / `group` / `call`…）、可带 `vars` / `params`、`objects`（同场景的 `objects`，值是引用或来源字符串） | 单步同 game-test.md「操作」；块：后台跑成临时 run，回 `runId` |
+| `gt.resolve` | game-test.md「操作」里的参数 + `conds: [{id?, cond}]`、`exprs: [{id?, expr}]`、`vars` | `conds: [{id, holds, parts: [{path, holds, actual, unresolved?}]}]`、`exprs: [{id, value?, type?, unresolved?, error?}]`。不等待、不稳住，只看这一刻 |
+| `gt.validate` | `scenario`（路径）或 `script`（整份 JSON）、`deep`（默认 true：查函数、引用、路径，需要编辑器或游戏进程） | `ok`、`errors` / `warnings`：`[{id?, path, code, message}]`、`checked: {steps, calls, functions, refs, paths, apis, objects}`。不开游戏也能跑（引用的部件查 WBP 资产的控件树，`@.X` / `@.F()` 查类的反射，op 查属性类型：`part_missing` / `prop_missing` / `fn_not_callable` / `op_type`） |
+| `gt.vars` | `scope`：`widget`（`target` 或 `class`）/ `class`（`name`）/ `subsystem`（`name`，省略列全部子系统）/ `player`（`which`：`gi gs gm ps pc pawn hud`）/ `object`（`ref`：对象引用）/ `lua`（`module`）；`values`（游戏开着时带此刻的值）、`functions`（默认 true）、`filter`、`offset` / `limit`（默认 60，最多 200） | `owner: {class, asset?, luaModule?}`、`groups: [{src: "cpp" / "bp" / "lua", title, class?, asset?, file?, items: [{name, path, type, kind: "prop" / "fn", readOnly, sig?, args?: [{name, type, constructible, why?}], callable?, why?, note?, line?, value?, dim?}]}]`、`total`、`hasMore`、`nextOffset`、`truncated?`。组顺序固定 C++ → 蓝图 → Lua；C++ 组按声明类分小节（离它最近的在前，引擎基类 `UUserWidget` / `AActor` / `UObject` 标 `collapsed`）；`dim`：像动画、计时（Anim / Time / Tick / Hover）的。Lua 组只有游戏开着时由实例表给出（文件扫描由面板做、按同样结构合并）。`subsystem` 不写 `name` 时返回 `subsystems: [{name, path, type, kind: "obj"}]`（游戏开着时）。最多 12000 字 |
+| `gt.widgets` | `asset`（WBP 路径）或 `class`；`filter`、`offset` / `limit`（默认 200） | `asset`、`class`、`parent`（原生父类）、`selector`（整个屏 `WBP_X:.`）、`treeFrom?`（控件树继承自父 WBP 时是父 WBP 的路径）、`luaModule?`、`nodes: [{name, class, selector, depth, isVariable, text?, visibility?, container?: {entryClass?}, userWidget?}]`（`userWidget: true` 是嵌套的 WBP，里面的控件按它的类再调一次）、`total`、`hasMore?`、`nextOffset?`、`truncated?`。只在编辑器进程（GameTestEditor 模块）。读资产的 WidgetTree，不用开游戏。最多 12000 字 |
+| `gt.api` | `query`、`category`、`src`（`builtin` / `cpp` / `lua`）、`readOnly`、`offset` / `limit`（默认 60） | `items: [{name, category, src, display?, sig, args, returns, readOnly, waits?, note?, file?, line?}]`、`total`、`hasMore`、`nextOffset?`、`truncated?`、`loadError?`（场景根里还有旧的 `_api.json` 时说明它已停用） |
+| `gt.pick` | `action`：`start`（开始抓：`frames` 默认 true、`fps` 0.5–10 默认 2、`maxWidth` 默认 640、`quality` 30–95 默认 70、`ttlMs` 默认 60000、`withFrame` 马上带一帧）/ `stop` / `at`（`x`、`y` 视口归一化坐标，面板画面上点的那一下）/ `frame`（马上截一帧） | `start`：`active`、`recording`（录制中时游戏里的 Ctrl+Alt 点归录制器）、`frame?`、`frameError?`；`at`：同 `gt.inspect`，偏向按钮 / 勾选框（点到按钮里的文字时往上最多 4 层换成按钮），多 `via: "panel"`；没有 UMG 控件时多 `actor: {class, name, label?, nativeClass?}`（玩家视角射线打到的 Actor）；`frame`：`{jpg, width, height}`（jpg 是 base64）。会话是租约：面板隔一会儿再 `start` 续上，到 `ttlMs` 没续就停，不会一直截图 |
+| `gt.watch` | `id`（面板起的名字）、`items: {键: {op, args}}`（`op` 只能是只读的 `gt.resolve` / `gt.vars` / `gt.inspect`，最多 16 项）、`intervalMs`（100–5000，默认 200）、`ttlMs`（默认 60000）；`stop: true` 取消 | `id`、`results: {键: 操作的返回或 {error}}`（登记时马上回一份完整的）、`intervalMs`。之后每隔 `intervalMs` 重算，变了的键才推 `gt.watch` 事件。同一个 id 再登记就是换查询兼续租；最多 32 个，满了挤掉最早的 |
+| `gt.editrec.start` | `name` | 开始录 UE 编辑器操作（第 15 节），返回同 `gt.editrec.status`。只在开着界面的编辑器进程（GameTestEditor 模块）；正在录游戏操作时拒绝 |
+| `gt.editrec.stop` | `save`（默认 true） | 同 `gt.record.stop`：`name`、`target: "editor"`、`steps`、`seconds`、`path?`（场景根下 `recorded/<名字>.json`，标签 `recorded`、`editor`）、`absolutePath?`、`preview`（前 20 步） |
+| `gt.editrec.status` | `last`（默认 20） | `recording`、`target: "editor"`、`name`、`steps`、`seconds`、`modal?`（录到的模态框标题）、`last` |
+| `gt.editrec.mark` | `text` | 插一条 `mark` |
 
 ### 推送
 
 | 主题 | 什么时候 | 字段 |
 | --- | --- | --- |
-| `gt.flow`（新） | 节点开始 / 结束、循环换轮、守护触发 / 结束、暂停 / 继续 | `runId`、`phase`（`enter` / `leave` / `iter` / `guard` / `guardEnd` / `pause` / `resume`）、`id`、`path`、`status?`（`passed` / `failed` / `skipped` / `already` / `warned`：附带 GM 出错只记一笔，2.3.0 起）、`iter?`、`guard?`、`ms?`、`vars?`（只在 `pause` 时） |
-| `gt.pick`（1.10.0） | 抓取中：画面变了（按 `fps`）；游戏里按住 Ctrl+Alt 点了一下（这一下不传给游戏） | `kind`：`frame`（`jpg`、`width`、`height`）/ `picked`（同 `gt.pick action=at` 的返回，`via: "game"`；没抓到时只有 `error`） |
-| `gt.watch`（1.10.0） | 登记的查询结果变了 | `id`、`seq`、`results: {变了的键: 结果}` |
-| `gt.record`（变化，1.11.0） | 录编辑器操作也推这个主题 | 同游戏录制，多 `target: "editor"`；`gt.editrec.status` 的字段 |
-| `gt.job`（变化） | 同原来 | 多 `at`（当前步骤 id）、`guards`（{id: 次数}，面板画在守护右上角的圆底角标上，超过 999 显示 999+） |
+| `gt.flow` | 节点开始 / 结束、循环换轮、守护触发 / 结束、暂停 / 继续 | `runId`、`phase`（`enter` / `leave` / `iter` / `guard` / `guardEnd` / `pause` / `resume`）、`id`、`path`、`status?`（`passed` / `failed` / `skipped` / `already` / `warned`：附带 GM 出错只记一笔）、`iter?`、`guard?`、`ms?`、`vars?`（只在 `pause` 时） |
+| `gt.pick` | 抓取中：画面变了（按 `fps`）；游戏里按住 Ctrl+Alt 点了一下（这一下不传给游戏） | `kind`：`frame`（`jpg`、`width`、`height`）/ `picked`（同 `gt.pick action=at` 的返回，`via: "game"`；没抓到时只有 `error`） |
+| `gt.watch` | 登记的查询结果变了 | `id`、`seq`、`results: {变了的键: 结果}` |
+| `gt.record` | 录编辑器操作也推这个主题 | 同游戏录制，多 `target: "editor"`；`gt.editrec.status` 的字段 |
+| `gt.job` | 同 game-test.md「推送事件」 | 多 `at`（当前步骤 id）、`guards`（{id: 次数}，面板画在守护右上角的圆底角标上，超过 999 显示 999+） |
 
-## 11. 报告的变化
+## 11. 报告
 
 - 每步 `id`、`path`；报告仍是按执行顺序的平铺列表：块结束时记一条 `block: true` 的记录，块里的步骤各记各的，面板按 `path` 前缀挂到块下面；循环里的记录带 `iter`（从 0）。没走的分支不记录，`disabled` 的步骤记 `disabled`，没轮到的记 `skipped`。
-- `payload.guards`、`payload.invoke`、`payload.object`、`payload.cond`（判断的每一项：`path`、`holds`、`actual`、`unresolved?`）、`payload.vars`（1.11.2 起：这一步引用的 `$变量` 和它写的变量——`set` 的 `var`、`saveAs`、循环的 `as`——在这一步结束时的值，`{名字: 值}`；块不列子步骤的；只有通过 / 失败的步骤有；取不到的不写；超过 300 字的值给截过的文字，一步合计约 2000 字，超出标 `_truncated: true`）。
-- 历史（`history.json`）按 id 记失败步骤；旧记录按序号显示。
+- `payload.guards`、`payload.invoke`、`payload.object`、`payload.cond`（判断的每一项：`path`、`holds`、`actual`、`unresolved?`）、`payload.vars`（这一步引用的 `$变量` 和它写的变量——`set` 的 `var`、`saveAs`、循环的 `as`——在这一步结束时的值，`{名字: 值}`；块不列子步骤的；只有通过 / 失败的步骤有；取不到的不写；超过 300 字的值给截过的文字，一步合计约 2000 字，超出标 `_truncated: true`）。
+- 历史（`history.json`）按 id 记失败步骤。
 
 ## 12. 错误码（`gt.validate` 和运行失败的 `code`）
 
 `unknown_field`、`unknown_action`、`bad_type`、`dup_id`、`call_missing`、`call_cycle`、`call_depth`、`var_undefined`、`param_missing`、
 `expr_syntax`、`expr_type`、`expr_not_readonly`、`path_missing`、`unresolved`、`fn_missing`、`fn_not_callable`、`arg_missing`、`arg_type`、`arg_object`（对象参数来源不可重找）、
-`api_missing`、`api_renamed`、`gm_failed`（2.3.0）、`lua_error` / `lua_result_too_big` / `luafn_missing`（2.9.0）、`selector_missing`、`object_not_found`、`object_ambiguous`、`guard_max`、`guard_stuck`、`lua_disabled`、`blockers_removed`、`schema_too_new`。
-2.0.0 新增和改名的见 game-test-ref.md 第 10 节（`selector_missing` 换成 `part_missing`，`object_not_found` / `object_ambiguous` 改名 `ref_not_found` / `ref_ambiguous`）。
+`api_missing`、`api_renamed`、`gm_failed`、`lua_error` / `lua_result_too_big` / `luafn_missing`、`lua_disabled`、`guard_max`、`guard_stuck`、`schema_too_new`。
+对象引用、属性路径、判断项的错误码（`ref_not_found`、`ref_ambiguous`、`part_missing`、`prop_missing`、`op_type`、`path_syntax`……）见 game-test-ref.md 第 10 节。旧写法报的错误码（`schema_old`、`path_old`、`selector_removed`、`cond_removed`……）说明按哪种新写法改，对照见 game-test-history.md。
 
-## 13. 版本
+## 13. 版本要求
 
-- GameTest 1.9.0：本文全部（GameTestEditor 模块里的 `_api.json` 扫描、`gt.widgets` 读资产也在 1.9.0）。
 - 需要 UELink ≥ 2.12.0（调函数复用 `ue.call` 的参数打包，读 Lua 模块、调 Lua 函数、看 Lua 报错用 UELink 的操作）。
-- 面板 UE 插件按 `gt.health.version` 判断：低于 1.9.0 时编辑页只读、提示升级。
-- GameTest 2.0.0：对象引用（schemaVersion 4），见 [game-test-ref.md](game-test-ref.md)。
-- GameTest 2.3.0：`gm.run`、`hooks`（附带 GM）、接口 `Gm.Run` / `Gm.Lua`、记录的 `warn` 和报告的 `warned`。面板低于 2.3.0 时「执行 GM」节点和附带 GM 只能编辑、提示升级后再跑。
-- GameTest 2.9.0：`obj.do`（对象调用）、`lua` / `luafn`（节点内 Lua、函数库），项目接口停用。面板低于 2.9.0 时这三种节点只能编辑、提示升级后再跑。
-- GameTest 1.10.0：`gt.pick`、`gt.watch`（从游戏里抓控件、此刻的结果实时推送）；`gt.inspect` 多 `widgetClass`、`kind`、`rect`、`screen`、`screenClass`。低于 1.10.0 时面板的「从游戏里抓」提示升级，条件的此刻结果退回「现在核对」问一次。
+- 面板 UE 插件按 `gt.health.version` 判断 GameTest 版本，旧版缺的节点只能编辑、提示升级后再跑；各能力从哪个版本开始有见 game-test-history.md 和 `plugins/GameTest/CHANGELOG.md`。
 
 ## 14. 代码结构（扩展点）
 
@@ -472,18 +411,18 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | 条件判断（`onScreen`、`number`、`field`、`value`、`api`、`expr`…） | `IGameTestCheck`：`Keys`、`Validate`、`Evaluate(ctx) → {holds, actual, unresolved}`、`IsNegative` | `FGameTestCheckRegistry` | `Observe/Checks/GameTestCheck<名字>.cpp` |
 | 取值来源（`@gi` `@sub` `@actor` `@luaMod` `@cvar`…） | `IGameTestValueSource`：`Prefix`、`Resolve(path, ctx) → FGameTestValue` | `FGameTestValueSourceRegistry` | `Observe/Sources/GameTestSource<名字>.cpp` |
 | 表达式内置函数 | `FGameTestExprFunction`：名字、参数个数、只读、`Call` | `FGameTestExprRegistry` | `Core/Expr/Functions/GameTestExpr<分类>.cpp` |
-| 自带接口 | `IGameTestApi`：名字、分类、参数、返回、只读、`Call(args, ctx)`（可返回「还在等」） | `FGameTestApiRegistry`（项目接口也注册进来，来自 `_api.json`） | `Api/Builtin/GameTestApi<分类>.cpp`（一个分类一个文件） |
+| 自带接口 | `IGameTestApi`：名字、分类、参数、返回、只读、`Call(args, ctx)`（可返回「还在等」） | `FGameTestApiRegistry` | `Api/Builtin/GameTestApi<分类>.cpp`（一个分类一个文件） |
 | 可选依赖（GAS、CommonUI、EnhancedInput…） | 可选模块启动时往上面的注册表里加 | — | `GameTest<依赖>` 模块 |
 
-- 统一的值类型 `FGameTestValue`（数字、字符串、布尔、null、数组、对象、向量、对象弱引用、unresolved + 原因），条件、表达式、接口、invoke 都用它，不各自转 JSON。
+- 统一的值类型 `FGameTestValue`（数字、字符串、布尔、null、数组、对象、向量、对象弱引用、unresolved + 原因），条件、表达式、接口、`obj.call` 都用它，不各自转 JSON。
 - 运行上下文 `FGameTestFlowContext`：变量作用域栈、参数、`objects`、当前世界 / 客户端、守护栈、报告写入器，显式传进各扩展点，不用全局变量。
 - 执行器只认「节点」：栈帧 = {块实现, 块状态, 子节点位置}；等待、守护、超时、`onFail`、报告、推送是执行器的公共逻辑，块不自己处理。
 - 每个扩展点的注册表能列出全部实现（名字、说明、参数），`gt.actions`、`gt.api`、`gt.validate` 和面板的节点面板都从注册表生成，不另写清单。
-- 面板 UE 插件同理：节点类型、条件编辑行、接口选择器按「一种一个文件 + 注册表」写（`gt-script/blocks/*.ts`、`gt-cond/checks/*.tsx`），数据层 `gt-script.ts` 只做 v3 读写和结构操作，不含界面。
+- 面板 UE 插件同理：节点类型、条件编辑行、接口选择器按「一种一个文件 + 注册表」写（`gt-script/blocks/*.ts`、`gt-cond/checks/*.tsx`），数据层 `gt-script.ts` 只做脚本读写和结构操作，不含界面。
 
-## 15. 录 UE 编辑器操作（`editor.*`，1.11.0）
+## 15. 录 UE 编辑器操作（`editor.*`）
 
-定稿 10.1。录制和回放都在 GameTestEditor 模块（类型 Editor），主模块不依赖编辑器；游戏进程、后台编辑器里没有 `editor.*`，写了会被告知「只能在开着界面的编辑器里跑」。
+录制和回放都在 GameTestEditor 模块（类型 Editor），主模块不依赖编辑器；游戏进程、后台编辑器里没有 `editor.*`，写了会被告知「只能在开着界面的编辑器里跑」。
 
 **能按语义录就不按界面录**：
 

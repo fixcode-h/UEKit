@@ -130,8 +130,10 @@ Release 说明会列出「上一版以来改了这个插件目录的提交」，
 | 协议：名片、令牌、`/rpc`、推送通道、扩展接口、安装约定 | [docs/protocol.md](docs/protocol.md) |
 | 写 CHANGELOG、定版本号 | [docs/changelog.md](docs/changelog.md) |
 | AssetForge 的配置格式、kind、操作 | [docs/asset-forge.md](docs/asset-forge.md) |
-| GameTest 的场景格式、选择器、动作、录制回放 | [docs/game-test.md](docs/game-test.md) |
-| GameTest 脚本 v3：块、条件、表达式、守护、调函数、对象定位、接口库（1.9.0 起） | [docs/game-test-script.md](docs/game-test-script.md) |
+| GameTest 的场景格式、动作、UI 动作怎么执行、运行配置、录制回放（开头有「要做的事 → 看哪里」） | [docs/game-test.md](docs/game-test.md) |
+| GameTest 脚本：三段、块、条件、表达式、守护、调函数、Lua 节点、接口库、扩展点 | [docs/game-test-script.md](docs/game-test-script.md) |
+| GameTest 对象引用：类 + 唯一标识、部件、属性路径、判断和比较 | [docs/game-test-ref.md](docs/game-test-ref.md) |
+| GameTest 历史写法、版本对照、旧脚本报 `*_old` / `*_removed` 怎么改（三份正文只写当前写法，历史只进这份） | [docs/game-test-history.md](docs/game-test-history.md) |
 | 面板那边的工具规则（准入四问、长度上限） | 面板仓库 `docs/adr/0067-mcp-tool-rules.md` |
 
 ## 常用命令
