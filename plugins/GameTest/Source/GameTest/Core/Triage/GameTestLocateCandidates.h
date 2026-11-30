@@ -20,6 +20,8 @@ struct GAMETEST_API FGameTestLocateWant
 	FString Text;
 	/** ident 里要求的名字（`@:name`）；没写为空。 */
 	FString Name;
+	/** 引用是从这一步的哪个参数读到的（target / obj / widget / object）；从 payload.ref 读到时为空。 */
+	FString Field;
 
 	bool IsEmpty() const { return Class.IsEmpty() && Part.IsEmpty() && Text.IsEmpty() && Name.IsEmpty(); }
 	/** 「WBP_Bag 里的 BtnUse（文字「使用」）」。 */

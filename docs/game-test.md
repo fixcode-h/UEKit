@@ -506,7 +506,7 @@
 判断按顺序来（上表从上到下），先命中的为准；类别是按注册表加的（`IGameTestFailTriage`，见 game-test-script.md 第 14 节）。`payload.triage`：
 
 - `category`、`why`（为什么这么判）、`next`（建议下一步）
-- `locate` 时 `candidates`：屏上最像的最多 5 个控件 `[{name, class, text?, owner?, path, diff, score, ref, matches}]`，`diff` 写和要找的差在哪（类对了文字不同、名字相近……），`ref` 是能直接替换进步骤的推荐引用，`matches` 是它此刻唯一命中的个数
+- `locate` 时 `candidates`：屏上最像的最多 5 个控件 `[{name, class, text?, owner?, path, diff, score, ref, matches}]`，`diff` 写和要找的差在哪（类对了文字不同、名字相近……），`ref` 是能直接替换进步骤的推荐引用，`matches` 是它此刻唯一命中的个数；`field` 是候选要换掉的这一步的参数（`target` / `obj` / `widget` / `object`，`target` 换成 `{obj: ref}`）
 - `value` 时 `value: {path, actual, say, unresolved?}`：不成立的那一项、实际值和判断原文
 
 不是 `env` 的失败还会记**附近对象**：这一步的控件（找不到时是它所在的界面）和兄弟控件，最多 40 个，写进证据目录的 `nearby.json`；`payload.nearby` 只回摘要 `{subject, count, disabled?, hidden?, covered?, file}`——`covered` 是控件中心被谁挡住了（点了没反应的常见原因）。

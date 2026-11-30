@@ -49,6 +49,10 @@ TSharedRef<FJsonObject> FGameTestTriageResult::ToJson() const
 	if (Candidates.Num() > 0)
 	{
 		Json->SetArrayField(TEXT("candidates"), Candidates);
+		if (!Field.IsEmpty())
+		{
+			Json->SetStringField(TEXT("field"), Field);
+		}
 	}
 	if (Value.IsValid())
 	{

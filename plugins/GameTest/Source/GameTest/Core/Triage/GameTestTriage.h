@@ -40,6 +40,8 @@ struct GAMETEST_API FGameTestTriageResult
 	FString Next;
 	/** 屏上相近的控件（locate，最多 5 个）：`{name, class, text?, owner?, path, diff, score, ref?}`。 */
 	TArray<TSharedPtr<FJsonValue>> Candidates;
+	/** 候选替换的是这一步的哪个参数（target / obj / widget / object）：面板把候选的 ref 转成改这个参数的 edits。 */
+	FString Field;
 	/** 值不对时（value）：`{path, actual, say?}`。 */
 	TSharedPtr<FJsonObject> Value;
 

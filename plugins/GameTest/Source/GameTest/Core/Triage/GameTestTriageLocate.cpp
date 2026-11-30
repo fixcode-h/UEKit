@@ -35,6 +35,7 @@ namespace GameTestTriageLocateImpl
 		if (GameTestLocateCandidates::ReadWant(In.Record, Context, Want))
 		{
 			Out.Candidates = GameTestLocateCandidates::Find(Want, Context);
+			Out.Field = Want.Field;
 		}
 		const FString What = Want.IsEmpty() ? FString(TEXT("要找的对象")) : Want.Describe();
 		Out.Why = bAmbiguous ? FString::Printf(TEXT("%s 命中了不止一个"), *What) : FString::Printf(TEXT("%s 没找到"), *What);

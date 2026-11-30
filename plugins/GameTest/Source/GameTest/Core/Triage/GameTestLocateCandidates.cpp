@@ -250,6 +250,7 @@ bool GameTestLocateCandidates::ReadWant(const FGameTestStepRecord& InRecord, FGa
 			OutWant.Class = NormalizeClass(Ref.Class);
 		}
 		ReadIdent(Ref.Ident, OutWant);
+		OutWant.Field = Field;
 		break;
 	}
 	return !OutWant.IsEmpty();
