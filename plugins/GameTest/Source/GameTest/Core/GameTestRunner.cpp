@@ -803,6 +803,13 @@ void FGameTestRunner::FillOutcome(bool bInBlocked)
 	// 结论三种（2.8.0）：执行前没通过是 blocked「前置不满足」，要补前置而不是改脚本
 	Report.BlockedStep.Reset();
 	Report.BlockedReason.Reset();
+	if (Report.bSucceeded && Report.Attempt > 1)
+	{
+		// 2.13.0：失败后自动重跑才通过 = 时好时坏。不算通过：先修稳定性（等待条件、动画），不许直接当没事
+		Report.bSucceeded = false;
+		Report.Outcome = TEXT("flaky");
+		return;
+	}
 	if (Report.bSucceeded)
 	{
 		Report.Outcome = TEXT("passed");

@@ -2,6 +2,7 @@
 
 #include "Core/Flow/GameTestFlow.h"
 #include "Core/GameTestHandlerShared.h"
+#include "Core/GameTestAction.h"
 
 #include "Core/Flow/GameTestLeafRefs.h"
 #include "Core/Flow/GameTestStepVars.h"
@@ -186,6 +187,7 @@ EGameTestFlowNext FGameTestFlow::Next(double InNowSeconds, FGameTestFlowLeaf& Ou
 	{
 		// pauseOnFail 暂停过、人点了继续：这时才按 onFail 往外传。
 		bFailurePending = false;
+		PendingFailureLeaf = nullptr;
 		PropagateFailure(PendingFailureFrame, PendingFailureMessage, InNowSeconds, false);
 	}
 	for (int32 Work = 0; Work < GMaxWorkPerNext; ++Work)
@@ -330,7 +332,8 @@ EGameTestFlowNext FGameTestFlow::Next(double InNowSeconds, FGameTestFlowLeaf& Ou
 
 bool FGameTestFlow::PrepareLeaf(const FGameTestNode& InNode, FGameTestFlowLeaf& OutLeaf)
 {
-	OutLeaf.Step = InNode.Step;
+	const FGameTestStep* Patched = PatchedSteps.Find(&InNode);
+	OutLeaf.Step = Patched != nullptr ? *Patched : InNode.Step;
 	FString Error;
 	if (!GameTestLeafRefs::Resolve(OutLeaf.Step, *Context, Error))
 	{
@@ -387,7 +390,14 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 	{
 		return;
 	}
+	// 记下是哪个叶子失败的：pauseOnFail 停住后可以在现场改了重试（RetryFailed）
+	PendingFailureLeaf = Node;
 	PropagateFailure(LeafFrame, InOutRecord.Message, InNowSeconds);
+	if (!bFailurePending)
+	{
+		// 没停（没开 pauseOnFail）：不留着，免得之后块级失败停住时被认成这一步
+		PendingFailureLeaf = nullptr;
+	}
 }
 
 void FGameTestFlow::SkipAlong(int32 InCount, const FGameTestStep& InLeader, double InNowSeconds)
@@ -996,6 +1006,70 @@ void FGameTestFlow::Resume()
 		bPaused = false;
 		Emit(TEXT("resume"), nullptr);
 	}
+}
+
+bool FGameTestFlow::GetPendingFailure(FString& OutKey, FString& OutMessage) const
+{
+	OutKey.Reset();
+	OutMessage.Reset();
+	if (!bFailurePending || PendingFailureLeaf == nullptr)
+	{
+		return false;
+	}
+	OutKey = PendingFailureLeaf->Id.IsEmpty() ? PendingFailureLeaf->Path : PendingFailureLeaf->Id;
+	OutMessage = PendingFailureMessage;
+	return true;
+}
+
+bool FGameTestFlow::RetryFailed(const TSharedPtr<FJsonObject>& InStepJson, FString& OutError)
+{
+	const FGameTestNode* Node = PendingFailureLeaf;
+	if (!bFailurePending || !bPaused || Node == nullptr || !Frames.IsValidIndex(PendingFailureFrame))
+	{
+		OutError = TEXT("现在没有停在失败的步骤上：retry 只用于 pauseOnFail 停住的那一步");
+		return false;
+	}
+	if (InStepJson.IsValid())
+	{
+		FGameTestStep NewStep;
+		TArray<FString> Errors;
+		GameTestActions::ParseStep(InStepJson, Node->Step.Index, NewStep, Errors);
+		if (Errors.Num() > 0)
+		{
+			OutError = FString::Printf(TEXT("改过的步骤写法不对，没有重试：%s"), *FString::Join(Errors, TEXT("；")));
+			return false;
+		}
+		// 位置相关的字段沿用原来的：它还是脚本里那一步，报告、断点、面板按它认
+		NewStep.Index = Node->Step.Index;
+		NewStep.Id = Node->Step.Id;
+		NewStep.Path = Node->Step.Path;
+		NewStep.bNested = Node->Step.bNested;
+		NewStep.bSetup = Node->Step.bSetup;
+		NewStep.bTeardown = Node->Step.bTeardown;
+		NewStep.bAuto = Node->Step.bAuto;
+		PatchedSteps.Add(Node, MoveTemp(NewStep));
+	}
+	const FString Key = Node->Id.IsEmpty() ? Node->Path : Node->Id;
+	// 原来那条失败已经被这次重试取代：留着给人看，但不算进失败数
+	for (int32 Index = Report.Steps.Num() - 1; Index >= 0; --Index)
+	{
+		FGameTestStepRecord& Record = Report.Steps[Index];
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bBlock && Record.Step.Path == Node->Path)
+		{
+			Record.bSuperseded = true;
+			break;
+		}
+	}
+	Report.Patched.AddUnique(Key);
+	// 和 onFail=retry 一样：把那串的下标退回这一步，下一次 Next 重做它（不查断点、不再停）
+	Frames[PendingFailureFrame].Index = FMath::Max(0, Frames[PendingFailureFrame].Index - 1);
+	RetryLeaf = Node;
+	RetryAttempt = 0;
+	bFailurePending = false;
+	PendingFailureLeaf = nullptr;
+	bFailed = false;
+	Resume();
+	return true;
 }
 
 void FGameTestFlow::Step(bool bInto)

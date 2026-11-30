@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/GameTestScenario.h"
 #include "Core/GameTestBatch.h"
 #include "Core/GameTestLogTap.h"
 #include "Core/GameTestRunner.h"
@@ -213,4 +214,14 @@ private:
 	bool bHoldFocus = false;
 	/** 失焦的时刻（GameTestClock）；没失焦为 0。 */
 	double FocusLostAt = 0.0;
+
+	//~ 2.13.0 失败自动重跑（rerunOnFail，M4） ----------------------------------
+	/** 这一次要不要、还能再跑几次：调试跑法（from / to / through / 断点 / pauseOnFail）和临时步骤不重跑。 */
+	int32 RerunsFor(const FGameTestScenarioRun& InRun, int32 InConfigRerun) const;
+	/** 上一次失败、等着下一帧原样再跑的那份（Attempt 已 +1）；没有为空。 */
+	TOptional<FGameTestScenarioRun> PendingRerun;
+	/** 等重跑的那一次的报告：重跑没能开始或被停掉时按它收账（历史、批量）。 */
+	FGameTestReport PendingRerunReport;
+	/** 起上面那份重跑（Tick 里、执行器空了才调）。 */
+	void DrivePendingRerun();
 };

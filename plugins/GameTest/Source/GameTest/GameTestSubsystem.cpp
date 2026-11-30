@@ -166,6 +166,7 @@ bool UGameTestSubsystem::Tick(float InDeltaSeconds)
 	Runner->Tick(Now);
 	LogFinishedSteps();
 	Evidence->Tick(Now);
+	DrivePendingRerun();
 	DriveBatch();
 	if (Overlay.IsValid())
 	{
@@ -187,7 +188,8 @@ bool UGameTestSubsystem::Tick(float InDeltaSeconds)
 	// 忙碌状态没变过；步骤数又碰巧和上一次 run 一样时，不看 runId 就永远不推「结束」，面板一直显示运行中。
 	// 批量运行时两个场景之间执行器是空的，但整件事还没完：busy 要连着批量算，面板才不会在两个场景之间显示「已结束」
 	const FGameTestReport& Report = Runner->GetReport();
-	const bool bBusy = Runner->IsBusy() || Batch.IsActive();
+	// 失败后等着自动重跑的那一帧也算忙：不然 Agent 在两次之间读到第一次的失败就当成结论了
+	const bool bBusy = Runner->IsBusy() || Batch.IsActive() || PendingRerun.IsSet();
 	// 走到哪一步、停没停：块里跑着、调试暂停时步骤数不变，也要刷新快照（gt.job 的 at）。
 	const FGameTestFlow* Flow = Runner->GetFlow();
 	const FString At = Flow != nullptr ? Flow->GetAt() : FString();
@@ -382,6 +384,14 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	Request.Guards = RunConfig.ParsedGuards;
 	Request.Pie = PiePlan;
 	Request.bFailOnScriptErrors = RunConfig.ScriptErrors == TEXT("fail");
+	// 失败前回放（2.13.0）和第几次跑（rerunOnFail 自动重跑时 > 1）
+	Request.bReplay = RunConfig.bReplay;
+	Request.ReplayFps = RunConfig.ReplayFps;
+	Request.ReplaySeconds = RunConfig.ReplaySeconds;
+	Request.ReplayMaxWidth = RunConfig.ReplayMaxWidth;
+	Request.Attempt = InRun.Attempt;
+	Request.FirstRunId = InRun.FirstRunId;
+	const int32 Reruns = RerunsFor(InRun, RunConfig.RerunOnFail);
 	bHoldFocus = RunConfig.Focus == TEXT("hold");
 	if (Overlay.IsValid())
 	{
@@ -475,7 +485,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	const bool bStarted = Runner->StartRun(
 		Request,
 		RuntimeState,
-		[this, OutputDir](const FGameTestReport& InReport)
+		[this, OutputDir, Reruns, RunCopy = InRun](const FGameTestReport& InReport)
 		{
 			RestoreBackgroundThrottle();
 			// 可选模块在这里清掉本次 run 留下的状态（EnhancedInput 模块停掉输入注入）。
@@ -490,9 +500,24 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 			const TSharedPtr<FJsonObject> Summary = InReport.ToJson();
 			Summary->SetStringField(TEXT("outputDir"), OutputRelative);
 			RunHistory.Add(Summary);
-			// 按场景文件的历史（跨会话，列表上的历史条）和批量运行的记账
-			GameTestHistory::Record(InReport, OutputRelative);
-			Batch.OnRunFinished(InReport);
+			// 失败了还能自动重跑（2.13.0）：这一次不进历史、不记批量的账，下一帧原样再跑；以重跑的结论为准
+			// （再跑通过记 flaky「时好时坏」，还失败记 failed），两次的报告都留在 gt.runs 里
+			if (Reruns > 0 && InReport.Outcome == TEXT("failed"))
+			{
+				FGameTestScenarioRun Next = RunCopy;
+				Next.Attempt = RunCopy.Attempt + 1;
+				Next.FirstRunId = RunCopy.FirstRunId.IsEmpty() ? InReport.RunId : RunCopy.FirstRunId;
+				Next.RerunOnFail = Reruns - 1;
+				PendingRerun = MoveTemp(Next);
+				PendingRerunReport = InReport;
+				UE_LOG(LogGameTest, Display, TEXT("run '%s' 失败，按 rerunOnFail 原样再跑一次（第 %d 次）"), *InReport.Name, RunCopy.Attempt + 1);
+			}
+			else
+			{
+				// 按场景文件的历史（跨会话，列表上的历史条）和批量运行的记账
+				GameTestHistory::Record(InReport, OutputRelative);
+				Batch.OnRunFinished(InReport);
+			}
 			LogFinishedSteps();
 			UE_LOG(LogGameTest, Display, TEXT("run '%s' 结束：ok=%d，步骤 %d 条"),
 				*InReport.Name, InReport.bSucceeded ? 1 : 0, InReport.Steps.Num());
@@ -646,9 +671,49 @@ bool UGameTestSubsystem::BeginBatch(const TArray<FString>& InScenarios, const FS
 	return true;
 }
 
+int32 UGameTestSubsystem::RerunsFor(const FGameTestScenarioRun& InRun, int32 InConfigRerun) const
+{
+	// 临时步骤、调试跑法不重跑：前者是 Agent 探路，后者是人在看现场，自动重跑只会打乱
+	const FGameTestDebugOptions& Debug = InRun.Debug;
+	if (InRun.Scenario.IsEmpty() || Debug.bPauseOnFail || !Debug.From.IsEmpty() || !Debug.To.IsEmpty() || !Debug.Through.IsEmpty() || Debug.Breakpoints.Num() > 0)
+	{
+		return 0;
+	}
+	if (InRun.RerunOnFail >= 0)
+	{
+		return FMath::Clamp(InRun.RerunOnFail, 0, 3);
+	}
+	// 没指定：批量（含夜间回归）按运行配置，默认 1；单跑默认不重跑（人或 Agent 正看着）
+	return Batch.IsActive() ? (InConfigRerun >= 0 ? FMath::Clamp(InConfigRerun, 0, 3) : 1) : 0;
+}
+
+void UGameTestSubsystem::DrivePendingRerun()
+{
+	if (!PendingRerun.IsSet() || Runner->IsBusy())
+	{
+		return;
+	}
+	const FGameTestScenarioRun Run = PendingRerun.GetValue();
+	PendingRerun.Reset();
+	FString RunId;
+	bool bAlreadyFinished = false;
+	TSharedPtr<FJsonObject> Result;
+	if (!StartRunOnGameThread(Run, RunId, bAlreadyFinished, Result))
+	{
+		// 重跑没能开始（文件被改坏了…）：按第一次的失败收账，批量接着往下走
+		FString Reason;
+		UE_LOG(LogGameTest, Warning, TEXT("自动重跑没能开始（%s），按第一次的失败算"),
+			Result.IsValid() && Result->TryGetStringField(TEXT("error"), Reason) ? *Reason : TEXT("原因不明"));
+		GameTestHistory::Record(PendingRerunReport, FString());
+		Batch.OnRunFinished(PendingRerunReport);
+		return;
+	}
+	CurrentRunId = RunId;
+}
+
 void UGameTestSubsystem::DriveBatch()
 {
-	if (!Batch.IsActive() || Runner->IsBusy())
+	if (!Batch.IsActive() || Runner->IsBusy() || PendingRerun.IsSet())
 	{
 		return;
 	}
@@ -687,6 +752,13 @@ void UGameTestSubsystem::DriveBatch()
 
 void UGameTestSubsystem::CancelCurrentRun()
 {
+	// 等着自动重跑的不跑了：按第一次的失败收账
+	if (PendingRerun.IsSet())
+	{
+		PendingRerun.Reset();
+		GameTestHistory::Record(PendingRerunReport, FString());
+		Batch.OnRunFinished(PendingRerunReport);
+	}
 	// 先停批量再停当前 run：不然当前 run 一收尾，下一帧批量又起下一个
 	Batch.Cancel();
 	if (Runner.IsValid())

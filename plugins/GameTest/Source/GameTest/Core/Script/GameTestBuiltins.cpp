@@ -93,6 +93,16 @@ namespace GameTestBuiltin
 	void RegisterApiWait();
 	void RegisterApiRuntime();
 	void RegisterApiProject();
+	//~ 失败类别（Core/Triage，2.13.0）
+	void RegisterTriageEnv();
+	void RegisterTriageCrash();
+	void RegisterTriageScript();
+	void RegisterTriageLocate();
+	void RegisterTriageValue();
+	void RegisterTriageTimeout();
+	//~ run 观察者（2.13.0）
+	void RegisterRunObserverTriage();
+	void RegisterRunObserverReplay();
 }
 
 void GameTestBuiltins::EnsureRegistered()
@@ -194,4 +204,16 @@ void GameTestBuiltins::EnsureRegistered()
 
 	//~ 深度检查
 	GameTestBuiltin::RegisterDeepChecks();
+
+	//~ 失败类别（按 Priority 问，登记顺序无所谓）
+	GameTestBuiltin::RegisterTriageEnv();
+	GameTestBuiltin::RegisterTriageCrash();
+	GameTestBuiltin::RegisterTriageScript();
+	GameTestBuiltin::RegisterTriageLocate();
+	GameTestBuiltin::RegisterTriageValue();
+	GameTestBuiltin::RegisterTriageTimeout();
+
+	//~ run 观察者（登记顺序即调用顺序：先分诊，回放落盘时分诊结果已在 payload 里）
+	GameTestBuiltin::RegisterRunObserverTriage();
+	GameTestBuiltin::RegisterRunObserverReplay();
 }

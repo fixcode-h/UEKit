@@ -36,4 +36,10 @@ namespace GameTestLiveFrame
 	 * InLastHash 和这一帧相同时不压 JPEG，OutFrame 置空并返回 true（省掉没变化时的编码开销）。
 	 */
 	bool Capture(int32 InMaxWidth, int32 InQuality, uint32 InLastHash, TSharedPtr<FJsonObject>& OutFrame, uint32& OutHash, FString& OutError);
+
+	/**
+	 * 同一套截法，直接给 JPEG 字节（2.13.0，失败前回放的环形缓冲用：存内存、失败才写盘，不转 base64）。
+	 * InLastHash 和这一帧相同时 OutJpeg 为空、返回 true（画面没变不重复存）。
+	 */
+	bool CaptureJpeg(int32 InMaxWidth, int32 InQuality, uint32 InLastHash, TArray64<uint8>& OutJpeg, int32& OutWidth, int32& OutHeight, uint32& OutHash, FString& OutError);
 }

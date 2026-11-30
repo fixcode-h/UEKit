@@ -92,7 +92,8 @@ void FGameTestBatch::OnRunFinished(const FGameTestReport& InReport)
 	// 游戏被停止（2.10.0）记 aborted，同样不算测试失败
 	Item.Status = InReport.bSucceeded ? TEXT("passed")
 		: InReport.Outcome == TEXT("blocked") ? TEXT("blocked")
-		: InReport.Outcome == TEXT("aborted") ? TEXT("aborted") : TEXT("failed");
+		: InReport.Outcome == TEXT("aborted") ? TEXT("aborted")
+		: InReport.Outcome == TEXT("flaky") ? TEXT("flaky") : TEXT("failed");
 	if (!InReport.AbortedReason.IsEmpty())
 	{
 		Item.Message = InReport.AbortedReason.Left(GBatchMaxMessageChars);
@@ -187,6 +188,11 @@ TSharedPtr<FJsonObject> FGameTestBatch::ToJson() const
 	if (const int32 Blocked = Count(TEXT("blocked")))
 	{
 		Json->SetNumberField(TEXT("blocked"), Blocked);
+	}
+	// 时好时坏（2.13.0）：失败后自动重跑才过，不算通过也不算失败，单独计数
+	if (const int32 Flaky = Count(TEXT("flaky")))
+	{
+		Json->SetNumberField(TEXT("flaky"), Flaky);
 	}
 	Json->SetNumberField(TEXT("skipped"), Count(TEXT("skipped")));
 

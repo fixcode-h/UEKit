@@ -14,7 +14,7 @@ struct FGameTestBatchItem
 	FString Scenario;
 	FString Name;
 	FString RunId;
-	/** pending / running / passed / failed / error（没能开始：文件坏了、解析没过）/ skipped（被取消）。 */
+	/** pending / running / passed / failed / flaky（2.13.0 重跑才过）/ error（没能开始：文件坏了、解析没过）/ skipped（被取消）。 */
 	FString Status = TEXT("pending");
 	FString Message;
 	int32 FailedStep = 0;

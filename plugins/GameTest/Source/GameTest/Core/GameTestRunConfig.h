@@ -89,6 +89,20 @@ struct GAMETEST_API FGameTestRunConfig
 	 * 只给人看，不进截图、不影响结果。
 	 */
 	bool bOverlay = true;
+	/**
+	 * 失败后自动原样再跑几次（2.13.0，M4，0–3）：再跑通过了结论记 flaky「时好时坏」（不算通过），还失败才是 failed。
+	 * -1 表示没写：批量运行默认 1、单跑默认 0（单跑时人或 Agent 正看着，自动重跑反而干扰）；gt.run 的 rerunOnFail 优先。
+	 */
+	int32 RerunOnFail = -1;
+	/**
+	 * 失败前回放（2.13.0，M5）：`replay: false` 关掉，或 `{fps, seconds, maxWidth}`（默认 2 帧 / 秒、10 秒、宽 640）。
+	 * 只在内存里存最近几秒画面，失败才写进失败目录。ReplayRaw 是原文，写回时原样保留。
+	 */
+	bool bReplay = true;
+	int32 ReplayFps = 2;
+	int32 ReplaySeconds = 10;
+	int32 ReplayMaxWidth = 640;
+	TSharedPtr<FJsonValue> ReplayRaw;
 };
 
 class GAMETEST_API GameTestRunConfig

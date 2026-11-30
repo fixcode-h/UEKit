@@ -35,6 +35,29 @@ namespace GameTestLiveFrameDetail
 bool GameTestLiveFrame::Capture(int32 InMaxWidth, int32 InQuality, uint32 InLastHash, TSharedPtr<FJsonObject>& OutFrame, uint32& OutHash, FString& OutError)
 {
 	OutFrame.Reset();
+	TArray64<uint8> Jpeg;
+	int32 Width = 0;
+	int32 Height = 0;
+	if (!CaptureJpeg(InMaxWidth, InQuality, InLastHash, Jpeg, Width, Height, OutHash, OutError))
+	{
+		return false;
+	}
+	if (Jpeg.Num() == 0)
+	{
+		return true;
+	}
+	OutFrame = MakeShared<FJsonObject>();
+	OutFrame->SetStringField(TEXT("jpg"), FBase64::Encode(Jpeg.GetData(), static_cast<uint32>(Jpeg.Num())));
+	OutFrame->SetNumberField(TEXT("width"), Width);
+	OutFrame->SetNumberField(TEXT("height"), Height);
+	return true;
+}
+
+bool GameTestLiveFrame::CaptureJpeg(int32 InMaxWidth, int32 InQuality, uint32 InLastHash, TArray64<uint8>& OutJpeg, int32& OutWidth, int32& OutHeight, uint32& OutHash, FString& OutError)
+{
+	OutJpeg.Reset();
+	OutWidth = 0;
+	OutHeight = 0;
 	if (!FSlateApplication::IsInitialized())
 	{
 		OutError = TEXT("这个进程没有 Slate（命令行或 -nullrhi），没有画面可看");
@@ -72,8 +95,8 @@ bool GameTestLiveFrame::Capture(int32 InMaxWidth, int32 InQuality, uint32 InLast
 		FMemory::Memcpy(&Region[Row * Width], &Pixels[(Rect.Min.Y + Row) * Size.X + Rect.Min.X], Width * sizeof(FColor));
 	}
 
-	int32 OutWidth = Width;
-	int32 OutHeight = Height;
+	OutWidth = Width;
+	OutHeight = Height;
 	if (InMaxWidth > 0 && Width > InMaxWidth)
 	{
 		OutWidth = InMaxWidth;
@@ -101,16 +124,11 @@ bool GameTestLiveFrame::Capture(int32 InMaxWidth, int32 InQuality, uint32 InLast
 		OutError = TEXT("压 JPEG 失败（ImageWrapper 模块不可用）");
 		return false;
 	}
-	const TArray64<uint8> Jpeg = Wrapper->GetCompressed(FMath::Clamp(InQuality, 30, 95));
-	if (Jpeg.Num() == 0)
+	OutJpeg = Wrapper->GetCompressed(FMath::Clamp(InQuality, 30, 95));
+	if (OutJpeg.Num() == 0)
 	{
 		OutError = TEXT("压 JPEG 失败（编码结果为空）");
 		return false;
 	}
-
-	OutFrame = MakeShared<FJsonObject>();
-	OutFrame->SetStringField(TEXT("jpg"), FBase64::Encode(Jpeg.GetData(), static_cast<uint32>(Jpeg.Num())));
-	OutFrame->SetNumberField(TEXT("width"), OutWidth);
-	OutFrame->SetNumberField(TEXT("height"), OutHeight);
 	return true;
 }
