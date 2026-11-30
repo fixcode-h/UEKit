@@ -3,6 +3,8 @@
 #include "Core/GameTestRunner.h"
 #include "Core/GameTestClock.h"
 #include "Core/GameTestHandlerShared.h"
+#include "Core/Run/GameTestRunObserver.h"
+#include "Observe/GameTestEvidence.h"
 #include "Observe/Ref/GameTestRef.h"
 #include "Core/Events/GameTestEventWatch.h"
 #include "Observe/Ref/GameTestRefAmbient.h"
@@ -20,6 +22,7 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
 #include "Misc/DateTime.h"
 
 bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGameTestRuntimeState& InRuntimeState, FGameTestOnFinished InOnFinished, FString& OutError)
@@ -122,6 +125,13 @@ bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGame
 	bHasReport = false;
 	NextStepNotBefore = 0.0;
 	Touch.Widget.Reset();
+	Report.Attempt = FMath::Max(1, InRequest.Attempt);
+	Report.FirstRunId = InRequest.FirstRunId;
+	// 观察者（2.13.0：分诊、回放、性能）跟着这次 run 开始；它们不改执行器的状态
+	for (const TSharedRef<IGameTestRunObserver>& Observer : FGameTestRunObservers::Get().GetAll())
+	{
+		Observer->OnRunBegin(InRequest, *this);
+	}
 	return true;
 }
 
@@ -133,6 +143,12 @@ void FGameTestRunner::Tick(double InNowSeconds)
 	}
 	// v4 的部件写法在控件解析的老入口里要用场景的 objects 和变量：这一帧里设成这次 run 的上下文
 	GameTestRefAmbient::FScope Ambient(Flow.IsValid() ? &Flow->GetContext() : nullptr);
+
+	// 每帧先给观察者看一眼（回放截画面、性能记帧时间）：在跑步骤之前，记下的是这一帧开始时的样子
+	for (const TSharedRef<IGameTestRunObserver>& Observer : FGameTestRunObservers::Get().GetAll())
+	{
+		Observer->OnFrame(*this, InNowSeconds);
+	}
 
 	// 一帧内把"能立刻做完的步骤"连着跑完：编辑器被节流时一帧可能隔很久才来
 	// （窗口不在前台时引擎默认节流），一步一帧会让整场景停摆。
@@ -218,6 +234,12 @@ void FGameTestRunner::Tick(double InNowSeconds)
 		{
 			// 超时时把谓词留下的进度拼进去："还差多远 / 卡在哪"是超时唯一有用的线索。
 			const FString Progress = PendingProgress.IsValid() ? *PendingProgress : FString();
+			// 分诊按它认「等待没等到」（timeout），不靠拼消息里的字
+			if (!CurrentRecord.Payload.IsValid())
+			{
+				CurrentRecord.Payload = MakeShared<FJsonObject>();
+			}
+			CurrentRecord.Payload->SetBoolField(TEXT("timedOut"), true);
 			CompleteCurrentStep(EGameTestStepStatus::Failed,
 				FString::Printf(TEXT("%s%s；等待超时（%d ms）"),
 					*CurrentRecord.Message,
@@ -510,6 +532,10 @@ void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FS
 	{
 		OnStepFailed(CurrentRecord, OutputDir);
 	}
+	if (CurrentRecord.Status == EGameTestStepStatus::Failed && !bCancelling)
+	{
+		NotifyStepFailed(CurrentRecord);
+	}
 
 	// 「确保游戏在跑」的结果抄到报告的 pie 上：面板卡片和 Agent 不用翻步骤就知道这次是沿用、新开还是重开的
 	if (Report.Pie.IsValid() && CurrentRecord.Step.Action == FName(TEXT("pie.ensure")) && CurrentRecord.Payload.IsValid())
@@ -749,6 +775,10 @@ void FGameTestRunner::FinishRun()
 		&& Report.CountByStatus(EGameTestStepStatus::Failed) == 0
 		&& Report.CountByStatus(EGameTestStepStatus::Skipped) == 0;
 	FillOutcome(Flow.IsValid() && Flow->IsBlocked());
+	for (const TSharedRef<IGameTestRunObserver>& Observer : FGameTestRunObservers::Get().GetAll())
+	{
+		Observer->OnRunEnd(Report);
+	}
 
 	bActive = false;
 	bStepInFlight = false;
@@ -792,7 +822,7 @@ void FGameTestRunner::FillOutcome(bool bInBlocked)
 	Report.Outcome = TEXT("blocked");
 	for (const FGameTestStepRecord& Record : Report.Steps)
 	{
-		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn && !Record.bSuperseded)
 		{
 			Report.BlockedStep = Record.Step.Title.IsEmpty() ? Record.Step.Label() : Record.Step.Title;
 			Report.BlockedReason = Record.Message;
@@ -908,5 +938,23 @@ void FGameTestRunner::SkipAlong(int32 InAlso, const FGameTestStep& InLeader, dou
 	if (bActive && Flow.IsValid())
 	{
 		Flow->SkipAlong(InAlso, InLeader, InNowSeconds);
+	}
+}
+
+void FGameTestRunner::NotifyStepFailed(FGameTestStepRecord& InOutRecord)
+{
+	const TArray<TSharedRef<IGameTestRunObserver>>& Observers = FGameTestRunObservers::Get().GetAll();
+	if (Observers.Num() == 0 || OutputDir.IsEmpty())
+	{
+		return;
+	}
+	FGameTestStepFailure Failure;
+	Failure.RunDir = OutputDir;
+	Failure.StepDir = FGameTestEvidence::StepDir(OutputDir, InOutRecord);
+	Failure.Flow = Flow.IsValid() ? &Flow->GetContext() : nullptr;
+	IFileManager::Get().MakeDirectory(*Failure.StepDir, /*Tree=*/true);
+	for (const TSharedRef<IGameTestRunObserver>& Observer : Observers)
+	{
+		Observer->OnStepFailed(InOutRecord, Failure);
 	}
 }

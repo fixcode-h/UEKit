@@ -2,6 +2,13 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.13.0
+
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：（各包补充）。
+
+### 新功能
+- **run 观察者扩展点** — 失败分诊、失败前回放、性能采样这类「跟着一次 run 走」的功能挂在 `IGameTestRunObserver` 上（run 开始、每帧、一步失败、run 结束），不改执行器主循环；写法见 `docs/game-test-script.md` 第 14 节
+
 ## v2.12.0
 
 > 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：`FSlateFontMeasure::Measure`（量标签文字宽度）、`FSlateDrawElement::MakeBox` / `MakeText`、`UGameViewportClient::GetGameViewportWidget`。

@@ -60,6 +60,10 @@ TSharedPtr<FJsonObject> FGameTestStepRecord::ToJson() const
 	{
 		Json->SetBoolField(TEXT("warn"), true);
 	}
+	if (bSuperseded)
+	{
+		Json->SetBoolField(TEXT("superseded"), true);
+	}
 	if (Calls.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> Values;
@@ -102,7 +106,8 @@ int32 FGameTestReport::CountByStatus(EGameTestStepStatus InStatus) const
 	for (const FGameTestStepRecord& Record : Steps)
 	{
 		// 只记一笔的失败（附带 GM 出错）不算失败：整次 run 的成败和 failed 计数都不含它，另计 warned
-		if (Record.Status == InStatus && !(Record.bWarn && InStatus == EGameTestStepStatus::Failed))
+		// 现场改过再重试的那条失败（2.13.0）同样不算：后面那次重试的结果才算
+		if (Record.Status == InStatus && !((Record.bWarn || Record.bSuperseded) && InStatus == EGameTestStepStatus::Failed))
 		{
 			++Count;
 		}
@@ -141,6 +146,24 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	if (Environment.Num() > 0)
 	{
 		Json->SetArrayField(TEXT("environment"), Environment);
+	}
+	if (!FailCategory.IsEmpty())
+	{
+		Json->SetStringField(TEXT("failCategory"), FailCategory);
+	}
+	if (Attempt > 1)
+	{
+		Json->SetNumberField(TEXT("attempt"), Attempt);
+		Json->SetStringField(TEXT("firstRunId"), FirstRunId);
+	}
+	if (Patched.Num() > 0)
+	{
+		TArray<TSharedPtr<FJsonValue>> Values;
+		for (const FString& Id : Patched)
+		{
+			Values.Add(MakeShared<FJsonValueString>(Id));
+		}
+		Json->SetArrayField(TEXT("patched"), Values);
 	}
 	Json->SetStringField(TEXT("startedAtUtc"), StartedAtUtc);
 	Json->SetStringField(TEXT("finishedAtUtc"), FinishedAtUtc);
