@@ -4,7 +4,7 @@
 
 ## v2.13.0
 
-> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：（各包补充；按表跑、历史 30 次没有用新的引擎接口）；乱点和自测：`IPluginManager::FindPlugin`（找插件目录里的 SelfTest/）、`UUserWidget::SetIsFocusable` / `HasFocusedDescendants` / `SetKeyboardFocus`（自测界面接住 Esc）、`FRandomStream`；失败分诊和回放：`UWidgetTree::ForEachWidget`、`UPanelWidget::GetAllChildren`（附近对象）、`FImageUtils` 的 JPEG 压缩经原来的实时画面截法（失败前回放）、`FFileHelper::SaveArrayToFile`（写回放帧）；比图、性能、界面规范、种子和时间缩放：`FImageUtils::LoadImage`、`FImage::CopyTo` / `AsBGRA8`（读 PNG 基线，新依赖 ImageCore 模块）、`FInternationalization::GetCurrentLanguage`（基线按语言分）、`GGameThreadTime` / `GRenderThreadTime`（新依赖 RenderCore 模块）、`FApp::GetDeltaTime`、`FPlatformMemory::GetStats`、`SWidget::GetDesiredSize` / `GetClipping` / `GetParentWidget` / `Advanced_IsWindow`、`UGameplayStatics::SetGlobalTimeDilation`、`FMath::SRandInit`。
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口（按表跑、历史 30 次没有新用到的）：乱点和自测：`IPluginManager::FindPlugin`（找插件目录里的 SelfTest/）、`UUserWidget::SetIsFocusable` / `HasFocusedDescendants` / `SetKeyboardFocus`（自测界面接住 Esc）、`FRandomStream`；失败分诊和回放：`UWidgetTree::ForEachWidget`、`UPanelWidget::GetAllChildren`（附近对象）、`FImageUtils` 的 JPEG 压缩经原来的实时画面截法（失败前回放）、`FFileHelper::SaveArrayToFile`（写回放帧）；比图、性能、界面规范、种子和时间缩放：`FImageUtils::LoadImage`、`FImage::CopyTo` / `AsBGRA8`（读 PNG 基线，新依赖 ImageCore 模块）、`FInternationalization::GetCurrentLanguage`（基线按语言分）、`GGameThreadTime` / `GRenderThreadTime`（新依赖 RenderCore 模块）、`FApp::GetDeltaTime`、`FPlatformMemory::GetStats`、`SWidget::GetDesiredSize` / `GetClipping` / `GetParentWidget` / `Advanced_IsWindow`、`UGameplayStatics::SetGlobalTimeDilation`、`FMath::SRandInit`。
 
 ### 新功能
 - **run 观察者扩展点** — 失败分诊、失败前回放、性能采样这类「跟着一次 run 走」的功能挂在 `IGameTestRunObserver` 上（run 开始、每帧、一步失败、run 结束），不改执行器主循环；写法见 `docs/game-test-script.md` 第 14 节
