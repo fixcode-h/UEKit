@@ -249,7 +249,7 @@ namespace GameTestObjActions
 		}
 		else if (Action == TEXT("obj.wait"))
 		{
-			GameTestRefCheck::Ident(InJson, InScope, InSink, /*bInPropRequired=*/false);
+			GameTestRefCheck::Ident(InJson, InScope, InSink, /*bInPropRequired=*/false, /*bInFieldsChecked=*/true);
 		}
 		else if (Action == TEXT("obj.set"))
 		{

@@ -2,6 +2,16 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.10.1
+
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。只改了两处函数调用的参数，没用新的引擎接口。
+
+### Bug 修复
+- **条件里写对象判断校验不通过** — `wait until=cond`、`assert`、`loop until`、守护的 `when` 里写 `{"obj": 引用, "prop": …, "op": …, "value": …}`，`validate` 报「判断项 不认识字段 obj」，运行没问题但校验过不去，Agent 只好绕开对象判断；`obj.wait` 也一样（报不认识 action、id 等字段）。现在按对象判断的字段核对
+
+### 改进
+- **动作文档和代码对齐** — 动作表补上 `api`、`lua`、`luafn`、`editor.*` 和 `obj.call` 的 `each`；另出一份 `docs/game-test-actions.json`（从代码里的动作登记表生成），Agent 面板打包给 Agent 查写法，不用再去翻插件源码
+
 ## v2.10.0
 
 > 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：`FEditorDelegates::PostPIEStarted` / `PrePIEEnded`、`UWorld::RemovePIEPrefix`、`FSlateApplication::OnApplicationActivationStateChanged`、`SWindow::BringToFront`、`FMulticastDelegateProperty::AddDelegate`（events.watch）、`GLog->AddOutputDevice`。

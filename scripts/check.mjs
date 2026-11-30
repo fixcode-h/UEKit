@@ -10,6 +10,7 @@ import { findCompatMisses } from './compat-include.mjs'
 import { findPrintfIssues } from './printf-args.mjs'
 import { findRawStringIssues } from './raw-string.mjs'
 import { findMissingApiDefs } from './api-defs.mjs'
+import { findActionDocDrift } from './gt-actions.mjs'
 
 const errors = []
 const all = listPlugins()
@@ -149,6 +150,8 @@ for (const p of plugins) {
   // 头文件里导出的命名空间函数要有实现（见 api-defs.mjs）：漏了只在链接时报 LNK2019
   for (const miss of findMissingApiDefs(files, (f) => path.relative(p.dir, f).replace(/\\/g, '/'))) fail(miss)
   if (p.name === 'UELink') checkEditorSharedNamespace(p.dir, fail)
+  // GameTest 的动作表和 Agent 用的 docs/game-test-actions.json 从 C++ 登记表核对 / 生成（见 gt-actions.mjs）：文档不和代码脱节
+  if (p.name === 'GameTest') for (const d of findActionDocDrift()) fail(d)
   for (const name of moduleNames) if (!implemented.has(name)) fail(`没有找到 IMPLEMENT_MODULE(..., ${name})`)
   if (!errors.some((e) => e.startsWith(`${p.name}：`)))
     console.log(`✓ ${p.name} ${up.VersionName}（Version ${up.Version}，UE ${kit.engineMin}+）检查通过，${files.length} 个文件`)

@@ -67,7 +67,7 @@ namespace GameTestCheckObjImpl
 				FGameTestDiagSink::FScope Scope(InSink, TEXT("obj"));
 				GameTestRefCheck::Ref(InJson.TryGetField(TEXT("obj")), InScope, InSink);
 			}
-			GameTestRefCheck::Ident(InJson, InScope, InSink, /*bInPropRequired=*/false);
+			GameTestRefCheck::Ident(InJson, InScope, InSink, /*bInPropRequired=*/false, /*bInFieldsChecked=*/true);
 		}
 
 		virtual void Evaluate(const FJsonObject& InJson, FGameTestFlowContext& InContext, FGameTestCheckResult& OutResult) const override

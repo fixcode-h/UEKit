@@ -113,6 +113,21 @@ TEST_CLASS_WITH_FLAGS(GameTestScriptFlowTest, "GameTest.Script",
 		ASSERT_THAT(IsTrue(HasCode(Sink, TEXT("unknown_field")), DescribeDiags(Sink)));
 	}
 
+	/**
+	 * 条件里的对象判断 {obj, prop, op, value} 和 obj.wait 不报「判断项 不认识字段 obj」（2.10.1 修）：
+	 * 字段已经按对象判断 / 动作白名单核对过，判断项那层不能再按 prop/op/value 核一遍。
+	 */
+	TEST_METHOD(Parse_ObjCondFieldsAccepted)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		FGameTestDiagSink Sink;
+		ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","steps":[
+			{"id":"w","action":"wait","until":"cond","cond":{"obj":{"class":"WBP_Shop"},"prop":"@:shown","op":"is","value":true}},
+			{"id":"a","action":"assert","cond":{"all":[{"obj":{"class":"WBP_Shop"},"prop":"@:exists","value":true},{"expr":"true"}]}},
+			{"id":"o","action":"obj.wait","obj":{"class":"WBP_Shop"},"prop":"@:shown","value":true}]})"), Sink);
+		ASSERT_THAT(IsFalse(HasCode(Sink, TEXT("unknown_field")), DescribeDiags(Sink)));
+	}
+
 	/** 只认 schemaVersion 5：旧版本报 schema_old（不做迁移），不再按旧语义跑。 */
 	TEST_METHOD(Parse_RejectsOldSchema)
 	{

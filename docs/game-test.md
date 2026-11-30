@@ -129,8 +129,11 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 | `obj.find` | `obj`, `saveAs` | 主模块 | 2.0.0 起（取代 `find`）：找到引用的对象存进变量（这次运行里的弱引用），之后写 `"$变量"` |
 | `obj.wait` | `obj`, `prop`, `op`, `value`, `tol`, `ignoreCase`, `cmp`, `settleMs` | 主模块 | 2.0.0 起：`wait until=cond` 的简写，等到这个对象判断成立（`prop` 省略 = `:exists is true`） |
 | `obj.set` | `obj`, `part`, `prop`, `value` | 主模块 | 2.0.0 起：设属性。控件状态走控件自己的 setter（Visibility、IsEnabled、CheckBox、Text、Slider / SpinBox 的 Value），其余反射写入或 Lua 字段赋值；只读的报 `prop_readonly` |
-| `obj.call` | `obj`, `part`, `function`, `args`, `saveAs`, `expect` | 主模块 | 2.0.0 起（取代 `invoke`）：调对象上的函数；`obj` 也可以是来源字符串 `@sub.X` / `@luaMod.X`，静态函数省略 `obj` 写 `类名.函数` |
+| `obj.call` | `obj`, `part`, `function`, `args`, `saveAs`, `expect`, `each` | 主模块 | 2.0.0 起（取代 `invoke`）：调对象上的函数；`obj` 也可以是来源字符串 `@sub.X` / `@luaMod.X`，静态函数省略 `obj` 写 `类名.函数` |
 | `obj.close` | `obj`, `how`, `verify`, `verifyMs` | 主模块（`pop` 在 GameTestCommonUI） | 2.0.0 起（取代 `widget.close` / `widget.call`）：按 `how` 依次试关闭方式（`call` / `lua` / `click` / `visibility` / `remove` / `pop` / `key` / `destroy`），每种做完核对 `verify`（`gone` 默认 / `hidden` / `none`）；省略 `how` 用 `closeRules` 或按类推荐，见 game-test-ref.md 5.2 |
+| `api` | `api`, `args`, `saveAs`, `expect`, `client` | 主模块 | 调接口库里的接口（gt.api 列出全部）：args 按参数名给，cond 类型的参数原样传；要等待的接口（Wait.*）在这一步里跨帧等到完成；返回值存 saveAs，expect 是对返回值的统一条件 |
+| `lua` | `code`, `args`, `lib`, `saveAs`, `expect` | 主模块 | Lua 代码节点（2.9.0）：code 是写在节点里的 Lua（不落成文件），args 的每一项在代码里直接当变量用（值在外层求，可写 $变量、= 表达式），lib 是面板展开时写进的函数库（代码里 fn.名字(...) 调）；return 的值存 saveAs，expect 是对它的统一条件。在沙箱环境里跑：读得到全局，写全局不污染 _G。默认 2 秒超时（timeoutMs 最多 10000） |
+| `luafn` | `fn`, `args`, `lib`, `saveAs`, `expect` | 主模块 | 脚本函数节点（2.9.0）：调面板函数库里的函数 fn，args 按参数名给，lib 由面板展开时写进；返回值存 saveAs，expect 是对它的统一条件 |
 | `snapshot` | `geometry`, `props` | 主模块 | 控件树快照：AI 的主要观察手段；给 target 就只取那棵子树，props=true 带出类自己的属性 |
 | `wait` | `until`, `seconds`, `actor`, `tag`, `point`, `radius`, `cond`, `failFast` | 主模块 | 跨帧等待谓词成立：pieReady/pieStopped/seconds/actorNear（actorNear 用 actor 或 tag + point + radius）/cond（条件，见 game-test-script.md）。2.0.0 起 `widget` / `widgetGone` 删掉（`cond_removed`），改 `until=cond` + `{obj, prop: "@:exists", op: "is", value: true/false}` 或 `obj.wait` |
 | `click` | `via`, `at`, `button` | 主模块（要 target） | 点击控件：先等控件可操作（见下面「UI 动作怎么执行」）。`via` 取 `code`（默认，1.2.0-beta.7 起）或 `pointer`，没写时按场景 / 运行配置的 `clickVia`。`code` 不动鼠标：从目标往上（不出所在 WBP）找最近的按钮 / 复选框 / 菜单锚点，调它的委托（按钮依次广播 OnPressed → OnClicked → OnReleased，蓝图和 Lua 绑在哪个上都收得到）；目标是 WBP（列表条目、入口图标）时点它里面唯一可见的那个按钮；都找不到时在控件位置发一组虚拟鼠标事件（移动、按下、松开，同一帧发完，不移系统光标）。结果里 `via` 写实际用的（`code` / `virtualPointer`），`clicked` 写被调的控件。`pointer` 是真实鼠标：还要点击点没被挡住，把光标移过去按下松开，核对接住按下的是不是目标。`at=[x,y]` 控件内位置（0–1，默认中心），`button`（只对 `pointer`）默认 `LeftMouseButton` |
@@ -155,6 +158,15 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 | `ability.input` | `tag`, `phase`, `class` | GameTestGAS | 对游戏世界里的目标发出一次技能输入标签：默认本地玩家 Pawn，可用 class 指定（沿继承链匹配、必须唯一）；缺省按下，phase=release 发松开 |
 | `input.start` | `asset`, `value`, `client` | GameTestEnhancedInput | 按输入资产开始持续注入（每 tick 重发、走完整 modifier/trigger 链，与真实按键同一条路）；重复注入同一资产以最后一次的值为准，run 结束或取消时自动清空。字段名是 asset 不是 action——action 是公共字段里的动作名；多客户端会话用 client 选注入到哪一端（缺省 server） |
 | `input.stop` | `asset`, `client` | GameTestEnhancedInput | 停止某个输入资产的持续注入；对没在注入的资产会失败并说明（字段名是 asset，理由同 input.start；client 须与注入时一致） |
+| `editor.open` | `asset`, `map` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：编辑器里打开资源（asset）或关卡（map） |
+| `editor.select` | `actors`, `assets`, `focus` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：在关卡里选中 Actor（actor:<大纲里的名字>）、在内容浏览器里定位资源 |
+| `editor.prop` | `object`, `path`, `value` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：改 Actor、组件或资源的属性（在事务里，能撤销） |
+| `editor.spawn` | `class`, `location`, `rotation`, `scale`, `label` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：在关卡里放一个 Actor，标签设成 label（后面的步骤按标签找它） |
+| `editor.command` | `name`, `asset`, `console` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：执行编辑器命令（上下文.命令，资源编辑器的命令加 asset），或控制台命令 |
+| `editor.save` | `assets` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：保存资源或关卡 |
+| `editor.compile` | `asset` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：编译蓝图，编译有错就失败 |
+| `editor.click` | `tab`, `window`, `widget`, `text`, `nth`, `suggest` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：点编辑器界面上的控件（按停靠页、类型、文字认），等到它出现再点 |
+| `editor.assert` | `tab`, `window`, `widget`, `text`, `nth`, `asset`, `check` | GameTestEditor（仅编辑器） | 录编辑器操作（1.11.0，见 game-test-script.md）：检查编辑器界面上有这个控件，或资源的状态（check=compiled / saved / open） |
 
 `select` / `scroll` / `set` 和 `via: "code"` 的 `click` / `type` 是「直接改值」的工具，给手写场景和 Agent 做准备工作用（例如点屏幕外或被挡住的控件）；录制器不写它们。
 
