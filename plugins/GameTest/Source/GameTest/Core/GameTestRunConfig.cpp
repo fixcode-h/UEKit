@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/GameTestRunConfig.h"
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Core/Pie/GameTestPie.h"
 
 #include "Core/Flow/GameTestGuards.h"
@@ -119,9 +120,9 @@ FString GameTestRunConfig::GetPath()
 const TArray<FString>& GameTestRunConfig::KnownFields()
 {
 	static const TArray<FString> Fields = {
-		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
+		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("uiLint"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
-		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"),
+		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("rerunOnFail"), TEXT("replay"),
 	};
 	return Fields;
 }
@@ -241,6 +242,43 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		}
 		OutConfig.RandomSeed = Seed;
 	}
+	if (InJson.HasField(TEXT("timeScale")))
+	{
+		double Scale = 1.0;
+		if (!GameTestJson::TryGetNumber(InJson, TEXT("timeScale"), Scale) || Scale < GameTestDeterminism::MinTimeScale || Scale > GameTestDeterminism::MaxTimeScale)
+		{
+			OutError = FString::Printf(TEXT("timeScale 要写 %.1f–%.0f 之间的数（1 = 不改；只建议给等冷却这类长流程开，界面动画的测试保持 1）"), GameTestDeterminism::MinTimeScale, GameTestDeterminism::MaxTimeScale);
+			return false;
+		}
+		OutConfig.TimeScale = static_cast<float>(Scale);
+	}
+	if (InJson.HasField(TEXT("uiLint")))
+	{
+		bool bOn = false;
+		const TSharedPtr<FJsonObject> Lint = GameTestJson::TryGetObject(InJson, TEXT("uiLint"));
+		if (Lint.IsValid())
+		{
+			for (const auto& Pair : Lint->Values)
+			{
+				const FString Key = GAMETEST_JSON_KEY(Pair.Key);
+				if (Key != TEXT("rules") && Key != TEXT("ignore"))
+				{
+					OutError = FString::Printf(TEXT("uiLint 不认识字段 %s（写 true，或 {\"rules\": [...], \"ignore\": [...]}，同 ui.lint 动作）"), *Key);
+					return false;
+				}
+			}
+			OutConfig.UiLint = Lint;
+		}
+		else if (GameTestJson::TryGetBool(InJson, TEXT("uiLint"), bOn))
+		{
+			OutConfig.UiLint = bOn ? MakeShared<FJsonObject>() : nullptr;
+		}
+		else
+		{
+			OutError = TEXT("uiLint 写 true（每个界面出现时查一次界面规范）或 {\"rules\": [...], \"ignore\": [...]}");
+			return false;
+		}
+	}
 
 	if (InJson.HasField(TEXT("move")))
 	{
@@ -295,6 +333,46 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		return false;
 	}
 
+	if (InJson.HasField(TEXT("rerunOnFail")))
+	{
+		double Rerun = -1.0;
+		if (!InJson.TryGetNumberField(TEXT("rerunOnFail"), Rerun) || Rerun < 0.0 || Rerun > 3.0 || Rerun != FMath::FloorToDouble(Rerun))
+		{
+			OutError = TEXT("rerunOnFail 要写 0–3 的整数：失败后自动原样再跑几次（再跑通过记「时好时坏」flaky）；不写时批量 1、单跑 0");
+			return false;
+		}
+		OutConfig.RerunOnFail = static_cast<int32>(Rerun);
+	}
+
+	if (const TSharedPtr<FJsonValue> Replay = InJson.TryGetField(TEXT("replay")))
+	{
+		OutConfig.ReplayRaw = Replay;
+		const TSharedPtr<FJsonObject>* ReplayObject = nullptr;
+		bool bReplayOn = true;
+		if (Replay->TryGetBool(bReplayOn))
+		{
+			OutConfig.bReplay = bReplayOn;
+		}
+		else if (Replay->TryGetObject(ReplayObject) && ReplayObject != nullptr && (*ReplayObject).IsValid())
+		{
+			(*ReplayObject)->TryGetBoolField(TEXT("enabled"), OutConfig.bReplay);
+			GameTestJson::TryGetInt(**ReplayObject, TEXT("fps"), OutConfig.ReplayFps);
+			GameTestJson::TryGetInt(**ReplayObject, TEXT("seconds"), OutConfig.ReplaySeconds);
+			GameTestJson::TryGetInt(**ReplayObject, TEXT("maxWidth"), OutConfig.ReplayMaxWidth);
+			if (OutConfig.ReplayFps < 1 || OutConfig.ReplayFps > 5 || OutConfig.ReplaySeconds < 2 || OutConfig.ReplaySeconds > 30
+				|| OutConfig.ReplayMaxWidth < 160 || OutConfig.ReplayMaxWidth > 1920)
+			{
+				OutError = TEXT("replay 的 fps 要 1–5、seconds 要 2–30、maxWidth 要 160–1920（默认 2 帧 / 秒、10 秒、宽 640）");
+				return false;
+			}
+		}
+		else
+		{
+			OutError = TEXT("replay 要写 false（不录失败前回放）或 {fps, seconds, maxWidth}");
+			return false;
+		}
+	}
+
 	// 前置步骤只检查是不是对象：动作和字段由开跑时的步骤解析检查（和场景步骤同一套，报错带「前置第 N 步」）。
 	if (const TArray<TSharedPtr<FJsonValue>>* SetupItems = GameTestJson::TryGetArray(InJson, TEXT("setup")))
 	{
@@ -341,6 +419,21 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	{
 		Json->SetNumberField(TEXT("randomSeed"), InConfig.RandomSeed.GetValue());
 	}
+	if (!FMath::IsNearlyEqual(InConfig.TimeScale, 1.0f))
+	{
+		Json->SetNumberField(TEXT("timeScale"), InConfig.TimeScale);
+	}
+	if (InConfig.UiLint.IsValid())
+	{
+		if (InConfig.UiLint->Values.Num() == 0)
+		{
+			Json->SetBoolField(TEXT("uiLint"), true);
+		}
+		else
+		{
+			Json->SetObjectField(TEXT("uiLint"), InConfig.UiLint);
+		}
+	}
 	if (InConfig.Move.IsValid() && InConfig.Move->Values.Num() > 0)
 	{
 		Json->SetObjectField(TEXT("move"), InConfig.Move);
@@ -365,6 +458,14 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	{
 		// 默认开，文件里只留关掉的
 		Json->SetBoolField(TEXT("overlay"), false);
+	}
+	if (InConfig.RerunOnFail >= 0)
+	{
+		Json->SetNumberField(TEXT("rerunOnFail"), InConfig.RerunOnFail);
+	}
+	if (InConfig.ReplayRaw.IsValid())
+	{
+		Json->SetField(TEXT("replay"), InConfig.ReplayRaw);
 	}
 	if (InConfig.Setup.Num() > 0)
 	{

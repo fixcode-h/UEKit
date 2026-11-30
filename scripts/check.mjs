@@ -85,6 +85,8 @@ for (const p of plugins) {
     if (!/\.(h|cpp|cs|inl)$/.test(f)) continue
     const text = readFileSync(f, 'utf8')
     if (text.charCodeAt(0) === 0xfeff) fail(`${rel} 带 BOM：统一用不带 BOM 的 UTF-8`)
+    // 合并留下的冲突标记：云端编不了 C++，漏进提交要等用户本地编译才发现
+    if (/^(<{7} |={7}$|>{7} )/m.test(text)) fail(`${rel} 里有没解决的合并冲突标记（<<<<<<< / ======= / >>>>>>>）`)
     for (const m of text.matchAll(/IMPLEMENT_MODULE\s*\(\s*\w+\s*,\s*(\w+)\s*\)/g)) implemented.add(m[1])
     // 版本差异只写在 Compat 头里：业务代码不直接判断引擎版本（UELink 也一样）
     if (!/Compat\.h$/.test(rel) && /#\s*if[^\n]*ENGINE_(MAJOR|MINOR)_VERSION|UE_VERSION_(NEWER|OLDER)_THAN/.test(text))

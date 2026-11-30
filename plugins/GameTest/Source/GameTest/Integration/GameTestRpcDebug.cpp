@@ -62,6 +62,16 @@ namespace GameTestRpcDebugLocal
 		if (Flow->IsPaused())
 		{
 			Out->SetObjectField(TEXT("vars"), Flow->GetContext().SnapshotVars(4000));
+			// 停在失败上（pauseOnFail）：告诉客户端是哪一步、为什么，好决定改写法后 action=retry 还是 resume 收尾
+			FString FailKey;
+			FString FailMessage;
+			if (Flow->GetPendingFailure(FailKey, FailMessage))
+			{
+				TSharedPtr<FJsonObject> Failure = MakeShared<FJsonObject>();
+				Failure->SetStringField(TEXT("at"), FailKey);
+				Failure->SetStringField(TEXT("message"), FailMessage);
+				Out->SetObjectField(TEXT("failure"), Failure);
+			}
 		}
 		return Out;
 	}
@@ -104,6 +114,16 @@ namespace GameTestRpcScript
 		InArgs->TryGetStringField(TEXT("to"), InOutRun.Debug.To);
 		InArgs->TryGetStringField(TEXT("through"), InOutRun.Debug.Through);
 		InArgs->TryGetBoolField(TEXT("pauseOnFail"), InOutRun.Debug.bPauseOnFail);
+		if (InArgs->HasField(TEXT("rerunOnFail")))
+		{
+			int32 Rerun = -1;
+			if (!InArgs->TryGetNumberField(TEXT("rerunOnFail"), Rerun) || Rerun < 0 || Rerun > 3)
+			{
+				OutError = TEXT("rerunOnFail 要写 0–3 的整数（失败后原样再跑几次，0 = 不重跑）");
+				return false;
+			}
+			InOutRun.RerunOnFail = Rerun;
+		}
 		if (InArgs->HasField(TEXT("breakpoints")) && !ReadIds(InArgs->TryGetField(TEXT("breakpoints")), InOutRun.Debug.Breakpoints, OutError))
 		{
 			return false;
@@ -159,9 +179,28 @@ namespace GameTestRpcScript
 			}
 			Flow->SetBreakpoints(Ids);
 		}
+		else if (Action == TEXT("retry"))
+		{
+			// 停在失败上时重做这一步：带 step 对象就换成新写法（套用候选、改了参数），不带就原样再做一次
+			TSharedPtr<FJsonObject> StepJson;
+			const TSharedPtr<FJsonObject>* StepField = nullptr;
+			if (InArgs->HasField(TEXT("step")))
+			{
+				if (!InArgs->TryGetObjectField(TEXT("step"), StepField) || StepField == nullptr || !StepField->IsValid())
+				{
+					OutError = TEXT("step 要写成步骤对象（和场景里这一步同样的写法）；不带 step 就原样重做");
+					return false;
+				}
+				StepJson = *StepField;
+			}
+			if (!Flow->RetryFailed(StepJson, OutError))
+			{
+				return false;
+			}
+		}
 		else
 		{
-			OutError = FString::Printf(TEXT("gt.debug 不认识 action=%s（可用：state / pause / resume / step / breakpoints）"), *Action);
+			OutError = FString::Printf(TEXT("gt.debug 不认识 action=%s（可用：state / pause / resume / step / breakpoints / retry）"), *Action);
 			return false;
 		}
 		OutResult = StateJson(*Subsystem);

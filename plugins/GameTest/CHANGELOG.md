@@ -2,6 +2,29 @@
 
 格式说明见仓库根目录的 `docs/changelog.md`（`scripts/check.mjs` 和发布流程依赖这个格式）。
 
+## v2.13.0
+
+> 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口（按表跑、历史 30 次没有新用到的）：乱点和自测：`IPluginManager::FindPlugin`（找插件目录里的 SelfTest/）、`UUserWidget::SetIsFocusable` / `HasFocusedDescendants` / `SetKeyboardFocus`（自测界面接住 Esc）、`FRandomStream`；失败分诊和回放：`UWidgetTree::ForEachWidget`、`UPanelWidget::GetAllChildren`（附近对象）、`FImageUtils` 的 JPEG 压缩经原来的实时画面截法（失败前回放）、`FFileHelper::SaveArrayToFile`（写回放帧）；比图、性能、界面规范、种子和时间缩放：`FImageUtils::LoadImage`、`FImage::CopyTo` / `AsBGRA8`（读 PNG 基线，新依赖 ImageCore 模块）、`FInternationalization::GetCurrentLanguage`（基线按语言分）、`GGameThreadTime` / `GRenderThreadTime`（新依赖 RenderCore 模块）、`FApp::GetDeltaTime`、`FPlatformMemory::GetStats`、`SWidget::GetDesiredSize` / `GetClipping` / `GetParentWidget` / `Advanced_IsWindow`、`UGameplayStatics::SetGlobalTimeDilation`、`FMath::SRandInit`。
+
+### 新功能
+- **run 观察者扩展点** — 失败分诊、失败前回放、性能采样这类「跟着一次 run 走」的功能挂在 `IGameTestRunObserver` 上（run 开始、每帧、一步失败、run 结束），不改执行器主循环；写法见 `docs/game-test-script.md` 第 14 节
+- **乱点冒烟（`explore`）** — 在一个界面里随机点此刻能点的控件（可见、可用、没被挡住，没点过的优先），盯错误日志（Lua 报错、Ensure）、卡死、返回键退不出、游戏世界没了。默认不点含「购买 / 删除 / 退出 / 充值」这类字样的控件，可以再加；出问题时给出从上次回到起始界面算起的那几下当复现步骤，面板能一键存成脚本。种子相同时点的顺序相同。写法见 `docs/game-test.md`「乱点冒烟」
+- **自测场景** — 插件自带 5 份自测场景（`SelfTest/`，路径写 `@selftest/…`）和一个纯 C++ 的自测界面，升级后在面板「UE 插件」页点 GameTest 卡片上的「自测」（或 `gt.run selftest=true`）一键回归点击、按键、打字、等待、条件、循环、调函数和乱点，不用项目资产
+- **失败归类** — 一步失败时判断是哪一类：环境（游戏被停、失焦）、崩溃、脚本写错、找不到对象、值不对、超时，写进报告的 `failCategory` 和那一步的 `payload.triage`（为什么这么判、下一步怎么办）。类别按注册表加，见 `docs/game-test.md`「失败分诊」
+- **找不到对象时给屏上候选** — 失败的那一刻在屏上找最像的最多 5 个控件，写清和要找的差在哪（类对了文字不同、名字相近……），并给出能直接替换进步骤的推荐引用；值不对时给出实际值
+- **失败时记下附近的控件** — 这一步的控件和它的兄弟控件（最多 40 个）写进失败证据，摘要里标出控件是不是被禁用、隐藏、被别的控件挡住了
+- **失败前回放** — 跑着时每秒截 2 帧小图放内存，只留最近 10 秒，一步失败才写进失败证据，面板里逐帧看失败前发生了什么。运行配置 `replay` 可关、可调帧率和时长
+- **时好时坏（flaky）** — 批量运行时场景失败会用同一个随机种子原样再跑一次，再跑通过的结论记「时好时坏」，算不通过；单跑默认不重跑。运行配置和 `gt.run` 的 `rerunOnFail`（0–3）可改
+- **失败停住后改了重试** — `pauseOnFail` 停在失败上时，`gt.debug action=retry` 原样或换成新写法重做这一步，前面的步骤不重跑、游戏现场留着；`gt.debug` 的状态里带失败的步骤和原因
+- **按表跑：一份脚本按参数表一行跑一次** — `gt.run` 给 `scenario` 和 `rows: [{label, params}]`，每行一组参数排进批量一个接一个跑，结果里每项带行名。每一行的历史单独记（`场景#行名`），不混进脚本自己的历史条
+- **比图断言（`shot.match`）** — 截游戏视口（或一个控件）和本机基线比，按 8×8 块比亮度和色差，抗锯齿和压缩噪声不算差异；差异块超过容差就失败，并给出差异热图、基线副本和差异区域。基线存本机 `Saved/GameTest/baselines/`，**不进版本管理**，按分辨率和语言分文件；还没有基线时自动存一份、记警告不算失败。可以写不比的区域（倒计时、头像），界面在播动画时会在 `waitMs` 内反复截
+- **性能断言（`perf.watch` / `perf.check`）** — 从一步开始按帧记帧时间（p50 / p95 / p99 / 最大）、卡顿次数、游戏线程和渲染线程时间、内存增量，断点和调试暂停的帧不算；`perf.check` 按上限断言，条件里也能读 `@perf.<名字>.frame.p95`；帧时间曲线写进 run 目录
+- **界面规范检查（`ui.lint`）** — 一步查完屏上的文字溢出、没翻译的本地化键、超出视口、可点控件被挡住、可点控件叠在一起（空文本可选），规则按注册表加。运行配置 `uiLint` 打开后每个界面第一次出现时自动查一遍，结果写进报告
+- **时间缩放和固定种子** — 运行配置 `timeScale`（0.1–20）让游戏时间按倍数跑，长流程快进或放慢看；每次运行的随机种子都记进报告（没固定时也记），`gt.run seed` 传回同一个种子能原样重跑；脚本里能读 `Run.Seed`、`Run.TimeScale`
+
+### 改进
+- **运行历史每个脚本留 30 次** — 以前 10 次，面板回归总览要画最近 14 次、认时好时坏要往前多看几次
+
 ## v2.12.0
 
 > 还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。新用到的引擎接口：`FSlateFontMeasure::Measure`（量标签文字宽度）、`FSlateDrawElement::MakeBox` / `MakeText`、`UGameViewportClient::GetGameViewportWidget`。

@@ -1,0 +1,97 @@
+{
+  "kind": "gametest-scenario",
+  "schemaVersion": 5,
+  "name": "自测：乱点（该发现返回键退不出）",
+  "_note": "explore 的回归：打开关不掉的弹窗以后按 Esc 界面不变，乱点应该记「返回键退不出」（stuck）。depth=2：离开起始界面点两下就按一次返回键。",
+  "revision": 1,
+  "tags": [
+    "selftest",
+    "explore"
+  ],
+  "objects": {
+    "screen": {
+      "class": "GameTestSelfTestScreen"
+    }
+  },
+  "setup": [
+    {
+      "id": "openScreen",
+      "action": "if",
+      "title": "打开自测界面",
+      "note": "上一份自测没收尾时界面还在：在就沿用，不在就加进视口",
+      "cond": {
+        "obj": "screen",
+        "prop": "@:exists",
+        "op": "is",
+        "value": false
+      },
+      "then": [
+        {
+          "id": "addScreen",
+          "action": "widget.add",
+          "class": "/Script/GameTestTests.GameTestSelfTestScreen",
+          "zOrder": 1000,
+          "title": "加自测界面"
+        }
+      ]
+    },
+    {
+      "id": "waitScreen",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@:onScreen",
+      "op": "is",
+      "value": true,
+      "title": "等界面显示"
+    },
+    {
+      "id": "reset",
+      "action": "obj.call",
+      "obj": "screen",
+      "function": "ResetScreen",
+      "title": "重置界面"
+    }
+  ],
+  "steps": [
+    {
+      "id": "explore",
+      "action": "explore",
+      "in": {
+        "obj": "screen"
+      },
+      "clicks": 80,
+      "intervalMs": 100,
+      "seed": 3,
+      "depth": 2,
+      "backWaitMs": 1000,
+      "deny": [
+        "坏按钮"
+      ],
+      "failOnProblem": false,
+      "saveAs": "r",
+      "title": "乱点到卡住"
+    },
+    {
+      "id": "found",
+      "action": "assert",
+      "expr": "len($r.problems) > 0",
+      "title": "发现了问题"
+    },
+    {
+      "id": "kind",
+      "action": "assert",
+      "expr": "$r.problems[0].kind == 'stuck'",
+      "title": "是返回键退不出"
+    }
+  ],
+  "teardown": [
+    {
+      "id": "closeScreen",
+      "action": "widget.remove",
+      "target": {
+        "obj": "screen"
+      },
+      "title": "关掉自测界面"
+    }
+  ]
+}

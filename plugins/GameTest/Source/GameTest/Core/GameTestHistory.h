@@ -17,8 +17,8 @@ struct FGameTestReport;
 class GAMETEST_API GameTestHistory
 {
 public:
-	/** 每个场景留几次。 */
-	static constexpr int32 Keep = 10;
+	/** 每个场景留几次（2.13.0 从 10 改 30：面板回归总览画最近 14 次，认时好时坏要再往前看）。 */
+	static constexpr int32 Keep = 30;
 
 	/** 纯逻辑：把一条摘要放到某个场景历史的最前面，超出 Keep 的丢掉（可单测）。 */
 	static void Append(FJsonObject& InOutAll, const FString& InScenario, const TSharedPtr<FJsonObject>& InEntry);

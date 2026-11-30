@@ -14,7 +14,7 @@ struct FGameTestGuardDef;
  * 不放 UE 的 Config —— 面板 GameTest 页「运行设置」读写它（`gt.config`）。
  *
  * ```json
- * { "uiWaitTimeoutMs": 0, "uiStepGapMs": 1000, "clickVia": "code", "pieWindow": "viewport", "randomSeed": 42,
+ * { "uiWaitTimeoutMs": 0, "uiStepGapMs": 1000, "clickVia": "code", "pieWindow": "viewport", "randomSeed": 42, "timeScale": 1,
  *   "setup": [ { "action": "console", "command": "gm.ResetGuide" } ],
  *   "move": { "fallback": "none", "teleportCommand": "gm.Goto {x} {y} {z}", "hotkeys": true },
  *   "guards": [ { "id": "b1", "when": { "obj": { "class": "WBP_Notice" }, "prop": ":onScreen" },
@@ -59,6 +59,13 @@ struct GAMETEST_API FGameTestRunConfig
 	TArray<TSharedPtr<FJsonObject>> Setup;
 	/** 每次开跑前用它初始化引擎的全局随机；没写就不固定。 */
 	TOptional<int32> RandomSeed;
+	/** 全局时间缩放（2.13.0，0.1–20，1 = 不改）：每个游戏世界出现时设一次、run 收尾还原（GameTestDeterminism）。 */
+	float TimeScale = 1.0f;
+	/**
+	 * 每个界面出现时查一次界面规范（2.13.0）：`uiLint: true` 或 `{rules, ignore}`（同 ui.lint 动作）；没写时为空 = 不查。
+	 * 只记进报告的 uiLint，不让 run 失败——要卡住的写 ui.lint 步骤。
+	 */
+	TSharedPtr<FJsonObject> UiLint;
 	/**
 	 * move 步骤的默认设置和录制快捷键（`fallback`、`teleportCommand`、`radius`、`drive`、`forwardKey`、`hotkeys`），
 	 * 原样存成 JSON（校验见 GameTestMove::ValidateDefaults）；没写时为空。
@@ -89,6 +96,20 @@ struct GAMETEST_API FGameTestRunConfig
 	 * 只给人看，不进截图、不影响结果。
 	 */
 	bool bOverlay = true;
+	/**
+	 * 失败后自动原样再跑几次（2.13.0，M4，0–3）：再跑通过了结论记 flaky「时好时坏」（不算通过），还失败才是 failed。
+	 * -1 表示没写：批量运行默认 1、单跑默认 0（单跑时人或 Agent 正看着，自动重跑反而干扰）；gt.run 的 rerunOnFail 优先。
+	 */
+	int32 RerunOnFail = -1;
+	/**
+	 * 失败前回放（2.13.0，M5）：`replay: false` 关掉，或 `{fps, seconds, maxWidth}`（默认 2 帧 / 秒、10 秒、宽 640）。
+	 * 只在内存里存最近几秒画面，失败才写进失败目录。ReplayRaw 是原文，写回时原样保留。
+	 */
+	bool bReplay = true;
+	int32 ReplayFps = 2;
+	int32 ReplaySeconds = 10;
+	int32 ReplayMaxWidth = 640;
+	TSharedPtr<FJsonValue> ReplayRaw;
 };
 
 class GAMETEST_API GameTestRunConfig

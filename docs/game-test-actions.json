@@ -1,6 +1,6 @@
 {
   "plugin": "GameTest",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "common": [
     "action",
     "target",
@@ -280,6 +280,28 @@
       "summary": "让本地玩家的角色走到一个点：to=[x,y,z]，或 toActor / toTag 走到某个 actor 旁边；到了把镜头转到 yaw / pitch。via=auto（默认：有导航网格就寻路，否则按录制的 path 走、离轨迹远先探路接上，没有 path 就现场探路）/ nav / path / probe / teleport；fallback=teleport 时都走不到就瞬移（默认不瞬移）；drive=input（默认，推摇杆 AddMovementInput）/ keys（按住 forwardKey 并转镜头）。不核对角色是不是在录制时的起点；结果里 used 写实际用的走法，tried 写试过哪些、为什么不行"
     },
     {
+      "name": "explore",
+      "params": [
+        "in",
+        "clicks",
+        "seconds",
+        "intervalMs",
+        "seed",
+        "deny",
+        "defaultDeny",
+        "backKey",
+        "backWaitMs",
+        "depth",
+        "hitchMs",
+        "ignoreErrors",
+        "stopOnProblem",
+        "failOnProblem",
+        "saveAs"
+      ],
+      "module": "GameTest",
+      "summary": "乱点冒烟：在 in（界面引用，不写是整个画面）里随机点此刻能点的控件（可见、可用、没被挡住），最多 clicks 下（默认 30）/ seconds 秒（默认 60），两下隔 intervalMs（默认 300）；没点过的优先。盯错误日志（Lua 报错、Ensure）、卡死（一帧超过 hitchMs，默认 2000）、返回键退不出（按 backKey 后 backWaitMs 内界面没变）、游戏世界没了。名字、文字、所在界面类名含 deny 字样的不点（默认已含购买 / 删除 / 退出 / 充值等，defaultDeny=false 去掉）；离开起始界面连点 depth 下（默认 6）或没地方点时按 backKey（默认 Escape，写空串不按）。出问题时结果的 repro.steps 是从上次回到起始界面算起的点击步骤，可直接存成脚本；seed 相同点的顺序相同。stopOnProblem（默认 true）出第一个问题就停，failOnProblem（默认 true）有问题时这一步失败；saveAs 存结果"
+    },
+    {
       "name": "net.compare",
       "params": [
         "class",
@@ -417,6 +439,48 @@
       ],
       "module": "GameTest",
       "summary": "脚本函数节点（2.9.0）：调面板函数库里的函数 fn，args 按参数名给，lib 由面板展开时写进；返回值存 saveAs，expect 是对它的统一条件"
+    },
+    {
+      "name": "ui.lint",
+      "params": [
+        "rules",
+        "ignore",
+        "allow"
+      ],
+      "module": "GameTest",
+      "summary": "界面规范检查：查屏上看得见的文字、按钮、图片（给 target 只查那个界面）。规则 overflow（文字溢出 / 被截断）、lockey（显示的是没翻译的本地化键）、offscreen（超出视口）、occluded（可点的控件被挡住）、overlap（两个可点的控件叠在一起）默认都查，empty（空文本）要在 rules 里写才查；ignore 是要跳过的控件名 / 路径 / 界面类名里的字；问题数超过 allow（默认 0）就失败。payload.issues 列出前 20 条（规则、界面、控件、说明、矩形），更多写进文件"
+    },
+    {
+      "name": "perf.watch",
+      "params": [
+        "as",
+        "stats",
+        "hitchMs"
+      ],
+      "module": "GameTest",
+      "summary": "开始记性能：从这一步起按帧采样帧时间、游戏线程 / 渲染线程时间（stats 选 frame / game / render / mem，默认全部）和内存，断点、调试暂停的帧不算；帧时间超过 hitchMs（默认 100）算卡顿。之后用 perf.check as=同名 断言，或条件里读 @perf.<as>.frame.p95 / .hitches / .mem.deltaMB；帧时间曲线 run 结束写进 perf-<as>.json。测长稳就把 perf.watch 放在循环外面、perf.check 放在循环后面"
+    },
+    {
+      "name": "perf.check",
+      "params": [
+        "as",
+        "limits",
+        "minFrames"
+      ],
+      "module": "GameTest",
+      "summary": "性能断言：perf.watch as 从开始到这一步的摘要逐项和 limits 比（指标 → 上限，实际 ≤ 上限才算过），如 {\"frame.p95\": 33, \"hitches\": 0, \"mem.deltaMB\": 20}；指标有 frame.p50/p95/p99/max/avg、hitches、game.p95/max/avg、render.p95/max/avg、mem.deltaMB/peakMB/nowMB。采到的帧少于 minFrames（默认 10）判不了、算失败。payload.checks 是每项的实际值和上限，payload.perf 是完整摘要"
+    },
+    {
+      "name": "shot.match",
+      "params": [
+        "baseline",
+        "tolerance",
+        "ignore",
+        "waitMs",
+        "update"
+      ],
+      "module": "GameTest",
+      "summary": "比图断言：截游戏视口（给 target 就只截那个控件）和本机基线比，差异块比例超过 tolerance（默认 0.02）就失败。基线存 Saved/GameTest/baselines/<脚本>/<baseline>@<分辨率>@<语言>.png，不进版本管理；还没有基线时这次的画面存成基线、记警告不算失败，update=true 强制换基线。按 8x8 块比亮度和色差，抗锯齿和压缩噪声不算差异；ignore 是不比的区域（对象引用或 {rect:[x,y,w,h]}）。waitMs（默认 1000）内反复截，对上就过。payload 有 ratio、regions、current / diff / baselineCopy 图"
     },
     {
       "name": "stack.push",

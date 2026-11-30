@@ -136,6 +136,16 @@ FGameTestEvidence::FGameTestEvidence(FGameTestLogTap& InLogTap)
 {
 }
 
+FString FGameTestEvidence::StepDir(const FString& InRunDir, const FGameTestStepRecord& InRecord)
+{
+	// Printf 的格式串必须是字面量（新引擎编译期校验），所以几种前缀各写一遍。
+	return FPaths::Combine(InRunDir, TEXT("failures"), InRecord.Step.bSetup
+		? FString::Printf(TEXT("setup-%02d"), InRecord.Step.Index + 1)
+		: InRecord.Step.bTeardown
+		? FString::Printf(TEXT("teardown-%02d"), InRecord.Step.Index + 1)
+		: FString::Printf(TEXT("step-%02d"), InRecord.Step.Index + 1));
+}
+
 void FGameTestEvidence::BeginRun()
 {
 	CapturedThisRun = 0;
@@ -150,12 +160,7 @@ void FGameTestEvidence::Capture(FGameTestStepRecord& InOutRecord, const FString&
 	}
 	++CapturedThisRun;
 
-	// Printf 的格式串必须是字面量（新引擎编译期校验），所以几种前缀各写一遍。
-	const FString Dir = FPaths::Combine(InRunDir, TEXT("failures"), InOutRecord.Step.bSetup
-		? FString::Printf(TEXT("setup-%02d"), InOutRecord.Step.Index + 1)
-		: InOutRecord.Step.bTeardown
-		? FString::Printf(TEXT("teardown-%02d"), InOutRecord.Step.Index + 1)
-		: FString::Printf(TEXT("step-%02d"), InOutRecord.Step.Index + 1));
+	const FString Dir = StepDir(InRunDir, InOutRecord);
 	IFileManager::Get().MakeDirectory(*Dir, /*Tree=*/true);
 
 	const TSharedPtr<FJsonObject> Evidence = MakeShared<FJsonObject>();

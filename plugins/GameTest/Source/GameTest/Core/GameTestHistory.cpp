@@ -56,12 +56,16 @@ TSharedPtr<FJsonObject> GameTestHistory::MakeEntry(const FGameTestReport& InRepo
 {
 	const TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
 	Entry->SetStringField(TEXT("runId"), InReport.RunId);
+	if (!InReport.Row.IsEmpty())
+	{
+		Entry->SetStringField(TEXT("row"), InReport.Row);
+	}
 	Entry->SetBoolField(TEXT("succeeded"), InReport.bSucceeded);
 	Entry->SetStringField(TEXT("startedAtUtc"), InReport.StartedAtUtc);
 	Entry->SetNumberField(TEXT("durationMs"), FMath::RoundToDouble(InReport.DurationMs));
 	Entry->SetNumberField(TEXT("total"), InReport.Steps.Num());
 	Entry->SetNumberField(TEXT("failed"), InReport.CountByStatus(EGameTestStepStatus::Failed));
-	if (InReport.Outcome == TEXT("blocked") || InReport.Outcome == TEXT("aborted"))
+	if (InReport.Outcome == TEXT("blocked") || InReport.Outcome == TEXT("aborted") || InReport.Outcome == TEXT("flaky"))
 	{
 		// 前置不满足（2.8.0）、游戏被停止（2.10.0）：历史里和测试失败分开显示
 		Entry->SetStringField(TEXT("outcome"), InReport.Outcome);
@@ -69,6 +73,14 @@ TSharedPtr<FJsonObject> GameTestHistory::MakeEntry(const FGameTestReport& InRepo
 		{
 			Entry->SetStringField(TEXT("abortedReason"), InReport.AbortedReason.Left(200));
 		}
+	}
+	if (!InReport.FailCategory.IsEmpty())
+	{
+		Entry->SetStringField(TEXT("failCategory"), InReport.FailCategory);
+	}
+	if (InReport.Attempt > 1)
+	{
+		Entry->SetStringField(TEXT("firstRunId"), InReport.FirstRunId);
 	}
 	if (InReport.Revision > 0)
 	{
@@ -81,7 +93,7 @@ TSharedPtr<FJsonObject> GameTestHistory::MakeEntry(const FGameTestReport& InRepo
 
 	for (const FGameTestStepRecord& Record : InReport.Steps)
 	{
-		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn && !Record.bSuperseded)
 		{
 			// 第几步（从 1 数，和面板、报告里说的一致）和原因
 			// 前置步骤失败记成第 0 步：场景本身一步都没跑
@@ -129,7 +141,9 @@ void GameTestHistory::Record(const FGameTestReport& InReport, const FString& InO
 	}
 
 	const TSharedPtr<FJsonObject> All = Load();
-	Append(*All, InReport.Scenario, MakeEntry(InReport, InOutputDirRelative));
+	// 按表跑的一行单独一条历史（场景#行）：几行参数各有成败，混进脚本自己的历史条会被当成时好时坏
+	const FString Key = InReport.Row.IsEmpty() ? InReport.Scenario : FString::Printf(TEXT("%s#%s"), *InReport.Scenario, *InReport.Row);
+	Append(*All, Key, MakeEntry(InReport, InOutputDirRelative));
 
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath()), /*Tree=*/true);
 	if (!FFileHelper::SaveStringToFile(GameTestJson::ToPrettyString(All), *FilePath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
@@ -165,8 +179,8 @@ TSharedPtr<FJsonObject> GameTestHistory::Compact(const FJsonObject& InAll)
 				(*Entry)->TryGetBoolField(TEXT("succeeded"), bSucceeded);
 				(*Entry)->TryGetStringField(TEXT("outcome"), Outcome);
 			}
-			// p 通过、f 失败、b 前置不满足、a 游戏被停止（2.10.0）：后两种不算测试失败，历史条上分开画
-			Marks.AppendChar(Outcome == TEXT("blocked") ? TEXT('b') : Outcome == TEXT("aborted") ? TEXT('a') : bSucceeded ? TEXT('p') : TEXT('f'));
+			// p 通过、f 失败、b 前置不满足、a 游戏被停止（2.10.0）、k 时好时坏（2.13.0，失败后重跑才过）：b、a 不算测试失败，历史条上分开画
+			Marks.AppendChar(Outcome == TEXT("blocked") ? TEXT('b') : Outcome == TEXT("aborted") ? TEXT('a') : Outcome == TEXT("flaky") ? TEXT('k') : bSucceeded ? TEXT('p') : TEXT('f'));
 		}
 		Out->SetStringField(GAMETEST_JSON_KEY(Pair.Key), Marks);
 	}

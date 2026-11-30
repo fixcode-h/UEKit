@@ -32,6 +32,9 @@ public:
 
 	explicit FGameTestEvidence(FGameTestLogTap& InLogTap);
 
+	/** 一步的失败目录（`<run>/failures/step-03`、`setup-01`、`teardown-01`）：证据、回放、附近对象都放这里。 */
+	static FString StepDir(const FString& InRunDir, const FGameTestStepRecord& InRecord);
+
 	/** 新的一次 run 开始：重置本次的份数。 */
 	void BeginRun();
 

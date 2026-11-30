@@ -112,6 +112,19 @@ public:
 	void SetBreakpoints(const TSet<FString>& InKeys) { Debug.Breakpoints = InKeys; }
 	bool IsPaused() const { return bPaused; }
 
+	/**
+	 * pauseOnFail 停在失败的那一步上（2.13.0）：还没往外传的失败。面板、Agent 据此知道「停住是因为失败了，可以改了重试」。
+	 * 没有时 OutKey 为空、返回 false。
+	 */
+	bool GetPendingFailure(FString& OutKey, FString& OutMessage) const;
+
+	/**
+	 * 失败停住后在现场重试这一步（2.13.0，A5）：`InStepJson` 是改过的步骤（为空时原样重试），按同一套规则解析，
+	 * 之后这次 run 里再跑到这个节点都用新的写法。原来那条失败记录标 superseded，不再算失败；报告的 patched 记下这一步。
+	 * 前面的步骤不重跑，游戏现场留着。不在失败停住的状态、或新步骤解析不过时返回 false 和原因。
+	 */
+	bool RetryFailed(const TSharedPtr<FJsonObject>& InStepJson, FString& OutError);
+
 	/** 当前所在的步骤（id 或路径），gt.job 的 `at`。 */
 	const FString& GetAt() const { return AtKey; }
 	const FString& GetAtPath() const { return AtPath; }
@@ -244,6 +257,10 @@ private:
 	bool bFailurePending = false;
 	FString PendingFailureMessage;
 	int32 PendingFailureFrame = INDEX_NONE;
+	/** 失败停住的那个叶子和它所在的帧（RetryFailed 用）。 */
+	const FGameTestNode* PendingFailureLeaf = nullptr;
+	/** 现场改过的步骤（2.13.0）：这次 run 里再跑到这些节点都用改过的写法。 */
+	TMap<const FGameTestNode*, FGameTestStep> PatchedSteps;
 
 	/** 正在跑的叶子（Next 交出去、OnLeafFinished 之前）。 */
 	const FGameTestNode* LeafInFlight = nullptr;

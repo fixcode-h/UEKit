@@ -74,6 +74,7 @@ namespace GameTestBuiltin
 	void RegisterSourceLua();
 	void RegisterSourceCVar();
 	void RegisterSourceEvents();
+	void RegisterSourcePerf();
 	void RegisterMemberReflect();
 	void RegisterMemberLua();
 	//~ 表达式函数（Core/Expr/Functions）
@@ -93,6 +94,27 @@ namespace GameTestBuiltin
 	void RegisterApiWait();
 	void RegisterApiRuntime();
 	void RegisterApiProject();
+	//~ run 观察者（Core/Run 的扩展点）
+	void RegisterObserverDeterminism();
+	//~ 失败类别（Core/Triage，2.13.0）
+	void RegisterTriageEnv();
+	void RegisterTriageCrash();
+	void RegisterTriageScript();
+	void RegisterTriageLocate();
+	void RegisterTriageValue();
+	void RegisterTriageTimeout();
+	//~ run 观察者（2.13.0）
+	void RegisterRunObserverTriage();
+	void RegisterRunObserverReplay();
+	void RegisterObserverPerf();
+	void RegisterObserverUiLintAuto();
+	//~ 界面规范规则（Observe/Checks/Lint）
+	void RegisterLintOverflow();
+	void RegisterLintLocKey();
+	void RegisterLintEmpty();
+	void RegisterLintOffscreen();
+	void RegisterLintOccluded();
+	void RegisterLintOverlap();
 }
 
 void GameTestBuiltins::EnsureRegistered()
@@ -172,6 +194,7 @@ void GameTestBuiltins::EnsureRegistered()
 	GameTestBuiltin::RegisterSourceLua();
 	GameTestBuiltin::RegisterSourceCVar();
 	GameTestBuiltin::RegisterSourceEvents();
+	GameTestBuiltin::RegisterSourcePerf();
 	GameTestBuiltin::RegisterMemberReflect();
 	GameTestBuiltin::RegisterMemberLua();
 
@@ -194,4 +217,28 @@ void GameTestBuiltins::EnsureRegistered()
 
 	//~ 深度检查
 	GameTestBuiltin::RegisterDeepChecks();
+
+	//~ run 观察者
+	GameTestBuiltin::RegisterObserverDeterminism();
+	//~ 失败类别（按 Priority 问，登记顺序无所谓）
+	GameTestBuiltin::RegisterTriageEnv();
+	GameTestBuiltin::RegisterTriageCrash();
+	GameTestBuiltin::RegisterTriageScript();
+	GameTestBuiltin::RegisterTriageLocate();
+	GameTestBuiltin::RegisterTriageValue();
+	GameTestBuiltin::RegisterTriageTimeout();
+
+	//~ run 观察者（登记顺序即调用顺序：先分诊，回放落盘时分诊结果已在 payload 里）
+	GameTestBuiltin::RegisterRunObserverTriage();
+	GameTestBuiltin::RegisterRunObserverReplay();
+	GameTestBuiltin::RegisterObserverPerf();
+	GameTestBuiltin::RegisterObserverUiLintAuto();
+
+	//~ 界面规范规则（顺序即 ui.lint 报问题的顺序）
+	GameTestBuiltin::RegisterLintOverflow();
+	GameTestBuiltin::RegisterLintLocKey();
+	GameTestBuiltin::RegisterLintEmpty();
+	GameTestBuiltin::RegisterLintOffscreen();
+	GameTestBuiltin::RegisterLintOccluded();
+	GameTestBuiltin::RegisterLintOverlap();
 }

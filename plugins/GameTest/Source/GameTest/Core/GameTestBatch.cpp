@@ -29,6 +29,20 @@ void FGameTestBatch::Start(const FString& InId, const FString& InLabel, const TA
 	++Serial;
 }
 
+void FGameTestBatch::StartItems(const FString& InId, const FString& InLabel, TArray<FGameTestBatchItem>&& InItems)
+{
+	Id = InId;
+	Label = InLabel;
+	Items = MoveTemp(InItems);
+	for (FGameTestBatchItem& Item : Items)
+	{
+		Item.Status = TEXT("pending");
+	}
+	Current = INDEX_NONE;
+	bActive = Items.Num() > 0;
+	++Serial;
+}
+
 int32 FGameTestBatch::TakeNext()
 {
 	if (!bActive)
@@ -92,14 +106,15 @@ void FGameTestBatch::OnRunFinished(const FGameTestReport& InReport)
 	// 游戏被停止（2.10.0）记 aborted，同样不算测试失败
 	Item.Status = InReport.bSucceeded ? TEXT("passed")
 		: InReport.Outcome == TEXT("blocked") ? TEXT("blocked")
-		: InReport.Outcome == TEXT("aborted") ? TEXT("aborted") : TEXT("failed");
+		: InReport.Outcome == TEXT("aborted") ? TEXT("aborted")
+		: InReport.Outcome == TEXT("flaky") ? TEXT("flaky") : TEXT("failed");
 	if (!InReport.AbortedReason.IsEmpty())
 	{
 		Item.Message = InReport.AbortedReason.Left(GBatchMaxMessageChars);
 	}
 	for (const FGameTestStepRecord& Record : InReport.Steps)
 	{
-		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn && !Record.bSuperseded)
 		{
 			Item.FailedStep = Record.Step.bSetup ? 0 : Record.Step.Index + 1;
 			Item.Message = Record.Message.Left(GBatchMaxMessageChars);
@@ -188,6 +203,11 @@ TSharedPtr<FJsonObject> FGameTestBatch::ToJson() const
 	{
 		Json->SetNumberField(TEXT("blocked"), Blocked);
 	}
+	// 时好时坏（2.13.0）：失败后自动重跑才过，不算通过也不算失败，单独计数
+	if (const int32 Flaky = Count(TEXT("flaky")))
+	{
+		Json->SetNumberField(TEXT("flaky"), Flaky);
+	}
 	Json->SetNumberField(TEXT("skipped"), Count(TEXT("skipped")));
 
 	TArray<TSharedPtr<FJsonValue>> Values;
@@ -195,6 +215,10 @@ TSharedPtr<FJsonObject> FGameTestBatch::ToJson() const
 	{
 		const TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
 		Entry->SetStringField(TEXT("scenario"), Item.Scenario);
+		if (!Item.Row.IsEmpty())
+		{
+			Entry->SetStringField(TEXT("row"), Item.Row);
+		}
 		if (!Item.Name.IsEmpty())
 		{
 			Entry->SetStringField(TEXT("name"), Item.Name);

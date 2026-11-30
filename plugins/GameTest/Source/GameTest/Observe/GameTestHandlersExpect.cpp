@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Core/GameTestHandlerShared.h"
 #include "Core/GameTestClock.h"
 #include "GameTestCompat.h"
@@ -187,11 +188,15 @@ namespace GameTestHandlers
 			}
 
 			const double StartTime = GameTestClock::Now();
-			InContext.PendingPredicate = [StartTime, Seconds](double)
+			// 运行配置开了 timeScale 时按游戏时间等（2.13.0）：等冷却 30 秒、时间 ×4 时真实只等 7.5 秒
+			const float TimeScale = GameTestDeterminism::GetTimeScale();
+			const double RealSeconds = Seconds / FMath::Max(TimeScale, 0.01f);
+			InContext.PendingPredicate = [StartTime, RealSeconds](double)
 			{
-				return GameTestClock::Now() - StartTime >= Seconds;
+				return GameTestClock::Now() - StartTime >= RealSeconds;
 			};
-			InContext.Message = FString::Printf(TEXT("等待 %.2f 秒"), Seconds);
+			InContext.Message = FMath::IsNearlyEqual(TimeScale, 1.0f) ? FString::Printf(TEXT("等待 %.2f 秒"), Seconds)
+				: FString::Printf(TEXT("等待游戏时间 %.2f 秒（时间缩放 %.2f，真实 %.2f 秒）"), Seconds, TimeScale, RealSeconds);
 			return StepPending;
 		}
 

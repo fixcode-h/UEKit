@@ -63,6 +63,34 @@ TEST_CLASS_WITH_FLAGS(GameTestBatchTest, "GameTest.Batch",
 		ASSERT_THAT(AreEqual(1, Batch.Count(TEXT("error"))));
 	}
 
+	/** 按表跑（2.13.0）：每项带自己的行名和参数，批量结果里写出行名。 */
+	TEST_METHOD(MatrixItemsCarryRowAndParams)
+	{
+		TArray<FGameTestBatchItem> Items;
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			FGameTestBatchItem Item;
+			Item.Scenario = TEXT("shop/buy.json");
+			Item.Row = FString::Printf(TEXT("item-%d"), Index);
+			Item.Params = MakeShared<FJsonObject>();
+			Item.Params->SetNumberField(TEXT("itemId"), 100 + Index);
+			Items.Add(MoveTemp(Item));
+		}
+		FGameTestBatch Batch;
+		Batch.StartItems(TEXT("batch-3"), TEXT("matrix:shop/buy.json"), MoveTemp(Items));
+		ASSERT_THAT(IsTrue(Batch.IsActive()));
+		ASSERT_THAT(AreEqual(0, Batch.TakeNext()));
+		ASSERT_THAT(IsTrue(Batch.GetItem(0).Params.IsValid()));
+		ASSERT_THAT(IsTrue(Batch.GetItem(1).Row == TEXT("item-1")));
+
+		const TSharedPtr<FJsonObject> Json = Batch.ToJson();
+		const TArray<TSharedPtr<FJsonValue>>* List = Json.IsValid() ? GameTestJson::TryGetArray(*Json, TEXT("items")) : nullptr;
+		ASSERT_THAT(IsTrue(List != nullptr && List->Num() == 2));
+		const TSharedPtr<FJsonObject> First = (*List)[0].IsValid() ? (*List)[0]->AsObject() : nullptr;
+		FString Row;
+		ASSERT_THAT(IsTrue(First.IsValid() && GameTestJson::TryGetString(*First, TEXT("row"), Row) && Row == TEXT("item-0")));
+	}
+
 	TEST_METHOD(CancelSkipsTheRest)
 	{
 		FGameTestBatch Batch;
@@ -79,14 +107,15 @@ TEST_CLASS_WITH_FLAGS(GameTestBatchTest, "GameTest.Batch",
 TEST_CLASS_WITH_FLAGS(GameTestHistoryTest, "GameTest.History",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 {
-	/** 最新在前、只留 10 次；压缩串里 p 通过 f 失败。 */
-	TEST_METHOD(AppendKeepsNewestTen)
+	/** 最新在前、只留 Keep 次（2.13.0 起 30）；压缩串里 p 通过 f 失败。 */
+	TEST_METHOD(AppendKeepsNewestKeep)
 	{
 		FJsonObject All;
-		for (int32 Index = 0; Index < 12; ++Index)
+		const int32 Last = GameTestHistory::Keep + 1;
+		for (int32 Index = 0; Index <= Last; ++Index)
 		{
 			GameTestHistory::Append(All, TEXT("smoke/a.json"),
-				GameTestHistory::MakeEntry(MakeBatchReport(FString::Printf(TEXT("a-%d"), Index), Index != 11), TEXT("Saved/GameTest/x")));
+				GameTestHistory::MakeEntry(MakeBatchReport(FString::Printf(TEXT("a-%d"), Index), Index != Last), TEXT("Saved/GameTest/x")));
 		}
 
 		const TSharedPtr<FJsonObject> Scenarios = GameTestJson::TryGetObject(All, TEXT("scenarios"));
@@ -95,11 +124,12 @@ TEST_CLASS_WITH_FLAGS(GameTestHistoryTest, "GameTest.History",
 
 		FString First;
 		GameTestJson::TryGetString(*(*List)[0]->AsObject(), TEXT("runId"), First);
-		ASSERT_THAT(IsTrue(First == TEXT("a-11"), *First));
+		ASSERT_THAT(IsTrue(First == FString::Printf(TEXT("a-%d"), Last), *First));
 
 		FString Marks;
 		GameTestJson::TryGetString(*GameTestHistory::Compact(All), TEXT("smoke/a.json"), Marks);
-		ASSERT_THAT(IsTrue(Marks == TEXT("fppppppppp"), *Marks));
+		const FString Expected = TEXT("f") + FString::ChrN(GameTestHistory::Keep - 1, TEXT('p'));
+		ASSERT_THAT(IsTrue(Marks == Expected, *Marks));
 	}
 };
 

@@ -13,6 +13,7 @@
 #include "Core/GameTestScenario.h"
 #include "Core/GameTestWorld.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/SelfTest/GameTestSelfTests.h"
 #include "Editor/GameTestEditorApi.h"
 #include "Observe/GameTestInspect.h"
 #include "Observe/GameTestNav.h"
@@ -253,13 +254,105 @@ namespace
 		return Out;
 	}
 
+	/** 按表跑一行最多带几个字：行名进历史的键和报告，太长的截掉。 */
+	constexpr int32 GMatrixRowMaxChars = 60;
+	/** 按表跑最多几行：几百行一晚上跑不完，要更多就拆成几个计划。 */
+	constexpr int32 GMatrixMaxRows = 200;
+
+	/**
+	 * `gt.run scenario=… rows=[{label?, params}]`（2.13.0，按表跑）：同一份场景按参数表一行跑一次，复用批量运行的排队和记账。
+	 * 行名没写用「第 N 行」；行名里的 `#` 换成 `-`（历史按「场景#行」记，`#` 是分隔）。
+	 */
+	bool RunMatrix(UGameTestSubsystem* Subsystem, const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
+	{
+		const FString ScenarioPath = RpcStr(Args, TEXT("scenario"));
+		const TArray<TSharedPtr<FJsonValue>>* RowValues = nullptr;
+		if (ScenarioPath.IsEmpty() || !Args->TryGetArrayField(TEXT("rows"), RowValues) || RowValues == nullptr || RowValues->Num() == 0)
+		{
+			Error = TEXT("按表跑要同时给 scenario（场景文件）和非空的 rows 数组：[{\"label\": \"行名\", \"params\": {参数}}]");
+			return false;
+		}
+		if (RowValues->Num() > GMatrixMaxRows)
+		{
+			Error = FString::Printf(TEXT("rows 有 %d 行，一次最多 %d 行：用 limit 或筛选条件少选几行，或拆成几次跑"), RowValues->Num(), GMatrixMaxRows);
+			return false;
+		}
+		// 先读一次场景：文件坏了直接报，不排一整批注定失败的行
+		FGameTestScenarioRun Probe;
+		if (!GameTestScenario::LoadForRun(ScenarioRootDir(), ScenarioPath, Probe, Error))
+		{
+			return false;
+		}
+		TArray<FGameTestBatchItem> Items;
+		for (int32 Index = 0; Index < RowValues->Num(); ++Index)
+		{
+			const TSharedPtr<FJsonValue>& Value = (*RowValues)[Index];
+			const TSharedPtr<FJsonObject>* RowObject = nullptr;
+			if (!Value.IsValid() || !Value->TryGetObject(RowObject) || RowObject == nullptr || !RowObject->IsValid())
+			{
+				Error = FString::Printf(TEXT("rows 第 %d 项不是对象：每行写成 {\"label\": \"行名\", \"params\": {参数}}"), Index + 1);
+				return false;
+			}
+			FGameTestBatchItem Item;
+			Item.Scenario = Probe.Scenario;
+			FString RowLabel;
+			(*RowObject)->TryGetStringField(TEXT("label"), RowLabel);
+			RowLabel = RowLabel.TrimStartAndEnd().Replace(TEXT("#"), TEXT("-")).Left(GMatrixRowMaxChars);
+			Item.Row = RowLabel.IsEmpty() ? FString::Printf(TEXT("第 %d 行"), Index + 1) : RowLabel;
+			const TSharedPtr<FJsonObject>* Params = nullptr;
+			if ((*RowObject)->HasField(TEXT("params")))
+			{
+				if (!(*RowObject)->TryGetObjectField(TEXT("params"), Params) || Params == nullptr || !Params->IsValid())
+				{
+					Error = FString::Printf(TEXT("rows 第 %d 行的 params 要写成对象：{\"参数名\": 值}"), Index + 1);
+					return false;
+				}
+				Item.Params = *Params;
+			}
+			Items.Add(MoveTemp(Item));
+		}
+
+		FString Label = RpcStr(Args, TEXT("name"));
+		if (Label.IsEmpty())
+		{
+			Label = FString::Printf(TEXT("matrix:%s"), *Probe.Scenario);
+		}
+		const int32 RowCount = Items.Num();
+		TSharedPtr<FJsonObject> Result;
+		if (!Subsystem->BeginBatchItems(MoveTemp(Items), Label, Result))
+		{
+			FString Reason;
+			Error = Result.IsValid() && Result->TryGetStringField(TEXT("error"), Reason) ? Reason : TEXT("按表跑没能开始");
+			return false;
+		}
+		FString BatchId;
+		Out = MakeShared<FJsonObject>();
+		Out->SetStringField(TEXT("batchId"), Result->TryGetStringField(TEXT("batchId"), BatchId) ? BatchId : FString());
+		Out->SetNumberField(TEXT("rows"), RowCount);
+		Out->SetStringField(TEXT("hint"), TEXT("按表跑在后台一行一行跑：每行的结论在 gt.job 的 batch.items 里（带 row 行名），某一行的细节用 gt.report 查它的 runId"));
+		Out = Capped(Out, TEXT("run"), GDefaultMaxChars);
+		return true;
+	}
+
 	/** `gt.run tag=` / `scenarios=[…]`：批量运行，马上返回批量编号，进度在 gt.job 的 batch 里。 */
 	bool RunBatch(UGameTestSubsystem* Subsystem, const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		const FString Tag = RpcStr(Args, TEXT("tag"));
 		TArray<FString> Scenarios = Strings(Args, TEXT("scenarios"));
 		FString Label = RpcStr(Args, TEXT("name"));
-		if (!Tag.IsEmpty())
+		bool bSelfTest = false;
+		if (Args.IsValid() && Args->TryGetBoolField(TEXT("selftest"), bSelfTest) && bSelfTest)
+		{
+			// 插件自带的自测场景（设计稿 P5）：用户升级后一键回归 GameTest 自己的点击、等待、按键、乱点
+			Scenarios = GameTestSelfTests::List();
+			if (Scenarios.Num() == 0)
+			{
+				Error = TEXT("GameTest 插件目录里没有 SelfTest/*.json（插件装得不完整？在 UE 插件页重新安装 GameTest）");
+				return false;
+			}
+			Label = Label.IsEmpty() ? TEXT("GameTest 自测") : Label;
+		}
+		else if (!Tag.IsEmpty())
 		{
 			Scenarios = GameTestScenario::FindByTag(ScenarioRootDir(), Tag);
 			if (Scenarios.Num() == 0)
@@ -293,9 +386,13 @@ namespace
 			return false;
 		}
 
-		if (!RpcStr(Args, TEXT("tag")).IsEmpty() || (Args.IsValid() && Args->HasField(TEXT("scenarios"))))
+		if (!RpcStr(Args, TEXT("tag")).IsEmpty() || (Args.IsValid() && (Args->HasField(TEXT("scenarios")) || Args->HasField(TEXT("selftest")))))
 		{
 			return RunBatch(Subsystem, Args, Out, Error);
+		}
+		if (Args.IsValid() && Args->HasField(TEXT("rows")))
+		{
+			return RunMatrix(Subsystem, Args, Out, Error);
 		}
 
 		FGameTestScenarioRun ToRun;
@@ -340,6 +437,18 @@ namespace
 		if (Args.IsValid() && Args->TryGetBoolField(TEXT("ignoreSkipIf"), bIgnoreSkipIf))
 		{
 			ToRun.bIgnoreSkipIf = bIgnoreSkipIf;
+		}
+
+		// 用同一种子重跑（2.13.0）：报告里的 seed 原样传回来
+		if (Args.IsValid() && Args->HasField(TEXT("seed")))
+		{
+			double SeedNumber = 0.0;
+			if (!Args->TryGetNumberField(TEXT("seed"), SeedNumber) || SeedNumber != FMath::FloorToDouble(SeedNumber))
+			{
+				Error = TEXT("seed 要写整数（报告里的 seed 原样传回来）");
+				return false;
+			}
+			ToRun.Seed = static_cast<int32>(SeedNumber);
 		}
 
 		FString RunId;
