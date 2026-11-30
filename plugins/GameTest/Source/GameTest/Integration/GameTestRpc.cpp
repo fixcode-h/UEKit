@@ -13,6 +13,7 @@
 #include "Core/GameTestScenario.h"
 #include "Core/GameTestWorld.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/SelfTest/GameTestSelfTests.h"
 #include "Editor/GameTestEditorApi.h"
 #include "Observe/GameTestInspect.h"
 #include "Observe/GameTestNav.h"
@@ -339,7 +340,19 @@ namespace
 		const FString Tag = RpcStr(Args, TEXT("tag"));
 		TArray<FString> Scenarios = Strings(Args, TEXT("scenarios"));
 		FString Label = RpcStr(Args, TEXT("name"));
-		if (!Tag.IsEmpty())
+		bool bSelfTest = false;
+		if (Args.IsValid() && Args->TryGetBoolField(TEXT("selftest"), bSelfTest) && bSelfTest)
+		{
+			// 插件自带的自测场景（设计稿 P5）：用户升级后一键回归 GameTest 自己的点击、等待、按键、乱点
+			Scenarios = GameTestSelfTests::List();
+			if (Scenarios.Num() == 0)
+			{
+				Error = TEXT("GameTest 插件目录里没有 SelfTest/*.json（插件装得不完整？在 UE 插件页重新安装 GameTest）");
+				return false;
+			}
+			Label = Label.IsEmpty() ? TEXT("GameTest 自测") : Label;
+		}
+		else if (!Tag.IsEmpty())
 		{
 			Scenarios = GameTestScenario::FindByTag(ScenarioRootDir(), Tag);
 			if (Scenarios.Num() == 0)
@@ -373,7 +386,7 @@ namespace
 			return false;
 		}
 
-		if (!RpcStr(Args, TEXT("tag")).IsEmpty() || (Args.IsValid() && Args->HasField(TEXT("scenarios"))))
+		if (!RpcStr(Args, TEXT("tag")).IsEmpty() || (Args.IsValid() && (Args->HasField(TEXT("scenarios")) || Args->HasField(TEXT("selftest")))))
 		{
 			return RunBatch(Subsystem, Args, Out, Error);
 		}

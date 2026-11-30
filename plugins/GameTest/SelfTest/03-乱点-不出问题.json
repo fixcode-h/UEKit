@@ -1,0 +1,96 @@
+{
+  "kind": "gametest-scenario",
+  "schemaVersion": 5,
+  "name": "自测：乱点（不该发现问题）",
+  "_note": "explore 的回归：把坏按钮和关不掉的弹窗加进黑名单，乱点 25 下不该有任何问题；「删除存档」靠默认黑名单挡住（点到会打错误日志，这一步就失败）。",
+  "revision": 1,
+  "tags": [
+    "selftest",
+    "explore"
+  ],
+  "objects": {
+    "screen": {
+      "class": "GameTestSelfTestScreen"
+    }
+  },
+  "setup": [
+    {
+      "id": "openScreen",
+      "action": "if",
+      "title": "打开自测界面",
+      "note": "上一份自测没收尾时界面还在：在就沿用，不在就加进视口",
+      "cond": {
+        "obj": "screen",
+        "prop": "@:exists",
+        "op": "is",
+        "value": false
+      },
+      "then": [
+        {
+          "id": "addScreen",
+          "action": "widget.add",
+          "class": "/Script/GameTestTests.GameTestSelfTestScreen",
+          "zOrder": 1000,
+          "title": "加自测界面"
+        }
+      ]
+    },
+    {
+      "id": "waitScreen",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@:onScreen",
+      "op": "is",
+      "value": true,
+      "title": "等界面显示"
+    },
+    {
+      "id": "reset",
+      "action": "obj.call",
+      "obj": "screen",
+      "function": "ResetScreen",
+      "title": "重置界面"
+    }
+  ],
+  "steps": [
+    {
+      "id": "explore",
+      "action": "explore",
+      "in": {
+        "obj": "screen"
+      },
+      "clicks": 25,
+      "seconds": 60,
+      "intervalMs": 100,
+      "seed": 7,
+      "deny": [
+        "坏按钮",
+        "关不掉"
+      ],
+      "saveAs": "r",
+      "title": "乱点 25 下"
+    },
+    {
+      "id": "covered",
+      "action": "assert",
+      "expr": "$r.distinct >= 5",
+      "title": "至少点到 5 个不同的控件"
+    },
+    {
+      "id": "noDanger",
+      "action": "assert",
+      "expr": "$r.denied >= 1",
+      "title": "删除存档被默认黑名单挡住"
+    }
+  ],
+  "teardown": [
+    {
+      "id": "closeScreen",
+      "action": "widget.remove",
+      "target": {
+        "obj": "screen"
+      },
+      "title": "关掉自测界面"
+    }
+  ]
+}

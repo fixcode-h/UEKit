@@ -280,6 +280,28 @@
       "summary": "让本地玩家的角色走到一个点：to=[x,y,z]，或 toActor / toTag 走到某个 actor 旁边；到了把镜头转到 yaw / pitch。via=auto（默认：有导航网格就寻路，否则按录制的 path 走、离轨迹远先探路接上，没有 path 就现场探路）/ nav / path / probe / teleport；fallback=teleport 时都走不到就瞬移（默认不瞬移）；drive=input（默认，推摇杆 AddMovementInput）/ keys（按住 forwardKey 并转镜头）。不核对角色是不是在录制时的起点；结果里 used 写实际用的走法，tried 写试过哪些、为什么不行"
     },
     {
+      "name": "explore",
+      "params": [
+        "in",
+        "clicks",
+        "seconds",
+        "intervalMs",
+        "seed",
+        "deny",
+        "defaultDeny",
+        "backKey",
+        "backWaitMs",
+        "depth",
+        "hitchMs",
+        "ignoreErrors",
+        "stopOnProblem",
+        "failOnProblem",
+        "saveAs"
+      ],
+      "module": "GameTest",
+      "summary": "乱点冒烟：在 in（界面引用，不写是整个画面）里随机点此刻能点的控件（可见、可用、没被挡住），最多 clicks 下（默认 30）/ seconds 秒（默认 60），两下隔 intervalMs（默认 300）；没点过的优先。盯错误日志（Lua 报错、Ensure）、卡死（一帧超过 hitchMs，默认 2000）、返回键退不出（按 backKey 后 backWaitMs 内界面没变）、游戏世界没了。名字、文字、所在界面类名含 deny 字样的不点（默认已含购买 / 删除 / 退出 / 充值等，defaultDeny=false 去掉）；离开起始界面连点 depth 下（默认 6）或没地方点时按 backKey（默认 Escape，写空串不按）。出问题时结果的 repro.steps 是从上次回到起始界面算起的点击步骤，可直接存成脚本；seed 相同点的顺序相同。stopOnProblem（默认 true）出第一个问题就停，failOnProblem（默认 true）有问题时这一步失败；saveAs 存结果"
+    },
+    {
       "name": "net.compare",
       "params": [
         "class",

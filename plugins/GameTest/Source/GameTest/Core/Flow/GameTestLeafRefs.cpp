@@ -19,6 +19,8 @@ namespace
 			TEXT("args"), TEXT("object"), TEXT("with"), TEXT("saveAs"),
 			// v4 的对象引用和部件写法（docs/game-test-ref.md）：`$var`、名字在解析时才认（GameTestRefResolve），不在这里按值替换
 			TEXT("target"), TEXT("toTarget"), TEXT("widget"), TEXT("each"), TEXT("obj"), TEXT("part"), TEXT("how"), TEXT("prop"), TEXT("op"),
+			// explore 的 in（2.13.0）：界面引用，和 target 一样在解析时才认
+			TEXT("in"),
 		};
 		return Fields;
 	}

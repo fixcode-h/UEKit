@@ -114,6 +114,7 @@
 | `key` | `key`, `phase`, `holdMs` | 主模块 | 按键：键盘键或鼠标键（UE 的键名，如 W、SpaceBar、LeftMouseButton），走 Slate 输入入口，和真实按键同一条路；phase=tap（默认，按下隔一帧松开；给 `holdMs` 时按住这么多毫秒再松开，即长按）/ press / release（按住期间还要做别的操作时用）；press 按住的 Alt / Ctrl / Shift 会带进之后的点击、滚轮、按键事件；鼠标键在光标当前位置按（先 input.cursor）；给 `target` 时键盘事件发给这个控件（输入框里的回车、退格、方向键），否则发给游戏视口 |
 | `move` | `to`, `toActor`, `toTag`, `yaw`, `pitch`, `radius`, `via`, `fallback`, `teleportCommand`, `drive`, `forwardKey`, `path`, `jumps`, `fly`, `client` | 主模块 | 让本地玩家的角色走到一个点，见下面「移动步骤」 |
 | `actor.get` | `class`, `tag`, `client`, `locallyControlled` | 主模块 | 在游戏世界里按 class 或 tag 找 actor（唯一命中），回报对象路径、位置、朝向与速度；多客户端会话可用 client（\"server\" 或 0 起序号）寻址世界、locallyControlled 区分本端与远端 |
+| `explore` | `in`, `clicks`, `seconds`, `intervalMs`, `seed`, `deny`, `defaultDeny`, `backKey`, `backWaitMs`, `depth`, `hitchMs`, `ignoreErrors`, `stopOnProblem`, `failOnProblem`, `saveAs` | 主模块 | 乱点冒烟：在界面里随机点此刻能点的控件，盯报错、卡死、返回键退不出，出问题给出复现步骤，见下面「乱点冒烟」 |
 | `net.compare` | `class`, `tag`, `from`, `to`, `tolerance` | 主模块 | 跨端一致性断言：同一玩家对应的 actor 在两端世界的位姿偏差不超过 tolerance（厘米）；from/to 各可给 client 与 locallyControlled（缺省 from=server、to=client0）；给 timeoutMs 则跨帧等到一致 |
 | `events.watch` | `obj`, `events`, `log`, `as` | 主模块 | 从这一步开始记对象上的多播委托触发、日志里出现的文字，`@events.<as>` 读次数和顺序（见 game-test-script.md 4.5）；run 结束自动解绑 |
 | `assert` | `cond`, `expr` | 主模块 | 断言条件成立（条件和表达式见 game-test-script.md，对象判断 `{obj, prop, op, value}` 见 game-test-ref.md 第 4 节）；失败信息里带实际值，不做静默通过 |
@@ -213,6 +214,34 @@
 结果的 `payload`：`used`（实际用的走法：`nav` / `path` / `probe` / `teleport`，一开始就在终点附近是 `none`）、`reached`、`distance`（结束时离目标多远）、`ms`、`tried`（`[{via, why}]`，换过走法时才有）、`stuck`（卡住的位置）、`trail`（实际走的路线，最多 100 个点）、`probeCells`（探路查了多少格）。
 
 没写 `timeoutMs` 时上限按录制用时 × 3 + 10 秒（没有录制用时按距离 ÷ 走速估），在 15 秒到 10 分钟之间。
+
+### 乱点冒烟（`explore`）
+
+在一个界面里随机点此刻能点的控件，找「点着点着就出错」的问题，不用先写好流程。适合新界面第一次过一遍、改完大重构后扫一遍。
+
+```json
+{ "id": "smoke", "action": "explore", "in": { "obj": "shop" }, "clicks": 40, "deny": ["分享"], "title": "商店里乱点 40 下" }
+```
+
+- **点哪些**：`in` 是界面引用（同 `target` 的写法，不写就是整个画面上加进视口的界面）里的按钮、复选框、菜单锚点，要可见、可用、有尺寸，而且中心点命中测试打得到它（被弹窗挡住的不点，和真人一样）。没点过的优先，点得一样多的里面按 `seed` 随机挑；`seed` 相同、界面相同时点的顺序相同，结果里总带 `seed`。点法是代码点击（同 `click` 默认的 `via: code`）。
+- **不点哪些**：控件名、里面的文字、所在界面类名含 `deny` 里任一字样（不分大小写）的不点。默认黑名单已经有「购买、支付、充值、付费、删除、退出、注销、登出」和对应英文（Buy、Purchase、Pay、Recharge、TopUp、Delete、Quit、Exit、Logout），`deny` 在它后面追加；`defaultDeny: false` 去掉默认的。结果的 `denied` 是被挡掉的个数。
+- **停**：点满 `clicks` 下（默认 30，0 = 不按次数）或点满 `seconds` 秒（默认 60，0 = 不按时间，断点暂停的时间不算），两个不能都是 0；两下之间隔 `intervalMs`（默认 300）。`in` 的界面被点关了就结束（`endedBy: scopeClosed`，不算问题；要接着点，把关掉它的按钮加进 `deny`）。
+- **往回走**：离开起始界面（第一次挑控件时那批能点的）连点 `depth` 下（默认 6）或者没地方点了，按一次 `backKey`（默认 `Escape`；写 `""` 不按，没地方点就结束）。等 `backWaitMs`（默认 2000）界面还没变，记一个 `stuck`（返回键退不出），之后不再按返回键。PIE 里没人接住的 Esc 是编辑器的「停止 PIE」，游戏的返回不是 Esc 时改 `backKey`（`Android_Back`、`Gamepad_FaceButton_Right`……）。
+- **盯什么**（监视器注册表，`GameTestExploreWatches`，结果的 `watches` 列出这次盯了哪些）：`errors` 错误日志（Lua 报错记 `lua`、Ensure 记 `ensure`、其余 Error 记 `error`，含 `ignoreErrors` 字样的不算）、`hitch` 一帧超过 `hitchMs`（默认 2000）、`world` 游戏世界没了（PIE 被停、崩了、切了地图）。
+- **出问题**：`stopOnProblem`（默认 true）出第一个问题就停；`failOnProblem`（默认 true）有问题时这一步失败，false 时通过、问题只在结果里（配 `saveAs` 后面断言）。
+
+结果在 `payload.explore`（`saveAs` 存的也是它），超过的写进 run 目录的 `explore-<步骤 id>.json`、这里只回路径：
+
+```json
+{ "seed": 11, "clicks": 9, "distinct": 7, "backs": 1, "seconds": 3.4, "startCandidates": 8, "denied": 1, "endedBy": "problem",
+  "problems": [{ "kind": "error", "atClick": 9, "message": "点了 Btn_Broken「坏按钮」· GameTestSelfTestScreen 之后出了错误日志：…" }],
+  "repro": { "moves": 2, "steps": [{ "action": "click", "target": { "obj": {…}, "part": "Btn_OpenPopup" }, "title": "乱点第 8 下" }, { "action": "wait", "until": "seconds", "seconds": 0.3 }, …] },
+  "trail": [{ "n": 9, "label": "Btn_Broken「坏按钮」· GameTestSelfTestScreen", "target": {…} }],
+  "watches": ["errors", "hitch", "world"], "file": "Saved/GameTest/Runs/…/explore-smoke.json" }
+```
+
+- `repro.steps` 是复现序列：从上次回到起始界面算起、到发现第一个问题为止的那几下（点击后跟一步等 `intervalMs`，按返回键写成 `key`），最多 40 下。面板的「存成脚本」把乱点这一步换成它另存一份脚本。写不出引用的控件写成一步 `mark` 说明点了什么。
+- `trail` 只列最近 12 下，全部在 `file` 里。
 
 ### 已达成就跳过（`skipIf`）
 
@@ -415,7 +444,7 @@
 | `gt.health` | — | `version`、`process`（editor / game）、`busy`、`runId`、`editor`（PIE 状态）、`worldPresent`、`playable`、`map`、`scenarioRoot`、`outputRoot`、`record`、`nav`（`{state: missing / building / ready, world}`）；装了 EnhancedInput 模块时有 `activeInjections` |
 | `gt.actions` | — | `common`、`actions: [{name, params, targetRequired, editorOnly, summary, module}]`、`unavailable: [{name, module, plugin}]` |
 | `gt.scenarios` | `query`、`offset`、`limit`（默认 200） | `scenarios: [{name, relativePath, _note, steps, revision, tags, parseError?}]`、`total` |
-| `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（全部照做）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name`；按表跑：`scenario` + `rows: [{label?, params}]`（最多 200 行，每行一组参数，行名没写用「第 N 行」，`#` 换成 `-`） | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）；按表跑：`batchId`、`rows`（行数），`batch.items` 每项带 `row`。都在后台跑 |
+| `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（全部照做）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name`；自测：`selftest: true`（插件自带的全部自测场景，见「自测场景」）；按表跑：`scenario` + `rows: [{label?, params}]`（最多 200 行，每行一组参数，行名没写用「第 N 行」，`#` 换成 `-`） | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）；按表跑：`batchId`、`rows`（行数），`batch.items` 每项带 `row`。都在后台跑 |
 | `gt.step` | `step: {action, ...}`、`objects?`（名字 → 引用或来源字符串，步骤里可以写名字和 `{"$obj": 名}`） | 这一步的结果：`ok`、`status`、`message`、`payload` |
 | `gt.job` | `steps`（只回最后几步，默认 50） | 当前 / 最近一次 run：`status`、`busy`、`total`（已完成）、`planned`、`failed`、`steps`；`phase`（跑着时：`setup` / `steps` / `teardown`）、`phases`（`{setup|steps|teardown: {done, total}}`，只数该段顶层节点（块算一步，group 这类块也算），同一节点只算一次）；段里所有记录（块里的、子脚本里的）都带 `setup` / `teardown`，子脚本里的叶子也带 `calls`；推送事件 `gt.job` 的 `phase` 是作业进度（`progress` / `finished`），跑到哪段放在 `section`、`outcome`（`passed` / `failed` / `blocked` / `aborted`）；批量运行时多 `batch`（见下）；`game`（`{running, map?, startedAtUtc?, stale?, staleReason?}`，推送事件也带） |
 | `gt.runs` | — | 本次会话最近的 run 摘要（含 `outputDir`；前置不满足、游戏被停止时带 `outcome`：`blocked` / `aborted`） |
@@ -469,6 +498,14 @@
 ```
 
 `status`：`pending`、`running`、`passed`、`failed`（带 `failedStep`、`message`）、`blocked`（预备段没通过，带 `message`；汇总 `blocked` 计数）、`aborted`（游戏被停止，带 `message`；汇总 `aborted` 计数）、`error`（没能开始，例如解析失败）、`skipped`（被取消）。批量运行时作业的 `busy` 一直为真（两个场景之间也是），`gt.step` 和单独的 `gt.run` 会被拒绝。
+
+### 自测场景（`@selftest/`）
+
+GameTest 插件目录的 `SelfTest/` 里带了一组自测场景，用户升级 GameTest、本机编译完以后一键跑一遍，回归 GameTest 自己的点击、按键、打字、等待、条件、循环、调函数和乱点（云端编不了 UE，这些每版只能在用户本机验）。面板「UE 插件」页 GameTest 卡片上的「自测」按钮就是跑它，也可以 `gt.run selftest=true`（批量，`label` 是「GameTest 自测」）。
+
+- 场景路径写 `@selftest/<文件>`（如 `@selftest/01-点击输入和弹窗.json`），`gt.run scenario=` 单跑也认；历史和报告按这个名字记，不进项目的场景根，`gt.scenarios` 不列。
+- 靶子是 GameTestTests 模块里的 C++ 界面 `GameTestSelfTestScreen`（`widget.add class=/Script/GameTestTests.GameTestSelfTestScreen`），不要 WBP、不要项目资产；铺满视口、自己接住 Esc。场景在预备段加界面、`ResetScreen` 重置，收尾段关掉。不指定地图（`pie` 自动，沿用当前 PIE 或用编辑器当前关卡）。
+- 乱点的三份分别验：黑名单挡得住（`03`）、点到坏按钮能发现错误日志并给出复现步骤（`04`）、关不掉的弹窗能记成返回键退不出（`05`）。坏按钮会故意打一条 `LogGameTestSelfTest` 的 Error，日志里看到它是正常的。
 
 ### 运行历史
 

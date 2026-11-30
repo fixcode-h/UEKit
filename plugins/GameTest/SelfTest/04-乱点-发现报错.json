@@ -1,0 +1,101 @@
+{
+  "kind": "gametest-scenario",
+  "schemaVersion": 5,
+  "name": "自测：乱点（该发现坏按钮的报错）",
+  "_note": "explore 的回归：不挡坏按钮，乱点应该点到它、发现它打的错误日志，并给出复现步骤。failOnProblem=false 让这一步通过，后面断言结果。",
+  "revision": 1,
+  "tags": [
+    "selftest",
+    "explore"
+  ],
+  "objects": {
+    "screen": {
+      "class": "GameTestSelfTestScreen"
+    }
+  },
+  "setup": [
+    {
+      "id": "openScreen",
+      "action": "if",
+      "title": "打开自测界面",
+      "note": "上一份自测没收尾时界面还在：在就沿用，不在就加进视口",
+      "cond": {
+        "obj": "screen",
+        "prop": "@:exists",
+        "op": "is",
+        "value": false
+      },
+      "then": [
+        {
+          "id": "addScreen",
+          "action": "widget.add",
+          "class": "/Script/GameTestTests.GameTestSelfTestScreen",
+          "zOrder": 1000,
+          "title": "加自测界面"
+        }
+      ]
+    },
+    {
+      "id": "waitScreen",
+      "action": "obj.wait",
+      "obj": "screen",
+      "prop": "@:onScreen",
+      "op": "is",
+      "value": true,
+      "title": "等界面显示"
+    },
+    {
+      "id": "reset",
+      "action": "obj.call",
+      "obj": "screen",
+      "function": "ResetScreen",
+      "title": "重置界面"
+    }
+  ],
+  "steps": [
+    {
+      "id": "explore",
+      "action": "explore",
+      "in": {
+        "obj": "screen"
+      },
+      "clicks": 60,
+      "intervalMs": 100,
+      "seed": 11,
+      "deny": [
+        "关不掉"
+      ],
+      "failOnProblem": false,
+      "saveAs": "r",
+      "title": "乱点到出问题"
+    },
+    {
+      "id": "found",
+      "action": "assert",
+      "expr": "len($r.problems) > 0",
+      "title": "发现了问题"
+    },
+    {
+      "id": "kind",
+      "action": "assert",
+      "expr": "$r.problems[0].kind == 'error'",
+      "title": "是错误日志"
+    },
+    {
+      "id": "repro",
+      "action": "assert",
+      "expr": "len($r.repro.steps) > 0",
+      "title": "给出了复现步骤"
+    }
+  ],
+  "teardown": [
+    {
+      "id": "closeScreen",
+      "action": "widget.remove",
+      "target": {
+        "obj": "screen"
+      },
+      "title": "关掉自测界面"
+    }
+  ]
+}

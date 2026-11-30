@@ -240,3 +240,15 @@ GM 和对象调用都做不到时才写。代码存在脚本里，不建 .lua �
 { "id": "e2", "action": "editor.compile", "asset": "/Game/UI/WBP_Shop", "title": "编译" },
 { "id": "e3", "action": "editor.assert", "asset": "/Game/UI/WBP_Shop", "check": "compiled", "title": "编译通过" }
 ```
+
+## 新界面乱点一遍
+
+新界面、大改过的界面先乱点一遍找「点着点着就报错 / 卡死 / 退不出」的问题，不用先写流程。会花钱、删东西、退出游戏的按钮默认不点，项目里别的危险按钮写进 `deny`。
+
+```json
+{ "id": "x1", "action": "explore", "in": { "obj": "shop" }, "clicks": 40, "deny": ["分享", "邀请"], "title": "商店里乱点 40 下" }
+```
+
+- 失败时结果的 `repro.steps` 就是复现步骤，面板「存成脚本」一键另存；同一个 `seed` 点的顺序一样。
+- 游戏的返回键不是 Esc 时写 `backKey`（PIE 里没人接住的 Esc 会停止 PIE）；没有返回键写 `"backKey": ""`。
+- 只想收集问题不想这一步失败：`"failOnProblem": false, "stopOnProblem": false, "saveAs": "x"`，后面 `assert` 判 `len($x.problems) == 0`。
