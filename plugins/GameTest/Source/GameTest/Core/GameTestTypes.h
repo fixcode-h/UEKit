@@ -70,7 +70,8 @@ struct FGameTestStep
 	/** 给人看的「第 N 步」/「前置第 N 步」/「步骤 s3」（日志、失败证据目录名）。 */
 	FString Label() const
 	{
-		if (bSetup)
+		// 预备段块里的步骤（2.9.5 起也标 bSetup）Index 是它在块里的序号，按路径说
+		if (bSetup && !bNested)
 		{
 			return FString::Printf(TEXT("前置第 %d 步"), Index + 1);
 		}

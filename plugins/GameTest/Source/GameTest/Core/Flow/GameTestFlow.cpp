@@ -300,6 +300,7 @@ EGameTestFlowNext FGameTestFlow::Next(double InNowSeconds, FGameTestFlowLeaf& Ou
 		OutLeaf.Node = &Node;
 		OutLeaf.Iter = CurrentIter();
 		PrepareLeaf(Node, OutLeaf);
+		StampPhase(OutLeaf.Step);
 		Emit(TEXT("enter"), &Node);
 		return EGameTestFlowNext::Leaf;
 	}
@@ -335,6 +336,8 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 			InOutRecord.Message = FString::Printf(TEXT("%s；%s"), *InOutRecord.Message, *Error);
 		}
 	}
+	// 子脚本里跑的叶子也记调用链（2.9.5）：以前只有块和跳过的记录带，面板没法把子脚本的步骤挂到调用下面
+	InOutRecord.Calls = CurrentCalls();
 	// 收尾段里失败只记警告：主流程的结论不该被收尾改掉；接着跑下一步，尽量把状态恢复干净
 	InOutRecord.bWarn = (Node->bHookNote || bInTeardown) && InOutRecord.Status == EGameTestStepStatus::Failed;
 	// 附带 GM 出错只记一笔的推 warned：面板标黄，不当成这一步失败
@@ -653,6 +656,7 @@ void FGameTestFlow::Fail(const FString& InMessage, double InNowSeconds)
 		Record.FinishedAt = InNowSeconds;
 		Record.Iter = CurrentIter();
 		Record.Calls = CurrentCalls();
+		StampPhase(Record.Step);
 		Report.Steps.Add(MoveTemp(Record));
 	}
 	bFailed = true;
@@ -718,6 +722,7 @@ void FGameTestFlow::UnwindAll(const FString& InReason, double InNowSeconds)
 				Record.Message = InReason;
 				Record.Iter = CurrentIter();
 				Record.Calls = CurrentCalls();
+				StampPhase(Record.Step);
 				Report.Steps.Add(MoveTemp(Record));
 			}
 			Frames.Pop();
@@ -1065,6 +1070,7 @@ void FGameTestFlow::AddRecord(const FGameTestNode& InNode, EGameTestStepStatus I
 	Record.Iter = CurrentIter();
 	Record.bWarn = (InNode.bHookNote || bInTeardown) && InStatus == EGameTestStepStatus::Failed;
 	Record.Calls = CurrentCalls();
+	StampPhase(Record.Step);
 	Report.Steps.Add(MoveTemp(Record));
 }
 
