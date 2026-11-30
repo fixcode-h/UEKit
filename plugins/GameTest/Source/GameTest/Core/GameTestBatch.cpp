@@ -113,7 +113,7 @@ void FGameTestBatch::OnRunFinished(const FGameTestReport& InReport)
 	}
 	for (const FGameTestStepRecord& Record : InReport.Steps)
 	{
-		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn && !Record.bSuperseded)
 		{
 			Item.FailedStep = Record.Step.bSetup ? 0 : Record.Step.Index + 1;
 			Item.Message = Record.Message.Left(GBatchMaxMessageChars);

@@ -364,6 +364,9 @@ private:
 	/** 运行配置 scriptErrors=fail：步骤期间有 Lua 报错就判失败。 */
 	bool bFailOnScriptErrors = false;
 
+	/** 一步失败（不是取消）：建好这一步的失败目录，挨个交给 run 观察者（分诊、回放…，2.13.0）。 */
+	void NotifyStepFailed(FGameTestStepRecord& InOutRecord);
+
 	/** 步骤期间的日志错误、Lua 报错挂进记录（scriptErrors=fail 时把成功改成失败）。 */
 	void AttachScriptErrors(FGameTestStepRecord& InOutRecord);
 

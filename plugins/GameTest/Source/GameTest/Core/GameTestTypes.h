@@ -114,6 +114,11 @@ struct GAMETEST_API FGameTestStepRecord
 	 * 子脚本里的路径是相对子脚本的（`steps.0`），只看 path 会和主脚本的步骤撞上；面板按它把子脚本的步骤挂到那个 call 下面分级显示。
 	 */
 	TArray<FString> Calls;
+	/**
+	 * 失败后在现场改了这一步再重试过（2.13.0，gt.debug action=retry）：这条失败记录留着给人看，
+	 * 但已经被后面那次重试取代，不算进整次 run 的失败数。
+	 */
+	bool bSuperseded = false;
 
 	TSharedPtr<FJsonObject> ToJson() const;
 };
@@ -168,6 +173,16 @@ struct GAMETEST_API FGameTestReport
 	TSharedPtr<FJsonObject> Pie;
 	/** run 期间的环境事件（2.10.0）：PIE 开始 / 结束、编辑器失焦 / 回焦，`{kind, atMs, step?, note?}`，按时间顺序。 */
 	TArray<TSharedPtr<FJsonValue>> Environment;
+	/**
+	 * 失败类别（2.13.0，第一个算数的失败步骤的 payload.triage.category）：env / locate / timeout / value / script / crash / other。
+	 * 通过的 run 为空；aborted 记 env。
+	 */
+	FString FailCategory;
+	/** 第几次跑（2.13.0，rerunOnFail）：1 = 第一次；大于 1 时 FirstRunId 是第一次那份报告。 */
+	int32 Attempt = 1;
+	FString FirstRunId;
+	/** 在现场改过再重试的步骤（2.13.0，id 或路径）：这次 run 的通过不算验证，要整份重跑一次。 */
+	TArray<FString> Patched;
 
 	int32 CountByStatus(EGameTestStepStatus InStatus) const;
 
@@ -274,6 +289,14 @@ struct GAMETEST_API FGameTestRunRequest
 	TSharedPtr<FJsonObject> Pie;
 	/** 步骤执行期间出现 Lua 报错就判这一步失败（2.10.0，运行配置 scriptErrors=fail）；默认只记进 payload。 */
 	bool bFailOnScriptErrors = false;
+	/** 第几次跑、第一次的 runId（2.13.0，rerunOnFail 自动重跑时由子系统填）。 */
+	int32 Attempt = 1;
+	FString FirstRunId;
+	/** 失败前回放（2.13.0，运行配置 replay）：环形缓冲存最近几秒画面，失败才落盘。 */
+	bool bReplay = true;
+	int32 ReplayFps = 2;
+	int32 ReplaySeconds = 10;
+	int32 ReplayMaxWidth = 640;
 };
 
 /** 状态名（进 JSON 与日志，保持英文以便机器读）。 */
