@@ -6,6 +6,7 @@ import path from 'node:path'
 import { listPlugins, pickPlugins, readChangelog, readVersionMacro, semver, walk } from './lib.mjs'
 import { findWrappedSignatures } from './sig-wrap.mjs'
 import { findUnityClashes } from './unity-names.mjs'
+import { collectMembers, findShadows } from './shadow-locals.mjs'
 import { findCompatMisses } from './compat-include.mjs'
 import { findPrintfIssues } from './printf-args.mjs'
 import { findRawStringIssues } from './raw-string.mjs'
@@ -183,6 +184,11 @@ for (const p of plugins) {
     for (const clash of findUnityClashes(cpps, (f) => path.relative(p.dir, f).replace(/\\/g, '/')))
       fail(`名字冲突 ${clash}：改个名字（合并编译或 using namespace 时会报「不明确的符号」或认成别的类型）`)
   }
+  // 变量遮蔽（见 shadow-locals.mjs）：UE 把 C4456 / C4457 / C4458 当错误，云端编不了，只能在这里拦
+  const members = collectMembers(files.filter((f) => /\.(h|cpp)$/.test(f)))
+  for (const f of files.filter((x) => x.endsWith('.cpp')))
+    for (const s of findShadows(f, members))
+      fail(`${path.relative(p.dir, f).replace(/\\/g, '/')}:${s.line} ${s.code}：${s.why}，改个名字（UE 编译当错误）`)
   // 用到 Compat 头里的东西要自己 include（见 compat-include.mjs）：合并编译时漏写也编得过，换个项目分组一变就报错
   for (const miss of findCompatMisses(files, (f) => path.relative(p.dir, f).replace(/\\/g, '/'))) fail(miss)
   // 头文件里导出的命名空间函数要有实现（见 api-defs.mjs）：漏了只在链接时报 LNK2019

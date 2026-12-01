@@ -64,8 +64,9 @@ bool GameTestRpcRef::PropsLua(const FString& InModule, TSharedPtr<FJsonObject>& 
 	MakeContext(Flow);
 	UWorld* World = GameTestWidgetProbe::WorldOf(Flow);
 	bool bLoaded = false;
-	FString Key;
-	if (!GameTestLuaBridge::IsModuleLoaded(World, InModule, bLoaded, OutError, &Key))
+	// 模块在 package.loaded 里的键（不叫 Key：下面逐个字段时的 Key 会遮蔽它，C4456）
+	FString ModuleKey;
+	if (!GameTestLuaBridge::IsModuleLoaded(World, InModule, bLoaded, OutError, &ModuleKey))
 	{
 		return false;
 	}
@@ -80,7 +81,7 @@ bool GameTestRpcRef::PropsLua(const FString& InModule, TSharedPtr<FJsonObject>& 
 		Args->SetStringField(TEXT("world"), FAgentPanelBridge::WorldId(World));
 	}
 	const TArray<TSharedPtr<FJsonValue>> Keys = {
-		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(Key) };
+		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(ModuleKey) };
 	Args->SetArrayField(TEXT("keys"), Keys);
 	Args->SetNumberField(TEXT("limit"), Impl::MaxEntries);
 	TSharedPtr<FJsonObject> Out;
