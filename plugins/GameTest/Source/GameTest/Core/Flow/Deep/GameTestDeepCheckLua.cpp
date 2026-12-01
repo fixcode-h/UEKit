@@ -109,9 +109,10 @@ namespace GameTestDeepLua
 				const FString Candidate = FString::Join(TArrayView<const FString>(Path.GetData(), Take), TEXT("."));
 				bool bLoaded = false;
 				FString Error;
-				if (GameTestLuaBridge::IsModuleLoaded(World, Candidate, bLoaded, Error) && bLoaded)
+				FString Key;
+				if (GameTestLuaBridge::IsModuleLoaded(World, Candidate, bLoaded, Error, &Key) && bLoaded)
 				{
-					Module = Candidate;
+					Module = Key;
 					Path.RemoveAt(0, Take);
 				}
 			}
@@ -120,9 +121,14 @@ namespace GameTestDeepLua
 		{
 			bool bLoaded = false;
 			FString Error;
-			if (!GameTestLuaBridge::IsModuleLoaded(World, Module, bLoaded, Error) || !bLoaded)
+			FString Key;
+			if (!GameTestLuaBridge::IsModuleLoaded(World, Module, bLoaded, Error, &Key) || !bLoaded)
 			{
 				Module.Reset();
+			}
+			else
+			{
+				Module = Key;
 			}
 		}
 		if (Module.IsEmpty())

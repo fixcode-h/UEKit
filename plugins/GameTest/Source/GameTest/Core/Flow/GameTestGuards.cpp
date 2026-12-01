@@ -30,6 +30,8 @@ namespace
 		{
 		case EGameTestRefForm::Named:
 			return TEXT("name:") + Text;
+		case EGameTestRefForm::Lua:
+			return TEXT("lua:") + Text;
 		case EGameTestRefForm::Inline:
 		{
 			FString Class;

@@ -9,6 +9,7 @@
 #include "Core/GameTestAction.h"
 #include "Core/GameTestScenario.h"
 #include "Observe/Ref/GameTestRef.h"
+#include "Operate/GameTestLuaGlobals.h"
 #include "Operate/Obj/GameTestObjActions.h"
 #include "Core/Script/GameTestDiag.h"
 #include "Core/Script/GameTestRefs.h"
@@ -422,6 +423,11 @@ void FGameTestScriptParser::ParseLeaf(const TSharedPtr<FJsonObject>& InJson, FGa
 	}
 	CheckLeafRefs(*InJson);
 	CheckLeafObjects(*InJson, OutNode.Step.Action);
+	if (OutNode.Step.Action == FName(TEXT("lua")))
+	{
+		// 2.15.0（O9）：改游戏全局表的写法给 warning（不禁止，调试开关确实要改）
+		GameTestLuaGlobals::Validate(*InJson, DiagSink);
+	}
 	FString SaveAs;
 	if (InJson->TryGetStringField(TEXT("saveAs"), SaveAs) && !SaveAs.IsEmpty())
 	{

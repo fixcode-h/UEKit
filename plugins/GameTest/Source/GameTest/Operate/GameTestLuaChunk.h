@@ -28,8 +28,10 @@ namespace GameTestLuaChunk
 	 * @param InChunkName  chunkname（`=GameTest:#步骤id`），报错里显示它
 	 * @param InArgs       参数：名字 → 已求值的 JSON 值，代码里直接当变量用
 	 * @param InLib        函数库：名字 → {params: [名字…], body: 函数体}
+	 * @param InWatch      要比对前后键的游戏全局表（2.15.0，GameTestLuaGlobals 静态找出的路径段）：
+	 *                     改了时外壳多返回一个 JSON 文字 `[{k, op: add|set|del}]`，记进 payload.globalsTouched
 	 */
-	FString BuildWrapper(const FString& InCode, const FString& InChunkName, const TMap<FString, TSharedPtr<FJsonValue>>& InArgs, const TSharedPtr<FJsonObject>& InLib);
+	FString BuildWrapper(const FString& InCode, const FString& InChunkName, const TMap<FString, TSharedPtr<FJsonValue>>& InArgs, const TSharedPtr<FJsonObject>& InLib, const TArray<TArray<FString>>& InWatch = TArray<TArray<FString>>());
 
 	/** luafn：按函数库里的参数表生成调用代码。函数不在 lib 里返回空，并写原因。 */
 	FString BuildFnCall(const FString& InName, const TSharedPtr<FJsonObject>& InLib, FString& OutError);

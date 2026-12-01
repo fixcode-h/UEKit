@@ -19,9 +19,14 @@ struct GAMETEST_API FGameTestLuaValue
 	TArray<TSharedPtr<FJsonValue>> Fields;
 	/** 表里的项比列出来的多。 */
 	bool bMore = false;
+	/** 在哪个世界读到的（2.15.0）：对象式的 Lua 表（描述里有 ref）转成替身对象时要它。 */
+	TWeakObjectPtr<UWorld> World;
 
 	FString Type() const;
 	bool IsNil() const { return Type() == TEXT("nil") || Type().IsEmpty(); }
+
+	/** UELink 2.26 起，对象式的表（有元表或带函数，不绑 UObject）描述里带 ref（luaref:N）：它能当对象接着读、调。 */
+	FString Ref() const;
 
 	/**
 	 * 转成普通 JSON 值：数字、字符串、布尔照原样，nil 是 null，表转成对象（数组式的表转成数组），
@@ -29,7 +34,10 @@ struct GAMETEST_API FGameTestLuaValue
 	 */
 	TSharedPtr<FJsonValue> ToPlain() const;
 
-	/** 转成脚本的值：绑了 UObject 的（UObject 代理、实例表）是对象，nil 是 Null，其余同 ToPlain。 */
+	/**
+	 * 转成脚本的值：绑了 UObject 的（UObject 代理、实例表）是对象；对象式的纯 Lua 表（有 ref）是替身对象（UGameTestLuaTable，2.15.0），
+	 * 之后 `.字段`、`:Fn()`、obj.call、obj.find 都按对象走；nil 是 Null，其余同 ToPlain。
+	 */
 	FGameTestValue ToValue() const;
 };
 
@@ -51,11 +59,17 @@ public:
 	 */
 	static bool Read(UWorld* InWorld, UObject* InSelf, const TArray<TSharedPtr<FJsonValue>>& InKeys, FGameTestLuaValue& OutValue, FString& OutError, bool bInFunctions = false);
 
+	/** 读一页（package.loaded 这种大表列键用）：从 InOffset 起最多 InLimit 项（≤1000）。 */
+	static bool ReadPage(UWorld* InWorld, const TArray<TSharedPtr<FJsonValue>>& InKeys, int32 InOffset, int32 InLimit, FGameTestLuaValue& OutValue, FString& OutError);
+
 	/** 读模块表（只看 package.loaded，不主动 require：读值不该触发加载）。没加载时返回 false，原因写「还没 require」。 */
 	static bool ReadModule(UWorld* InWorld, const FString& InModule, const TArray<TSharedPtr<FJsonValue>>& InKeys, FGameTestLuaValue& OutValue, FString& OutError);
 
-	/** 模块是不是已经 require 过。 */
-	static bool IsModuleLoaded(UWorld* InWorld, const FString& InModule, bool& bOutLoaded, FString& OutError);
+	/**
+	 * 模块是不是已经 require 过。`a.b.c` 和 `/a/b/c` 两种写法都认（2.15.0，GameTestLuaModules），
+	 * OutKey 给了时写 package.loaded 里实际的键（之后拼 keys 要用它）。
+	 */
+	static bool IsModuleLoaded(UWorld* InWorld, const FString& InModule, bool& bOutLoaded, FString& OutError, FString* OutKey = nullptr);
 
 	/**
 	 * 写 Lua 字段（UELink `lua.set`）：`InSelf` 不为空时从它绑的实例表开始，否则 `InKeys` 从全局开始

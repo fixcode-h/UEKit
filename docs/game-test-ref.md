@@ -63,7 +63,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`）都按这份�
 - 普通控件类在整个屏上找时候选可能很多，最好配 `in: {obj: 界面}` 收窄。
 - 同一个 WBP 类既在界面里嵌着、又在列表里当条目时，按 `screen` 两边都会收到，靠 `in` 或 `ident` 区分（否则 `ref_ambiguous`）。
 
-**引用的三种写法**（凡是写引用的地方都接受）：
+**引用的几种写法**（凡是写引用的地方都接受）：
 
 | 写法 | 意思 |
 | --- | --- |
@@ -71,6 +71,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`）都按这份�
 | `{ "class": …, … }` | 内联引用 |
 | `"$var"` | 变量里存的对象（这次运行里 `obj.find` / `saveAs` 拿到的弱引用，不落盘） |
 | `{"$obj": "shop"}` | 同 `"shop"`（和函数参数里的对象写法一致） |
+| `{"lua": "@luaG.路径"}` | 按路径取 Lua 对象（2.15.0，见 1.2）：不按类找，沿游戏里本来就有的链取，如 `{"lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses')"}` |
 
 `objects` 的名字可以用中文（字母、数字、下划线、中文，不以数字开头）。
 
@@ -80,6 +81,25 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`）都按这份�
 纯 Lua 实例：GameTest 给每张表包一个瞬态替身对象（`UGameTestLuaTable`，对象名 `LuaTable_<编号>`），候选、`ident` 的 `@#字段`、`obj.call` 调 Lua 函数、对象上的 Lua 字段取值都照对象走，读写时换成表的 `luaref`。替身没有反射属性（`@.X` 读不到）、不是控件也不是 Actor（屏上高亮、准星、点击对它没用）。候选的 JSON 多一个 `luaTable: {ref, module, path}`，`name` 是 Lua 设置的显示名字段，没配时是「模块名最后一段#编号」。模块没加载、但 Lua 设置配了类名字段且找到了实例时不报 `lua_class_missing`。表被回收或模块重载后，下一次解析重新找。
 
 `lua:` 类每次解析问一次 UELink（`lua.objects` 一次 + 每个用到的模块 `lua.inspect` 一次），比按 UE 类找慢，能写 UE 类时优先写 UE 类。
+
+`lua:模块名` 的模块名写 `a.b.c` 和 `/a/b/c`（`package.loaded` 的键常是后者）都认（2.15.0）；真没加载时 `lua_class_missing` 的消息列出试过的写法和 `package.loaded` 里最像的 5 个模块。模块加载了但一个实例都没找到时，`ref_not_found` 的消息说清原因：UnLua 绑的对象里没有、走堆找纯 Lua 实例看了多少项（是否截断），并给两条出路——在 UE 插件「权限与设置 → Lua」配类名字段，或改用 1.2 的按路径取。
+
+### 1.2 按路径取 Lua 对象（`{"lua": 路径}`，2.15.0）
+
+Lua 框架自己 `new` 的对象（子模块、门面、测试接口）元表常不在 `package.loaded`，`lua:模块` 按类认不出。这时直接按游戏里取它的那条链写：
+
+```json
+"objects": {
+  "cg": { "lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses')" },
+  "ti": { "lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses'):GetTestInterface()" }
+}
+```
+
+- 路径和条件里的来源路径同一套语法（game-test-script 4.3）：`.字段`、`[下标]`、`.Fn(参数)`、`:Fn(参数)`（冒号调用，`self` 是前一级），参数可以写字面量、`$变量`。不写 `@` 时当全局变量路径（`"_SP.X"` = `"@luaG._SP.X"`）；起点只能是 `@luaG` / `@luaMod`。
+- 每次用到时现取（同 `objects` 里的来源字符串 `"@pawn"`），对象换了也拿到新的；要固定成这次运行里的同一个就 `obj.find` 存进变量：`{"action": "obj.find", "obj": "cg", "saveAs": "cg"}`，之后写 `"$cg"`。
+- 取到的是**对象式的 Lua 表**（有元表，或字段里有函数）时包成替身对象（同 1 节的纯 Lua 实例，`UGameTestLuaTable`），之后 `obj.call obj=$cg function=Fn`、条件里 `$ti:Debug_GetState().State`、`@#字段` 都照对象走；纯数据表（没元表、没函数）按值给，不是对象。需要 UELink ≥ 2.26.0（返回值带 `luaref`）；旧 UELink 上链式调用会报「先升级 UELink」。
+- 替身上的 Lua 函数一律按 `:` 调（`self` 是这张表）；业务函数写成 `M.Fn(a)`（不收 `self`）时在条件、表达式里写 `$cg.Fn(a)` 不行，改写成 `@luaG` 路径上的点调用。
+- 取不到时报 `ref_not_found`，消息写是哪一段取不到（`nil` = 对象还没创建；数据表 = 不是对象）。条件、表达式里调 Lua 函数仍受 `allowLuaInCond` 管，步骤里受 `allowLuaInvoke` 管。
 
 ## 2. 部件（target）
 
@@ -267,8 +287,8 @@ game-test-script 第 4 节的统一条件里，看对象的属性或状态写这
 | 动作 | 字段 | 说明 |
 | --- | --- | --- |
 | `obj.set` | `obj`, `part?`, `prop`, `value` | 设属性（`prop` 是 3.1 的路径：`@.Count`、`@/ChkAuto.IsChecked`、`@#hp`；只能落在属性或 Lua 字段上，不能是 `()` 和 `:状态`）。控件状态走控件自己的 setter 让委托照常触发：`Visibility` → `SetVisibility`、CheckBox `IsChecked`/`CheckedState` → `SetIsChecked`/`SetCheckedState`、`Text` → `SetText`、Slider `Value` → `SetValue`、`IsEnabled` → `SetIsEnabled`；其余反射写入（`ImportText` / JSON 转换）或 Lua 字段赋值。只读、`none` 类的报 `prop_readonly` |
-| `obj.call` | `obj`, `part?`, `function`, `args`, `saveAs`, `expect`, `each?` | 调函数（`obj` 也可以是 game-test-script 4.3 的来源字符串 `@sub.X` / `@luaMod.X`，或 `objects` 里写成来源字符串的名字；静态函数省略 `obj`，`function` 写 `类名.函数`；参数和返回见 game-test-script 第 6 节）。`each: true` 时引用命中几个就每个都调（不按 `many` 挑，命中多个不算歧义；每个都按 `part` 找部件，有一个找不到整步失败），按命中顺序调；`payload.invoke` 变成数组（每个一条），返回值是数组（存 `saveAs`、`expect` 对着数组判断）；任一个调失败整步失败，消息写第几个，**已调的不回滚**。`obj` 是来源字符串时 `each` 不起作用。`payload.invoke` 每条有 `value`，是带类型的返回值（对象写 `{"$obj": 路径, "class", "name"}`，数组 / Map 每层最多 100 项、多出的写 `"$more": 个数`，最多 6 层），`returned` 仍是显示文字 |
-| `obj.find` | `obj`, `saveAs` | 找到后把对象存进变量（这次运行里的弱引用） |
+| `obj.call` | `obj`, `part?`, `function`, `args`, `saveAs`, `expect`, `each?` | 调函数（`obj` 也可以是 game-test-script 4.3 的来源字符串 `@sub.X` / `@luaMod.X`——2.15.0 起来源字符串里也能写带参数的调用和 `:Fn()`，如 `"@luaG._SP.M:GetSubModule('X')"`——或 `objects` 里写成来源字符串、`{lua: 路径}` 的名字；静态函数省略 `obj`，`function` 写 `类名.函数`；参数和返回见 game-test-script 第 6 节）。`each: true` 时引用命中几个就每个都调（不按 `many` 挑，命中多个不算歧义；每个都按 `part` 找部件，有一个找不到整步失败），按命中顺序调；`payload.invoke` 变成数组（每个一条），返回值是数组（存 `saveAs`、`expect` 对着数组判断）；任一个调失败整步失败，消息写第几个，**已调的不回滚**。`obj` 是来源字符串时 `each` 不起作用。`payload.invoke` 每条有 `value`，是带类型的返回值（对象写 `{"$obj": 路径, "class", "name"}`，数组 / Map 每层最多 100 项、多出的写 `"$more": 个数`，最多 6 层），`returned` 仍是显示文字 |
+| `obj.find` | `obj`, `saveAs` | 找到后把对象存进变量（这次运行里的弱引用）；`obj` 写 `{"lua": 路径}` 时按路径取 Lua 对象（1.2） |
 | `obj.wait` | `obj`, `prop?`, `op?`, `value?` | `wait until=cond` 的简写：等到这个判断成立 |
 
 

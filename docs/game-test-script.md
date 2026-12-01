@@ -171,7 +171,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `@sub.<类名>` | 子系统（GameInstance / World / LocalPlayer / Engine，按类名找，`U` 前缀可省） |
 | `@actor[tag=X]` / `@actor[class=BP_X]` / `@actor[name=大纲名]` | 世界里唯一命中的 Actor（多个时报错并列出） |
 | `@obj.<名字>` | `objects` 里的对象（按引用找） |
-| `@luaMod.<require 路径>` | Lua 模块表（`require` 过的；没加载不主动 require，读不到） |
+| `@luaMod.<require 路径>` | Lua 模块表（`require` 过的；没加载不主动 require，读不到）。2.15.0 起 `package.loaded` 的键是 `/a/b/c` 时写 `@luaMod.a.b.c` 也认；没加载时消息列出最像的已加载模块 |
 | `@luaG.<名字>` | Lua 全局变量 |
 | `@cvar.<名字>` | 控制台变量 |
 | `$var` | 变量里的对象 |
@@ -180,6 +180,8 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 路径：`.成员`、`[下标]`、`["Map 键"]`；UObject 走反射（`FProperty`，结构体、数组、Set、Map、对象引用、软引用不加载），Lua 表走 UnLua（按项目里的 UnLua 头选接口，二次开发版）。
 `.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。Lua 表上的方法写 `:Fn(参数)`（`@luaMod.Mgr.Inst:GetCount()`，把前面的表当 self 传；只认 Lua 来源，UObject 上写冒号报错）。多客户端时判断和步骤可带 `client`。
+
+这套路径语法在条件、表达式、步骤的 `obj` 字段、`objects` 的来源字符串、引用的 `{"lua": 路径}`（game-test-ref 1.2）里都一样（2.15.0 起 `obj` 字段也认带参数的调用和 `:Fn()`，以前报「':' 认不出」）。Lua 函数返回**对象式的表**（有元表或带函数，比如 `GetSubModule('X')` 拿到的子模块）时，UELink ≥ 2.26.0 给它一个引用，GameTest 把它当对象，链可以接着往下调：`@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses'):GetTestInterface()`；纯数据表照旧按值比较。
 
 ### 4.4 等不到时尽早失败（`failFast`）
 
@@ -268,6 +270,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 - `code`：一段 Lua。可以写成表达式（`a + 1`）或语句（最后 `return` 结果）；可以 `require` 项目已有模块。`args` 的每一项在外层求值（可写 `$变量`、`= 表达式`）后成为代码里的同名局部变量。
 - 运行环境：每次一个新表当环境（读不到的名字回落到 `_G`），给代码的全局赋值不会留在游戏里；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；`fn["库.名字"](...)` 调函数库里的函数。
+- **改游戏全局表**（2.15.0）：`_SP.__CGT = {}`、`function _SP.Helper() end` 这种给已有全局表的字段赋值，先从 `_G` 读到那张表再改，改的是游戏本身（会留在游戏里、影响后面的测试）。不禁止（调试开关确实要改），但写法检查对每处给 warning `lua_global_write`（第几行、哪个路径）；运行时比对这几张表前后的键，改了的记进 `payload.globalsTouched: [{k, op: add/set/del}]`，消息末尾也写一句。取门面别往全局表里注入辅助函数，用 `{"lua": 路径}` 引用 + `obj.call`，要复用的代码放函数库。只认直接写的路径，经局部变量间接改的（`local t = _SP; t.x = 1`）认不出。
 - 函数库：面板把函数存在文档根的 `AgentPanel/UE/gametest-lua.json`（一组 `库.名字` → 参数名 + 函数体，不许有类结构）。GameTest 不读这个文件：面板存盘、运行前把这一步用到的函数写进 `lib`（`{名字: {params: [参数名], body: "函数体"}}`；`lua` 节点用到 `fn[...]` 时也带）。`luafn` 的 `args` 按参数名给（对象），没给的参数是 nil。
 - 报错位置：节点里的代码叫 `GameTest:#<步骤 id>`，函数库叫 `GameTest:库.<名字>`，Lua 报错和日志里按这个找。
 - 返回：返回值在 Lua 里转成 JSON 再带回来（表转成数组 / 对象，函数、userdata 转成文字），`saveAs` 存它，`expect` 对它判断；输出在 `payload.output`。返回值太大（超过 UELink `lua.exec` 的上限）报 `lua_result_too_big`。
@@ -395,7 +398,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 `unknown_field`、`unknown_action`、`bad_type`、`dup_id`、`call_missing`、`call_cycle`、`call_depth`、`var_undefined`、`param_missing`、
 `expr_syntax`、`expr_type`、`expr_not_readonly`、`path_missing`、`unresolved`、`fn_missing`、`fn_not_callable`、`arg_missing`、`arg_type`、`arg_object`（对象参数来源不可重找）、
-`api_missing`、`api_renamed`、`gm_failed`、`lua_error` / `lua_result_too_big` / `luafn_missing`、`lua_disabled`、`guard_max`、`guard_stuck`、`schema_too_new`。
+`api_missing`、`api_renamed`、`gm_failed`、`lua_error` / `lua_result_too_big` / `luafn_missing`、`lua_global_write`（warning：Lua 节点改游戏全局表）、`lua_disabled`、`guard_max`、`guard_stuck`、`schema_too_new`。
 对象引用、属性路径、判断项的错误码（`ref_not_found`、`ref_ambiguous`、`part_missing`、`prop_missing`、`op_type`、`path_syntax`……）见 game-test-ref.md 第 10 节。旧写法报的错误码（`schema_old`、`path_old`、`selector_removed`、`cond_removed`……）说明按哪种新写法改，对照见 game-test-history.md。
 
 ## 13. 版本要求
