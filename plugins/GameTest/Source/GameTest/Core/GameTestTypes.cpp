@@ -183,6 +183,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetObjectField(TEXT("uiLint"), UiLint);
 	}
+	if (Events.IsValid() && Events->Values.Num() > 0)
+	{
+		Json->SetObjectField(TEXT("events"), Events);
+	}
 	if (Environment.Num() > 0)
 	{
 		Json->SetArrayField(TEXT("environment"), Environment);

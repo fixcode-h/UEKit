@@ -344,6 +344,8 @@ void FGameTestRunner::StartCurrentStep(double InNowSeconds)
 	bVerifying = false;
 	StepLogErrorSeq = LogTap != nullptr ? LogTap->GetErrorSeq() : 0;
 	StepLuaErrorSeq = GameTestLuaBridge::ErrorSeq();
+	// 录像带（2.15.0）：之后记的事件带上这一步，`from: step:<id>` 从这一刻找
+	GameTestEventWatch::NoteStepStart(Step.Id.IsEmpty() ? Step.Path : Step.Id, InNowSeconds);
 
 	// 填值求值（$var、=表达式）失败：动作不调，直接记失败。
 	if (!NextLeaf.PreError.IsEmpty())

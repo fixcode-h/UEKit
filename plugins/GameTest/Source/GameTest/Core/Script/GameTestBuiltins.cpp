@@ -21,6 +21,7 @@ namespace GameTestBuiltin
 	//~ 判断（Observe/Checks）
 	void RegisterCheckObj();
 	void RegisterCheckExpr();
+	void RegisterCheckEvent();
 	void RegisterCheckApi();
 	void RegisterCheckAlias();
 	void RegisterCheckActorNear();
@@ -74,6 +75,9 @@ namespace GameTestBuiltin
 	void RegisterSourceLua();
 	void RegisterSourceCVar();
 	void RegisterSourceEvents();
+	//~ 事件来源（Core/Events/Sources，2.15.0）
+	void RegisterEventSourceTrack();
+	void RegisterEventSourceLuaFn();
 	void RegisterSourcePerf();
 	void RegisterMemberReflect();
 	void RegisterMemberLua();
@@ -103,10 +107,12 @@ namespace GameTestBuiltin
 	void RegisterTriageLocate();
 	void RegisterTriageValue();
 	void RegisterTriageTimeout();
+	void RegisterTriageMissed();
 	//~ run 观察者（2.13.0）
 	void RegisterRunObserverTriage();
 	void RegisterRunObserverReplay();
 	void RegisterObserverPerf();
+	void RegisterObserverEvents();
 	void RegisterObserverUiLintAuto();
 	//~ 界面规范规则（Observe/Checks/Lint）
 	void RegisterLintOverflow();
@@ -140,6 +146,7 @@ void GameTestBuiltins::EnsureRegistered()
 	//~ 判断（更具体的先登记：FindFor 按登记顺序取第一个认的；value 认「只写了比较」，放最后兜底）
 	GameTestBuiltin::RegisterCheckObj();
 	GameTestBuiltin::RegisterCheckExpr();
+	GameTestBuiltin::RegisterCheckEvent();
 	GameTestBuiltin::RegisterCheckApi();
 	GameTestBuiltin::RegisterCheckAlias();
 	GameTestBuiltin::RegisterCheckActorNear();
@@ -194,6 +201,8 @@ void GameTestBuiltins::EnsureRegistered()
 	GameTestBuiltin::RegisterSourceLua();
 	GameTestBuiltin::RegisterSourceCVar();
 	GameTestBuiltin::RegisterSourceEvents();
+	GameTestBuiltin::RegisterEventSourceTrack();
+	GameTestBuiltin::RegisterEventSourceLuaFn();
 	GameTestBuiltin::RegisterSourcePerf();
 	GameTestBuiltin::RegisterMemberReflect();
 	GameTestBuiltin::RegisterMemberLua();
@@ -227,11 +236,13 @@ void GameTestBuiltins::EnsureRegistered()
 	GameTestBuiltin::RegisterTriageLocate();
 	GameTestBuiltin::RegisterTriageValue();
 	GameTestBuiltin::RegisterTriageTimeout();
+	GameTestBuiltin::RegisterTriageMissed();
 
 	//~ run 观察者（登记顺序即调用顺序：先分诊，回放落盘时分诊结果已在 payload 里）
 	GameTestBuiltin::RegisterRunObserverTriage();
 	GameTestBuiltin::RegisterRunObserverReplay();
 	GameTestBuiltin::RegisterObserverPerf();
+	GameTestBuiltin::RegisterObserverEvents();
 	GameTestBuiltin::RegisterObserverUiLintAuto();
 
 	//~ 界面规范规则（顺序即 ui.lint 报问题的顺序）

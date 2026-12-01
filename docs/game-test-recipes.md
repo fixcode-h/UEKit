@@ -99,16 +99,49 @@
 
 ## 某段逻辑真的跑了（盯事件）
 
-点了按钮后某个委托有没有触发、Lua 有没有打某行日志，用 `events.watch` 记下来再断言，不去翻日志猜。
+点了按钮后某个委托有没有触发、Lua 有没有打某行日志，用 `events.watch` 记下来再等 / 断言，不去翻日志猜。**监听挂在触发之前**。
 
 ```json
 { "id": "w1", "action": "events.watch", "obj": "@sub.QuestSubsystem", "events": ["OnQuestFinished"],
   "log": ["LogQuest: finish"], "as": "quest", "title": "开始记任务完成事件" },
 { "id": "s8", "action": "click", "target": { "obj": "quest", "part": "BtnSubmit" }, "title": "点提交" },
-{ "id": "s9", "action": "wait", "until": "cond", "cond": { "value": "@events.quest.count", "gte": 1 }, "title": "等任务完成" }
+{ "id": "s9", "action": "events.wait", "watch": "quest", "name": ["OnQuestFinished", "LogQuest: finish"], "title": "等任务完成" },
+{ "id": "s10", "action": "events.expect", "watch": "quest", "count": { "name": "OnQuestFinished", "equals": 1 }, "title": "只完成了一次" }
 ```
 
-- `@events.quest.seq` 是按发生顺序的事件名，断言顺序：`{ "expr": "\"OnQuestFinished\" in @events.quest.seq" }`。
+- 委托的参数、日志里的 `键=值` 都进 `data`，按数据等：`"match": "@e.data.QuestId == 1001"`（日志写 `{"has": "LogQuest: finish", "name": "finish", "fields": "kv"}`）。
+- 按顺序发生：`events.expect` 写 `"seq": ["OnQuestAccepted", "OnQuestFinished"]`；不该发生：`"none": ["OnQuestFailed"]`。
+
+## 只停留一小会的状态（瞬态、同一帧就绪）
+
+几秒就过去的状态（碰杯的 Opening、倒计时窗口、同一帧的就绪）不要用 `wait` 去轮询：步间隔、稳住的几百毫秒里它就过去了。先挂录像带盯着这个值，再从录像带里找——等待开始前变过的也算。
+
+```json
+{ "id": "w1", "action": "events.watch", "as": "clink", "title": "盯碰杯阶段",
+  "track": [ { "name": "phase", "value": "@luaMod.Game.Clink.ClinkMgr.Inst.Phase" } ],
+  "log": [ { "has": "ClinkState", "name": "state", "fields": "kv" } ] },
+{ "id": "s3", "action": "click", "target": "BtnClink", "title": "点碰杯" },
+{ "id": "s4", "action": "events.wait", "watch": "clink", "name": "phase", "match": "@e.data.to == 'Opening'", "from": "step:s3", "title": "等到 Opening（早就到了也算）" },
+{ "id": "s5", "action": "events.wait", "watch": "clink", "seq": [
+    { "name": "phase", "match": "@e.data.to == 'Raise'" },
+    { "name": "state", "match": "@e.data.State == 'PlayGame'" } ], "title": "按顺序进到 Raise、PlayGame" }
+```
+
+- 回包 `earlyMs` 是事件比这一步开始早了多少；失败分诊是 `missed_transient` 时说明状态出现过只是没看着，**不要加大 timeoutMs**。
+- 纯 Lua 的状态机没有日志、没有委托时盯函数调用：`"luaFn": ["Game.Clink.ClinkMgr:SetPhase"]`，`@e.data.args[1]` 是第一个参数。
+- 事件来了要马上操作（Opening 里点「举杯」）：守护写 `on`，见下一条。
+
+## 事件来了马上做（守护 on）
+
+```json
+"guards": [
+  { "id": "raise", "on": { "event": "clink", "name": "phase", "match": "@e.data.to == 'Opening'" },
+    "do": [ { "action": "click", "target": "BtnRaise" } ], "after": "skip" }
+]
+```
+
+- 每条事件触发一次（守护自己的游标），默认不冷却、不限次数；`do` 下一帧执行。
+- 事件名、字段写进场景根的 `_events.json` 并在 `events.watch` 写 `contract`，写错名字 validate 就报出来。
 
 ## 断言对象在某个位置
 

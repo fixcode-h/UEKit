@@ -16,6 +16,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Observe/Sources/GameTestReflectValue.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 

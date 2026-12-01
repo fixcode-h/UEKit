@@ -117,7 +117,9 @@
 | `actor.get` | `class`, `tag`, `client`, `locallyControlled` | 主模块 | 在游戏世界里按 class 或 tag 找 actor（唯一命中），回报对象路径、位置、朝向与速度；多客户端会话可用 client（\"server\" 或 0 起序号）寻址世界、locallyControlled 区分本端与远端 |
 | `explore` | `in`, `clicks`, `seconds`, `intervalMs`, `seed`, `deny`, `defaultDeny`, `backKey`, `backWaitMs`, `depth`, `hitchMs`, `ignoreErrors`, `stopOnProblem`, `failOnProblem`, `saveAs` | 主模块 | 乱点冒烟：在界面里随机点此刻能点的控件，盯报错、卡死、返回键退不出，出问题给出复现步骤，见下面「乱点冒烟」 |
 | `net.compare` | `class`, `tag`, `from`, `to`, `tolerance` | 主模块 | 跨端一致性断言：同一玩家对应的 actor 在两端世界的位姿偏差不超过 tolerance（厘米）；from/to 各可给 client 与 locallyControlled（缺省 from=server、to=client0）；给 timeoutMs 则跨帧等到一致 |
-| `events.watch` | `obj`, `events`, `log`, `as` | 主模块 | 从这一步开始记对象上的多播委托触发、日志里出现的文字，`@events.<as>` 读次数和顺序（见 game-test-script.md 4.5）；run 结束自动解绑 |
+| `events.watch` | `obj`, `events`, `log`, `track`, `luaFn`, `as`, `keep`, `contract` | 主模块 | 开一卷事件录像带：从这一步起按顺序记委托（带参数）、日志（可按 `键=值` 拆字段）、值的变化、Lua 函数调用，之后从录像带里找，等待开始前发生的也算（见 game-test-script.md 4.5）；run 结束解绑、整卷写 `events/<as>.jsonl` |
+| `events.wait` | `watch`, `name`, `match`, `seq`, `from`, `consume`, `saveAs` | 主模块 | 从录像带里等事件：`name` + `match`（`@e.data.<字段>`）或 `seq`（按顺序的几件事）；`from` 默认按游标，已经记下的马上成功，不稳住；回包 `matched`、`earlyMs` |
+| `events.expect` | `watch`, `seq`, `none`, `count`, `from` | 主模块 | 断言录像带里发生过什么（不等待）：`seq` 按顺序发生过、`none` 没发生过、`count` 发生了几次；`from` 默认整卷 |
 | `shot.match` | `baseline`, `tolerance`, `ignore`, `waitMs`, `update` | 主模块 | 比图断言：截游戏视口（给 target 只截那个控件）和本机基线比，差异块比例超过 `tolerance`（默认 0.02）就失败；没有基线时这次的画面存成基线、记警告不算失败，见下面「比图」 |
 | `perf.watch` | `as`, `stats`, `hitchMs` | 主模块 | 从这一步起记帧时间、游戏 / 渲染线程时间、内存（断点和调试暂停的帧不算），`@perf.<as>` 读摘要，见下面「性能」 |
 | `perf.check` | `as`, `limits`, `minFrames` | 主模块 | 性能断言：`perf.watch` 的摘要逐项和 `limits`（指标 → 上限）比，见下面「性能」 |
@@ -573,6 +575,7 @@
 | `crash` | 崩溃、Ensure、Assertion、Fatal 出现在这一步期间 | 看日志里的调用栈，是游戏的问题 |
 | `script` | 脚本自己写错：Lua 报错、表达式 / 参数不对、调用不存在的接口 | 改脚本这一步的写法 |
 | `locate` | 找不到对象或控件（`ref_*`、`part_missing`、选择器找不到） | 看候选，套用推荐引用 |
+| `missed_transient` | 要等的状态出现过，只是在等待没看着的时候：`events.wait` 要的事件在 `from` 之前就记下了（被前面的等待吃掉 / `from` 定晚了），或 `wait` / `obj.wait` / `assert` 等的值前 5 秒内在录像带的 `track` 里出现过又变走了（2.15.0） | 不要加大 `timeoutMs`：改成 `events.wait`（触发前先 `events.watch`），或 `from: "step:<id>"` / `consume: false`；要在出现时马上操作用守护 `on` |
 | `value` | 找到了，但值不对（判断不成立） | 看 `value` 里的实际值：是游戏的 bug 还是期望写错 |
 | `timeout` | 等待超时 | 加长等待或换等待条件 |
 

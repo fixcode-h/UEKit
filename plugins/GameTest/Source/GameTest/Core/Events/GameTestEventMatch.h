@@ -63,6 +63,12 @@ namespace GameTestEventMatch
 	/** 写法检查：name 的类型、match 是统一条件。 */
 	GAMETEST_API void Validate(const TSharedPtr<FJsonValue>& InJson, const FGameTestExprScope& InScope, FGameTestDiagSink& InSink);
 
+	/**
+	 * 事件动作的写法检查（gt.validate）：events.watch 的 log / track / luaFn / keep，events.wait / events.expect 的
+	 * name、match、seq、none、count、from。按统一条件查 match（@e 不在这时求值）。
+	 */
+	GAMETEST_API void ValidateStep(const FJsonObject& InStep, FName InAction, const FGameTestExprScope& InScope, FGameTestDiagSink& InSink);
+
 	/** 这条事件对不对得上（只读求值）。对不上时 OutWhy 写最后一次 match 的原因（报告里看为什么没认）。 */
 	GAMETEST_API bool Matches(const FGameTestEventRecord& InRecord, const FGameTestEventMatcher& InMatcher, FGameTestFlowContext& InContext, FString* OutWhy = nullptr);
 
