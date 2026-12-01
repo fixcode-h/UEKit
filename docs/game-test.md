@@ -69,6 +69,7 @@
 - `uiWaitTimeoutMs`（可选）这个场景里 UI 动作等界面的上限（毫秒，0 = 不限），覆盖运行配置和项目设置，见「UI 动作怎么执行」。
 - `schemaVersion`：只认 5。`click` / `type` 默认走真实输入（真实指针、真实按键）。其他版本的文件报 `schema_old`；写比插件支持的更高的版本也会被拒绝。
 - `objects`：命名的对象引用，步骤里写名字，见 game-test-ref.md 第 1、6 节。
+- `covers`（可选）这份脚本覆盖哪些代码和配置：相对项目根的路径通配数组（`**` 跨目录，如 `["**/ClinkGlasses/**", "Source/Game/Clink*.cpp"]`）。GameTest 自己不用它（不报 `unknown_field`），Agent 面板据此在改到这些文件时提示跑这份脚本（`ue_gametest look what=covers`）。回归脚本都写上。
 - 每一步的公共字段：`action`（必填）、`target`、`title`（节点名称，很短的中文）、`note`（详细说明）、`timeoutMs`、`onFail`（`stop` 默认 / `continue`）、`hint`、`skipIf`（已达成就跳过，见「已达成就跳过」）。动作不认识的字段直接报错，不静默忽略。
 - `hint`：录制写的线索（`asset` WBP 资源路径、`class`、`text`、`rect` 视口归一化 `[x, y, w, h]`、`vp` 录制时视口像素 `[宽, 高]`；`shot`、`screen`、`opened` 录制截图和点完打开的界面（见「录制截图」），`ocr` 面板从截图认出的字；`fields` 点在列表、格子条目上时这个条目全部字段的缓存文件（见「条目字段缓存」））。录的时候目标核对不唯一、但按线索挑得回来时多一个 `pick`（说明），`byIndex: true` 表示只按第几个点、不按文字找回，挑不回来时多一个 `ambiguous`（原因）。回放怎么用它见「UI 动作怎么执行」里的「录制的步骤：按录制线索消歧」。**手写场景不用写 `hint`**。
 
