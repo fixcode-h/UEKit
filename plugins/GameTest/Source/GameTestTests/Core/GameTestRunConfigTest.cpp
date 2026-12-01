@@ -64,6 +64,17 @@ TEST_CLASS_WITH_FLAGS(GameTestRunConfigTest, "GameTest.RunConfig",
 		ASSERT_THAT(AreEqual(4, Config.ScriptOptions.MaxCallDepth));
 	}
 
+	/** 条件检查间隔（2.16.0）：0–60000 毫秒，超了在读配置时就报出来。 */
+	TEST_METHOD(Parse_CondEveryMs)
+	{
+		FGameTestRunConfig Config;
+		FString Error;
+		ASSERT_THAT(IsFalse(ParseRunConfig(TEXT(R"({"condEveryMs":-1})"), Config, Error)));
+		ASSERT_THAT(IsFalse(ParseRunConfig(TEXT(R"({"condEveryMs":60001})"), Config, Error)));
+		ASSERT_THAT(IsTrue(ParseRunConfig(TEXT(R"({"condEveryMs":500})"), Config, Error), Error));
+		ASSERT_THAT(AreEqual(500, Config.ScriptOptions.CondEveryMs));
+	}
+
 	/** 面板、别的线程加的字段（api、panelNote）写回时原样留着。 */
 	TEST_METHOD(ToJson_KeepsUnknownFields)
 	{

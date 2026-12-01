@@ -356,7 +356,7 @@ namespace GameTestCond
 {
 	const TArray<FString>& TreeKeys()
 	{
-		static const TArray<FString> Keys = { TEXT("all"), TEXT("any"), TEXT("not"), TEXT("settleMs"), TEXT("elseSettleMs"), TEXT("client"), TEXT("note") };
+		static const TArray<FString> Keys = { TEXT("all"), TEXT("any"), TEXT("not"), TEXT("settleMs"), TEXT("elseSettleMs"), TEXT("everyMs"), TEXT("client"), TEXT("note") };
 		return Keys;
 	}
 
@@ -384,6 +384,16 @@ namespace GameTestCond
 
 	void Validate(const TSharedPtr<FJsonValue>& InCond, const FGameTestExprScope& InScope, FGameTestDiagSink& InSink, const TArray<FString>& InExtraAllowed)
 	{
+		// 检查间隔（2.16.0）只在条件根上认：写在里层的判断上不起作用，和 settleMs 一样
+		const TSharedPtr<FJsonObject> Root = AsObject(InCond);
+		if (Root.IsValid() && Root->HasField(TEXT("everyMs")))
+		{
+			double Every = -1.0;
+			if (!Root->TryGetNumberField(TEXT("everyMs"), Every) || Every < 0.0 || Every > MaxEveryMs)
+			{
+				InSink.Error(TEXT("bad_value"), FString::Printf(TEXT("everyMs（多久检查一次条件）要写 0–%d 的毫秒数，0 = 每帧"), MaxEveryMs));
+			}
+		}
 		ValidateCondNode(InCond, InScope, InSink, InExtraAllowed);
 	}
 
@@ -420,6 +430,13 @@ namespace GameTestCond
 		return FMath::Max(0, Value);
 	}
 
+	int32 EveryMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext)
+	{
+		int32 Value = InContext.Options.CondEveryMs;
+		InCond.TryGetNumberField(TEXT("everyMs"), Value);
+		return FMath::Clamp(Value, 0, MaxEveryMs);
+	}
+
 	bool SettlesByDefault(const FJsonObject& InCond)
 	{
 		return CondSettlesByDefault(InCond);
@@ -445,6 +462,8 @@ void FGameTestCondWatch::Start(const TSharedPtr<FJsonObject>& InCond, FGameTestF
 	bNegativeSettle = bNeedNegativeSettle;
 	Settle = Cond.IsValid() ? GameTestCond::SettleMs(*Cond, InContext) : 0;
 	ElseSettle = Cond.IsValid() ? GameTestCond::ElseSettleMs(*Cond, InContext) : 0;
+	Every = Cond.IsValid() ? GameTestCond::EveryMs(*Cond, InContext) : 0;
+	NextEvalAt = -1.0;
 }
 
 double FGameTestCondWatch::HeldMs(double InNowSeconds) const
@@ -458,6 +477,13 @@ FGameTestCondWatch::EVerdict FGameTestCondWatch::Tick(FGameTestFlowContext& InCo
 	{
 		return EVerdict::Holds;
 	}
+	// 检查间隔（2.16.0）：没到下次检查的时候不读，也不下结论；稳住就变成「到点检查时还成立」，
+	// 所以 settleMs 小于间隔时等于连着两次检查都成立。第一次（NextEvalAt < 0）总是马上检查
+	if (Every > 0 && NextEvalAt >= 0.0 && InNowSeconds < NextEvalAt)
+	{
+		return EVerdict::Pending;
+	}
+	NextEvalAt = Every > 0 ? InNowSeconds + Every / 1000.0 : -1.0;
 	Last = GameTestCond::Evaluate(*Cond, InContext);
 	switch (Last.State)
 	{

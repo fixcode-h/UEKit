@@ -14,6 +14,7 @@
 #include "GameTestCompat.h"
 #include "GameTestSettings.h"
 #include "Operate/GameTestMove.h"
+#include "Observe/Checks/GameTestCond.h"
 #include "Operate/GameTestSkipIf.h"
 
 #include "Dom/JsonObject.h"
@@ -65,6 +66,17 @@ namespace
 				return false;
 			}
 			OutConfig.ScriptOptions.MaxCallDepth = Depth;
+		}
+
+		if (InJson.HasField(TEXT("condEveryMs")))
+		{
+			int32 Every = -1;
+			if (!GameTestJson::TryGetInt(InJson, TEXT("condEveryMs"), Every) || Every < 0 || Every > GameTestCond::MaxEveryMs)
+			{
+				OutError = FString::Printf(TEXT("condEveryMs 要写 0–%d 的毫秒数（条件多久检查一次，0 = 每帧）"), GameTestCond::MaxEveryMs);
+				return false;
+			}
+			OutConfig.ScriptOptions.CondEveryMs = Every;
 		}
 
 		// 只有 blockers：1.9.0 之前的写法，改写成 guards；两个都有说明是改写后又被旧工具写回了 blockers，报错让人处理。
@@ -122,7 +134,7 @@ const TArray<FString>& GameTestRunConfig::KnownFields()
 {
 	static const TArray<FString> Fields = {
 		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("uiLint"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
-		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
+		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("condEveryMs"), TEXT("blockers"),
 		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("overlayScale"), TEXT("stepWindow"), TEXT("rerunOnFail"), TEXT("replay"),
 		TEXT("codeDirs"), TEXT("sourceDirs"),
 	};
@@ -534,6 +546,10 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	if (InConfig.ScriptOptions.MaxCallDepth != Defaults.MaxCallDepth)
 	{
 		Json->SetNumberField(TEXT("maxCallDepth"), InConfig.ScriptOptions.MaxCallDepth);
+	}
+	if (InConfig.ScriptOptions.CondEveryMs != Defaults.CondEveryMs)
+	{
+		Json->SetNumberField(TEXT("condEveryMs"), InConfig.ScriptOptions.CondEveryMs);
 	}
 	GameTestRunConfigRef::Write(InConfig.ScriptOptions, *Json);
 	GameTestCodeFreshness::WriteConfig(InConfig.CodeDirs, InConfig.SourceDirs, *Json);
