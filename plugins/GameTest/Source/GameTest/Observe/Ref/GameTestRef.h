@@ -132,6 +132,8 @@ enum class EGameTestRefForm : uint8
 	Var,
 	/** `{class, …}` */
 	Inline,
+	/** `{"lua": "@luaG.路径:Fn()"}`（2.15.0）：按路径取 Lua 对象，OutText 是来源文字（GameTestRefLua）。 */
+	Lua,
 	/** 旧的选择器字符串（`WBP_X:Root/Btn`、`@句柄`）：v4 不认（selector_removed）。 */
 	Selector,
 };

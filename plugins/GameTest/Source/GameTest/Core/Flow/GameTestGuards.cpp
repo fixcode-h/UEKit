@@ -2,6 +2,7 @@
 
 #include "Core/Flow/GameTestGuards.h"
 
+#include "Core/Events/GameTestEventMatch.h"
 #include "Core/Flow/GameTestScriptParser.h"
 #include "Core/Script/GameTestDiag.h"
 #include "Core/Script/GameTestFlowContext.h"
@@ -30,6 +31,8 @@ namespace
 		{
 		case EGameTestRefForm::Named:
 			return TEXT("name:") + Text;
+		case EGameTestRefForm::Lua:
+			return TEXT("lua:") + Text;
 		case EGameTestRefForm::Inline:
 		{
 			FString Class;
@@ -132,7 +135,7 @@ namespace GameTestGuards
 	const TArray<FString>& Fields()
 	{
 		static const TArray<FString> Keys = {
-			TEXT("id"), TEXT("name"), TEXT("when"), TEXT("do"), TEXT("check"), TEXT("after"), TEXT("max"), TEXT("cooldownMs"),
+			TEXT("id"), TEXT("name"), TEXT("when"), TEXT("on"), TEXT("do"), TEXT("check"), TEXT("after"), TEXT("max"), TEXT("cooldownMs"),
 			TEXT("unlessStepTargets"), TEXT("onFail"), TEXT("disabled"), TEXT("note"),
 		};
 		return Keys;
@@ -173,15 +176,32 @@ namespace GameTestGuards
 				}
 			}
 
-			const TSharedPtr<FJsonValue> When = Json.TryGetField(TEXT("when"));
+			// on（2.15.0，X6）：事件来了就做 do。就是 when 写成一条 event 判断，外加适合事件的默认值：
+			// 每条事件都要处理（冷却 0、不限次数），也不因为这一步在操作同一个界面就让开
+			const TSharedPtr<FJsonValue> On = Json.TryGetField(TEXT("on"));
+			if (On.IsValid() && Json.HasField(TEXT("when")))
+			{
+				Sink.Error(TEXT("bad_type"), TEXT("守护的 when 和 on 只写一个：on 是事件（{event, name, match}），when 是条件"));
+			}
+			const TSharedPtr<FJsonValue> When = On.IsValid() ? On : Json.TryGetField(TEXT("when"));
 			Guard->When = GameTestCond::AsObject(When);
+			if (On.IsValid())
+			{
+				Guard->CooldownMs = 0;
+				Guard->Max = 0;
+				Guard->bUnlessStepTargets = false;
+				if (!Guard->When.IsValid() || !Guard->When->HasField(TEXT("event")))
+				{
+					Sink.Error(TEXT("bad_type"), TEXT("on 写成事件：{\"event\": 录像带名, \"name\": 事件名, \"match\": 条件}（先 events.watch 挂上）"));
+				}
+			}
 			if (!Guard->When.IsValid())
 			{
-				Sink.Error(TEXT("bad_type"), TEXT("守护缺少 when（什么时候处理，统一条件）"));
+				Sink.Error(TEXT("bad_type"), TEXT("守护缺少 when（什么时候处理，统一条件）或 on（什么事件来了处理）"));
 			}
 			else
 			{
-				InParser.CheckCond(When, TEXT("when"));
+				InParser.CheckCond(When, On.IsValid() ? TEXT("on") : TEXT("when"));
 				CollectScreens(When, Guard->Screens);
 			}
 
@@ -394,6 +414,8 @@ const FGameTestGuardDef* FGameTestGuardMonitor::Poll(const TArray<TSharedRef<FGa
 			State.Watch.Start(Guard->When, InContext, false);
 			State.bWatching = true;
 		}
+		// event 判断按守护各自的游标看（每条事件每个守护处理一次），开始处理时才移（BeginHandle）
+		GameTestEventMatch::FConsumerScope Consumer(TEXT("guard:") + Guard->Key());
 		const FGameTestCondWatch::EVerdict Verdict = State.Watch.Tick(InContext, InNowSeconds);
 		if (Verdict == FGameTestCondWatch::EVerdict::Holds)
 		{
@@ -416,6 +438,7 @@ bool FGameTestGuardMonitor::BeginHandle(const FGameTestGuardDef& InGuard, double
 	FState& State = States.FindOrAdd(InGuard.Key());
 	++State.Count;
 	State.LastAt = InNowSeconds;
+	GameTestEventMatch::Commit(TEXT("guard:") + InGuard.Key());
 	if (InGuard.Max > 0 && State.Count > InGuard.Max)
 	{
 		OutError = FString::Printf(TEXT("守护「%s」这次 run 已经触发 %d 次，超过 max=%d：界面可能在反复弹出，检查 when 是不是太宽，或把 max 调大"),
@@ -439,7 +462,13 @@ bool FGameTestGuardMonitor::EndHandle(const FGameTestGuardDef& InGuard, FGameTes
 	FGameTestCondResult Result;
 	{
 		FGameTestFlowContext::FReadOnlyScope ReadOnly(InContext);
+		GameTestEventMatch::FConsumerScope Consumer(TEXT("guard:") + InGuard.Key());
 		Result = GameTestCond::Evaluate(*InGuard.When, InContext);
+		// 处理完又来了同一种事件不算「处理不掉」：那是下一条，下一轮 Poll 再触发
+		if (InGuard.When->HasField(TEXT("event")))
+		{
+			return true;
+		}
 	}
 	if (!Result.Holds())
 	{

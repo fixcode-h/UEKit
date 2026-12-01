@@ -71,6 +71,8 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 所有步骤共用的字段：`id`、`title`（节点名称：很短的一句中文说这一步做什么，画布节点、运行记录、报告、对话卡片先显示它）、`note`（详细说明：为什么这样做、要注意什么）、`onFail`（`stop` 默认 / `continue` / `retry`）+ `retries`、`timeoutMs`、`skipIf`（统一条件 + 原有 `also` / `verify`）、`guards`（只在这一块里生效）、`expectNoErrors`（这一步 / 这一块执行期间日志里出现 Error、Ensure、Lua 报错就算失败，默认 false）、`disabled`（true 时跳过，报告记 `disabled`）、`hooks`（附带 GM，见 2.1）。
 
+块（`group`、`if`、`loop`、`call`……）还能写 `timeScale`（0.1–20，2.15.0）：进块把游戏时间缩放设成它、出块（做完、失败、被 `break` 穿过、停止）恢复成进块前的值，这一块的报告记录带 `payload.timeScale`。等短窗口想放慢、等冷却想加快时用，比 `console slomo` 可靠（作弊命令要玩家控制器认领，常常没执行，run 结束也不还原）。叶子上写报 `unknown_field`，要只管一步就用 `group` 包起来；脚本顶层写的管整次 run。
+
 | `action` | 字段 | 说明 |
 | --- | --- | --- |
 | `group` | `name`, `do`, `recorded?`（录制产生的段，面板默认折叠） | 步骤段 |
@@ -85,7 +87,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `fail` | `message`（可用表达式） | 主动失败 |
 | `gm.run` | `gm: {kind, name}`、`args`、`run` | 执行一条 Agent 面板的 GM（C++ / Lua / 控制台 / 自定义 GM / 宏）：`run` 里一般是 `api Gm.Run`、`api Gm.Lua`、`console`、`obj.call`。GameTest 不读面板的 gm.json：面板存盘、运行前按 GM 库把它展开成步骤写进 `run`，这里只跑 `run`；`gm` 记是哪条（报告带 `payload.gm`）。`args` 在外层求值（可写 `$变量`、`= 表达式`），`run` 里按 `$参数名` 用，出了这一步看不到。缺 `run` 加载时报 `bad_type`。（`gm` 这个名字是控制台 GM 命令的叶子动作，所以叫 `gm.run`） |
 | `obj.do` | `obj`、`part?`、`each?`、`ops`、`run` | 对象调用：对同一个对象依次调几个函数、读写几个字段（`ops`：`[{kind: "call", function, args, saveAs?, expect?} / {kind: "get", prop, saveAs} / {kind: "set", prop, value}]`）。和 `gm.run` 一样，面板存盘、运行前把 `ops` 展开成 `obj.call` / `obj.set` / `set` 步骤写进 `run`，这里只跑 `run`；缺 `run` 加载时报 `bad_type`。只调项目实际的业务接口，不为测试另写接口 |
-| `lua` | `code`、`args?`、`lib?`、`saveAs?`、`expect?` | 跑一段写在节点里的 Lua（第 6.1 节）。代码存在脚本 JSON 里，**不存成 .lua 文件** |
+| `lua` | `code`、`args?`、`lib?`、`saveAs?`、`expect?` | 跑一段写在节点里的 Lua（第 6.1 节）。代码存在脚本 JSON 里，**不存成 .lua 文件**；`code` 可写字符串或字符串数组（一行一个元素） |
 | `luafn` | `fn`、`args?`、`lib`、`saveAs?`、`expect?` | 调面板函数库里的一个函数（第 6.1 节） |
 | `obj.close` | `obj`, `how`, `verify`, `verifyMs` | 关界面 / 对象，见 game-test-ref.md 5.2 |
 | `obj.find` / `obj.wait` / `obj.set` | 见 game-test-ref.md 5.3 | |
@@ -158,8 +160,9 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 ### 4.2 稳住和反面
 
-- `settleMs`（默认 300）：连续成立这么久才算成立。写在条件根上，对整棵树算。
-- `elseSettleMs`（默认 1000）：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
+- `settleMs`：连续成立这么久才算成立。写在条件根上，对整棵树算。
+- `elseSettleMs`：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
+- 不写时的默认值（2.15.0）：条件里有**界面判断**（对象属性、`:onScreen`、`:shown`……，或 `at`、`actorNear`、`alias`）时用运行配置的默认值（300 / 1000），界面数据可能晚一两帧才刷上来；**全是读代码值的判断**（`value`、`expr`、`api`）时是 0，马上下结论——值就是值，稳住只会让每个 `if`、`loop`、`wait` 白等。要稳住就自己写 `settleMs`。等离散的事件不要用 `wait until=cond` 轮询状态（瞬态会漏）。
 - 反面判断（`:exists` / `:shown` / `:onScreen` 为 false）只在它所在的对象已经找到时才算数（同 skipIf 规则）；对象层的 `@:exists` 为 false 在对象找不到时就是成立。
 - 读不到（对象不在、字段不存在）：这条判断不成立，报告里 `unresolved: 原因`。
 
@@ -171,31 +174,75 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `@sub.<类名>` | 子系统（GameInstance / World / LocalPlayer / Engine，按类名找，`U` 前缀可省） |
 | `@actor[tag=X]` / `@actor[class=BP_X]` / `@actor[name=大纲名]` | 世界里唯一命中的 Actor（多个时报错并列出） |
 | `@obj.<名字>` | `objects` 里的对象（按引用找） |
-| `@luaMod.<require 路径>` | Lua 模块表（`require` 过的；没加载不主动 require，读不到） |
+| `@luaMod.<require 路径>` | Lua 模块表（`require` 过的；没加载不主动 require，读不到）。2.15.0 起 `package.loaded` 的键是 `/a/b/c` 时写 `@luaMod.a.b.c` 也认；没加载时消息列出最像的已加载模块 |
 | `@luaG.<名字>` | Lua 全局变量 |
 | `@cvar.<名字>` | 控制台变量 |
 | `$var` | 变量里的对象 |
-| `@events.<名字>` | `events.watch` 记下的事件：`{count, seq, counts, last}`，`@events.X.count >= 1` 判断「事件触发过」 |
+| `@events.<名字>` | `events.watch` 的录像带：`{count, seq, counts, last, lastData, cursor, dropped, items}`，`@events.X.count >= 1` 判断「事件触发过」（见 4.5） |
+| `@e` | 正在比对的那条事件（只在事件的 `match` 里有）：`{n, name, atMs, frame, step, data}`，如 `@e.data.to == 'Opening'` |
 | `@perf.<名字>` | `perf.watch` 到现在的性能摘要：`{frames, excluded, seconds, frame{p50,p95,p99,max,avg}, hitches, game{…}, render{…}, mem{startMB,nowMB,peakMB,deltaMB}}`，`@perf.X.frame.p95 <= 33` 判断「这段够流畅」（见 game-test.md「性能」） |
 
 路径：`.成员`、`[下标]`、`["Map 键"]`；UObject 走反射（`FProperty`，结构体、数组、Set、Map、对象引用、软引用不加载），Lua 表走 UnLua（按项目里的 UnLua 头选接口，二次开发版）。
 `.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。Lua 表上的方法写 `:Fn(参数)`（`@luaMod.Mgr.Inst:GetCount()`，把前面的表当 self 传；只认 Lua 来源，UObject 上写冒号报错）。多客户端时判断和步骤可带 `client`。
 
+这套路径语法在条件、表达式、步骤的 `obj` 字段、`objects` 的来源字符串、引用的 `{"lua": 路径}`（game-test-ref 1.2）里都一样（2.15.0 起 `obj` 字段也认带参数的调用和 `:Fn()`，以前报「':' 认不出」）。Lua 函数返回**对象式的表**（有元表或带函数，比如 `GetSubModule('X')` 拿到的子模块）时，UELink ≥ 2.26.0 给它一个引用，GameTest 把它当对象，链可以接着往下调：`@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses'):GetTestInterface()`；纯数据表照旧按值比较。
+
 ### 4.4 等不到时尽早失败（`failFast`）
 
 `wait until=cond` 等的东西根本不存在（Lua 模块没加载、函数 / 字段 / 变量名写错、值一直是 nil）时，游戏能玩了 10 秒还是这样就直接失败，消息说「等不到：…多半是名字写错或没注册」，不干等到超时。对象还没生成不算（那是正常的「还要等」）。确实要等更久写 `failFast: 秒数`，不要这个行为写 `failFast: false`。
 
-### 4.5 盯事件（`events.watch`）
+### 4.5 事件录像带（`events.watch` / `events.wait` / `events.expect`）
+
+状态类测试最容易漏的是「等待开始前状态已经变过了」：`wait` 只看此刻，2 秒的瞬态夹在步间隔、稳住的几百毫秒里就过去了。
+录像带反过来：**在触发之前**挂上监听，从那一刻起每条事件都按顺序记下（序号 `n`、时刻 `atMs`、帧号、在哪一步 `step`、数据 `data`），
+之后从录像带里找——等待开始前发生的也算数。
 
 ```json
-{ "action": "events.watch", "obj": "@sub.QuestSubsystem", "events": ["OnQuestFinished"], "as": "quest" }
-{ "action": "events.watch", "log": ["碰杯成功", "LogCheers: finish"], "as": "cheers" }
-{ "action": "assert", "cond": { "value": "@events.quest.count", "gte": 1 } }
+{ "action": "events.watch", "as": "clink",
+  "log": [ { "has": "ClinkState", "name": "State", "fields": "kv" } ],
+  "track": [ { "name": "phase", "value": "@luaMod.Game.Clink.ClinkMgr.Phase" } ],
+  "luaFn": [ "Game.Clink.ClinkMgr:OnRaise" ],
+  "obj": "@sub.QuestSubsystem", "events": ["OnQuestFinished"],
+  "keep": 500, "contract": "Clink" },
+{ "action": "click", "target": "BtnClink" },
+{ "action": "events.wait", "watch": "clink", "name": "phase", "match": "@e.data.to == 'Opening'", "saveAs": "opening" },
+{ "action": "events.wait", "watch": "clink", "seq": [ "OnRaise", { "name": "State", "match": "@e.data.State == 'PlayGame'" } ] },
+{ "action": "events.expect", "watch": "clink", "none": [ { "name": "State", "match": "@e.data.State == 'Error'" } ],
+  "count": { "name": "OnRaise", "equals": 1 } }
 ```
 
-- `obj` + `events`：绑对象上的多播委托（蓝图事件分发器、`DECLARE_DYNAMIC_MULTICAST_DELEGATE`），只记触发次数，不收参数；`log`：日志行里包含这些文字（不分大小写，不是正则）就记一次。两者可以一起写，记到同一个 `as` 下。
-- 从这一步开始记，run 结束自动解绑；`@events.<as>` 读 `{count, seq, counts: {事件名: 次数}, last}`。
-- 用来判断「点了按钮后某个逻辑真的跑了」，代替去读日志猜。
+来源（可以混写，记到同一个 `as` 下）：
+
+| 字段 | 记什么 | `data` |
+| --- | --- | --- |
+| `obj` + `events` | 对象上的动态多播委托（蓝图事件分发器、`DECLARE_DYNAMIC_MULTICAST_DELEGATE`） | 委托参数（按签名读，`{参数名: 值}`） |
+| `log` | 日志行包含这段文字（不分大小写，不是正则）。写成 `{has, name, fields}`：`fields: "kv"` 把行里的 `键=值` 拆成字段（数字、true/false 自动转）；`fields: "regex"` + `regex` + `names` 按捕获组拆。GameTest、UELink、AgentPanel 自己的日志不算（挂监听时打的那行不会把计数加 1） | 拆出的字段 + `$line`（原文，前 300 字） |
+| `track` | 每帧读一个值（表达式，`"@luaMod.X.State"` 或 `{name, value, everyMs}`），变了记一条；挂上时先记一条 `initial` | `{from, to, initial?}`；读不到时 `{to: null, err}`（原因变了才记） |
+| `luaFn` | Lua 函数每被调一次记一条：`"模块.函数"`（按点调）或 `"模块:方法"`（冒号调，不记 self）；模块按 `package.loaded` 找最长的名字，找不到从全局表找。包装函数原样调原函数、原样返回，run 结束换回原函数；不写 .lua 文件、不往 `_G` 加东西 | `{args: [参数…]}`（表只记第一层的标量字段，最多 30 个；前 8 个参数） |
+
+- `keep`：最多留几条（默认 500，上限 5000），挤掉的计 `dropped`；序号不连续说明中间丢了。
+- `contract`：`_events.json`（场景根）里的契约名，写了以后 `gt.validate` 查事件名和 `@e.data.<字段>`，运行时等契约里没有的事件直接失败。格式：`{"Clink": {"note": "…", "events": {"State": {"fields": {"State": "string"}}, "OnRaise": {}}}}`。
+- `@events.<as>` = `{count, seq, counts: {事件名: 次数}, last, lastData, cursor, dropped, items（最近 20 条）}`。
+- run 结束（含中止）全部解绑，整卷写进 `events/<as>.jsonl`，报告 `events: {<as>: {count, dropped?, contract?, file}}`。
+
+**`events.wait`**：等录像带里出现对得上的事件。
+
+| 字段 | 说明 |
+| --- | --- |
+| `watch` | 录像带名（`events.watch` 的 `as`） |
+| `name` | 事件名或数组（任一） |
+| `match` | 对这条事件的统一条件，`@e` 是正在比的那条：`@e.name`、`@e.data.<字段>`、`@e.step`、`@e.atMs`；可写成表达式字符串 |
+| `seq` | 按顺序发生的几件事（中间可以夹别的），每项是事件名或 `{name, match}`；和 `name` / `match` 二选一 |
+| `from` | `cursor`（默认：上次 `events.wait` 处理到的之后）/ `start`（整卷）/ `now`（只看从现在起的）/ `step:<步骤 id>`（那一步开始以后的） |
+| `consume` | 等到后把游标移到这条（默认 true），下一次 `events.wait` 不再认它；只想看一眼写 false |
+| `saveAs` | 存这条事件 `{n, name, atMs, frame, step, data}`（`seq` 存数组） |
+
+- 已经在录像带里的马上成功；不稳住、事件步骤之后不加步间隔。超时照步骤的 `timeoutMs`，超时信息写出从哪条之后看了几条、最近几条是什么、最近一条为什么没对上。
+- 回包：`matched`（等到的那条，`seq` 是数组）、`earlyMs`（比这一步开始早了多少毫秒，有才写）、`fromN`、`lost`（要看的那段被挤掉了几条）、`missedBefore`（这次不看的那段里其实有对得上的：被前面的 `events.wait` 吃掉了或 `from` 定晚了，分诊归 `missed_transient`）。
+
+**`events.expect`**：断言录像带里发生过什么，不等待。`seq`（按顺序发生过）、`none`（一条都没发生过）、`count`（`{name, match?, equals / gte / lte / between …}`）至少写一个；`from` 默认 `start`（整卷）。失败时写出实际发生的最近几条。
+
+**在事件来的时候马上做**：守护写 `on`（见第 5 节），`when` 换成事件判断 `{event, name, match}`。条件里也能直接写这个判断（`if` / `wait`），看默认游标之后有没有，不移游标。
 
 ## 5. 守护
 
@@ -210,6 +257,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | 字段 | 说明 |
 | --- | --- |
 | `when` | 统一条件 |
+| `on` | 代替 `when`（2.15.0）：事件来了就做 `do`，写一条事件判断 `{"event": 录像带名, "name": 事件名, "match": 条件}`。每条事件每个守护只触发一次（开始处理时按守护自己的游标移过去，录像带里还没处理过的都算，包括守护生效前记下的）；默认 `cooldownMs: 0`、`max: 0`（不限）、`unlessStepTargets: false`，事件判断不稳住。下一帧执行，不同步插进事件发生的那一刻 |
 | `do` | 步骤数组（任意步骤和块，常见 `call`、`obj.close`、`console`、`obj.call`） |
 | `check` | `beforeStep`（每步开始前）/ `whileWaiting`（等待中每 0.2 秒）/ `both`（默认） |
 | `after` | 处理完：`retry`（回到被打断的那一步重新开始等，默认）/ `skip`（那一步算跳过）/ `fail` |
@@ -266,8 +314,9 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
   "lib": { "背包.加物品": { "params": ["itemId", "count"], "body": "return require('Game.Bag.BagModule').Add(itemId, count)" } } }
 ```
 
-- `code`：一段 Lua。可以写成表达式（`a + 1`）或语句（最后 `return` 结果）；可以 `require` 项目已有模块。`args` 的每一项在外层求值（可写 `$变量`、`= 表达式`）后成为代码里的同名局部变量。
+- `code`：一段 Lua。可以写成表达式（`a + 1`）或语句（最后 `return` 结果）；可以 `require` 项目已有模块。超过一两行的写成**字符串数组**（2.15.0，一行一个元素，按换行拼起来跑，报错行号就是数组下标 + 1）：`"code": ["local Bag = require('Game.Bag.BagModule')", "return Bag.GetCount(itemId)"]`。按行改代码时只换那一个元素，不用整份重写；面板编辑器照旧显示成多行，两种写法都认。`args` 的每一项在外层求值（可写 `$变量`、`= 表达式`）后成为代码里的同名局部变量。
 - 运行环境：每次一个新表当环境（读不到的名字回落到 `_G`），给代码的全局赋值不会留在游戏里；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；`fn["库.名字"](...)` 调函数库里的函数。
+- **改游戏全局表**（2.15.0）：`_SP.__CGT = {}`、`function _SP.Helper() end` 这种给已有全局表的字段赋值，先从 `_G` 读到那张表再改，改的是游戏本身（会留在游戏里、影响后面的测试）。不禁止（调试开关确实要改），但写法检查对每处给 warning `lua_global_write`（第几行、哪个路径）；运行时比对这几张表前后的键，改了的记进 `payload.globalsTouched: [{k, op: add/set/del}]`，消息末尾也写一句。取门面别往全局表里注入辅助函数，用 `{"lua": 路径}` 引用 + `obj.call`，要复用的代码放函数库。只认直接写的路径，经局部变量间接改的（`local t = _SP; t.x = 1`）认不出。
 - 函数库：面板把函数存在文档根的 `AgentPanel/UE/gametest-lua.json`（一组 `库.名字` → 参数名 + 函数体，不许有类结构）。GameTest 不读这个文件：面板存盘、运行前把这一步用到的函数写进 `lib`（`{名字: {params: [参数名], body: "函数体"}}`；`lua` 节点用到 `fn[...]` 时也带）。`luafn` 的 `args` 按参数名给（对象），没给的参数是 nil。
 - 报错位置：节点里的代码叫 `GameTest:#<步骤 id>`，函数库叫 `GameTest:库.<名字>`，Lua 报错和日志里按这个找。
 - 返回：返回值在 Lua 里转成 JSON 再带回来（表转成数组 / 对象，函数、userdata 转成文字），`saveAs` 存它，`expect` 对它判断；输出在 `payload.output`。返回值太大（超过 UELink `lua.exec` 的上限）报 `lua_result_too_big`。
@@ -379,7 +428,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 | 主题 | 什么时候 | 字段 |
 | --- | --- | --- |
-| `gt.flow` | 节点开始 / 结束、循环换轮、守护触发 / 结束、暂停 / 继续 | `runId`、`phase`（`enter` / `leave` / `iter` / `guard` / `guardEnd` / `pause` / `resume`）、`id`、`path`、`status?`（`passed` / `failed` / `skipped` / `already` / `warned`：附带 GM 出错只记一笔）、`iter?`、`guard?`、`ms?`、`vars?`（只在 `pause` 时） |
+| `gt.flow` | 节点开始 / 结束、循环换轮、守护触发 / 结束、暂停 / 继续 | `runId`、`phase`（`enter` / `leave` / `iter` / `guard` / `guardEnd` / `pause` / `resume`）、`id`、`path`、`status?`（`passed` / `failed` / `skipped` / `already` / `warned`：附带 GM 出错只记一笔）、`iter?`、`guard?`、`ms?`、`waitMs?`（2.15.0，叶子结束时：起步前因为步间隔、UI 间隔等了多久）、`vars?`（只在 `pause` 时） |
 | `gt.pick` | 抓取中：画面变了（按 `fps`）；游戏里按住 Ctrl+Alt 点了一下（这一下不传给游戏） | `kind`：`frame`（`jpg`、`width`、`height`）/ `picked`（同 `gt.pick action=at` 的返回，`via: "game"`；没抓到时只有 `error`） |
 | `gt.watch` | 登记的查询结果变了 | `id`、`seq`、`results: {变了的键: 结果}` |
 | `gt.record` | 录编辑器操作也推这个主题 | 同游戏录制，多 `target: "editor"`；`gt.editrec.status` 的字段 |
@@ -389,13 +438,14 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 - 每步 `id`、`path`；报告仍是按执行顺序的平铺列表：块结束时记一条 `block: true` 的记录，块里的步骤各记各的，面板按 `path` 前缀挂到块下面；循环里的记录带 `iter`（从 0）。没走的分支不记录，`disabled` 的步骤记 `disabled`，没轮到的记 `skipped`。
 - `payload.guards`、`payload.invoke`、`payload.object`、`payload.cond`（判断的每一项：`path`、`holds`、`actual`、`unresolved?`）、`payload.vars`（这一步引用的 `$变量` 和它写的变量——`set` 的 `var`、`saveAs`、循环的 `as`——在这一步结束时的值，`{名字: 值}`；块不列子步骤的；只有通过 / 失败的步骤有；取不到的不写；超过 300 字的值给截过的文字，一步合计约 2000 字，超出标 `_truncated: true`）。
+- `timing`（2.15.0，叶子步骤）：`delayMs` 步间隔、`uiGapMs` UI 操作间隔、`settleMs` 稳住、`runMs` 执行，为 0 的不写，见 game-test.md「每步时间拆开」。
 - 历史（`history.json`）按 id 记失败步骤。
 
 ## 12. 错误码（`gt.validate` 和运行失败的 `code`）
 
 `unknown_field`、`unknown_action`、`bad_type`、`dup_id`、`call_missing`、`call_cycle`、`call_depth`、`var_undefined`、`param_missing`、
 `expr_syntax`、`expr_type`、`expr_not_readonly`、`path_missing`、`unresolved`、`fn_missing`、`fn_not_callable`、`arg_missing`、`arg_type`、`arg_object`（对象参数来源不可重找）、
-`api_missing`、`api_renamed`、`gm_failed`、`lua_error` / `lua_result_too_big` / `luafn_missing`、`lua_disabled`、`guard_max`、`guard_stuck`、`schema_too_new`。
+`api_missing`、`api_renamed`、`gm_failed`、`event_watch_missing`、`event_unknown`、`event_field`、`event_contract`、`event_seq`、`event_none`、`event_count`、`lua_error` / `lua_result_too_big` / `luafn_missing`、`lua_global_write`（warning：Lua 节点改游戏全局表）、`lua_disabled`、`guard_max`、`guard_stuck`、`schema_too_new`。
 对象引用、属性路径、判断项的错误码（`ref_not_found`、`ref_ambiguous`、`part_missing`、`prop_missing`、`op_type`、`path_syntax`……）见 game-test-ref.md 第 10 节。旧写法报的错误码（`schema_old`、`path_old`、`selector_removed`、`cond_removed`……）说明按哪种新写法改，对照见 game-test-history.md。
 
 ## 13. 版本要求
@@ -415,6 +465,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | 表达式内置函数 | `FGameTestExprFunction`：名字、参数个数、只读、`Call` | `FGameTestExprRegistry` | `Core/Expr/Functions/GameTestExpr<分类>.cpp` |
 | 自带接口 | `IGameTestApi`：名字、分类、参数、返回、只读、`Call(args, ctx)`（可返回「还在等」） | `FGameTestApiRegistry` | `Api/Builtin/GameTestApi<分类>.cpp`（一个分类一个文件） |
 | run 观察者（失败分诊、失败前回放、性能采样） | `IGameTestRunObserver`：`OnRunBegin`、`OnFrame`（每帧，调试暂停时也调）、`OnStepFailed(记录, {runDir, stepDir, flow})`、`OnRunEnd(报告)`；不改执行器主循环 | `FGameTestRunObservers`（按名字，登记顺序即调用顺序） | `Core/Run/` 或所属功能的目录（如 `Core/Triage/GameTestTriageObserver.cpp`、`Shot/GameTestFrameRing.cpp`） |
+| 事件来源（`events.watch` 的 `track`、`luaFn`；委托和日志在录像带本身） | `IGameTestEventSource`：`GetKey`（步骤上的字段名）、`Start(录像带, 字段值, ctx)`、`Tick`（每帧，run 观察者调）、`Stop`、`Validate` | `GameTestEventSources` | `Core/Events/Sources/GameTestEventSource<名字>.cpp` |
 | 失败类别 | `IGameTestFailTriage`：`GetKey`（类别名）、`Priority`、`Matches(输入)`、`Fill(输入, 结果)`（下一步怎么办、候选） | `FGameTestTriageRegistry`（按优先级从小到大取第一个认的） | `Core/Triage/GameTestTriage<类别>.cpp` |
 | 可选依赖（GAS、CommonUI、EnhancedInput…） | 可选模块启动时往上面的注册表里加 | — | `GameTest<依赖>` 模块 |
 

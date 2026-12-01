@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/Flow/GameTestScriptParser.h"
+#include "Operate/GameTestLuaChunk.h"
+#include "Core/Events/GameTestEventContract.h"
+#include "Core/Events/GameTestEventMatch.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/Determinism/GameTestDeterminism.h"
 
 #include "Core/Flow/Blocks/GameTestBlock.h"
 #include "Core/Flow/Blocks/GameTestBlockHooks.h"
@@ -9,6 +13,7 @@
 #include "Core/GameTestAction.h"
 #include "Core/GameTestScenario.h"
 #include "Observe/Ref/GameTestRef.h"
+#include "Operate/GameTestLuaGlobals.h"
 #include "Operate/Obj/GameTestObjActions.h"
 #include "Core/Script/GameTestDiag.h"
 #include "Core/Script/GameTestRefs.h"
@@ -45,8 +50,51 @@ namespace
 			TEXT("in"),
 			// Lua 代码节点（2.9.0）：代码、函数库是原文，不是填值（Lua 里的 $、= 开头不是变量和表达式）
 			TEXT("code"), TEXT("lib"), TEXT("fn"),
+			// 事件（2.15.0）：match 是统一条件（@e 在比对时才有值），seq / none / count 里也是；
+			// log 的正则里的 $ 是行尾，track 是每帧求值的表达式，luaFn 是 Lua 函数路径——都不是这一刻的填值
+			TEXT("match"), TEXT("seq"), TEXT("none"), TEXT("count"), TEXT("log"), TEXT("track"), TEXT("luaFn"),
 		};
 		return Fields;
+	}
+
+	/**
+	 * 读 `timeScale`（2.15.0，脚本顶层和块上）：要是 0.1–20 的数。写错报 bad_type，返回 0（不改）。
+	 * 范围和运行配置的 timeScale 一致（GameTestDeterminism）。
+	 */
+	float ReadTimeScaleField(const FJsonObject& InJson, FGameTestDiagSink& InSink)
+	{
+		if (!InJson.HasField(TEXT("timeScale")))
+		{
+			return 0.0f;
+		}
+		double Scale = 0.0;
+		if (!InJson.TryGetNumberField(TEXT("timeScale"), Scale) || Scale < GameTestDeterminism::MinTimeScale || Scale > GameTestDeterminism::MaxTimeScale)
+		{
+			FGameTestDiagSink::FScope Scope(InSink, TEXT("timeScale"));
+			InSink.Error(TEXT("bad_type"), FString::Printf(TEXT("timeScale 要写 %.1f–%.0f 之间的数（1 = 不改，0.5 = 慢一半，2 = 快一倍）"), GameTestDeterminism::MinTimeScale, GameTestDeterminism::MaxTimeScale));
+			return 0.0f;
+		}
+		return static_cast<float>(Scale);
+	}
+
+	/**
+	 * `console slomo` 改游戏时间（2.15.0）：作弊命令要玩家控制器认领，常常回 handled:false、改没改上说不准，
+	 * 而且 run 结束不会还原。提示改用脚本顶层或块上的 timeScale（进块设、出块恢复，报告记下）。
+	 */
+	void WarnSlomoConsole(const FJsonObject& InJson, FGameTestDiagSink& InSink)
+	{
+		FString Action;
+		FString Command;
+		if (!InJson.TryGetStringField(TEXT("action"), Action) || Action != TEXT("console") || !InJson.TryGetStringField(TEXT("command"), Command))
+		{
+			return;
+		}
+		const FString Head = Command.TrimStartAndEnd().ToLower();
+		if (Head == TEXT("slomo") || Head.StartsWith(TEXT("slomo ")))
+		{
+			FGameTestDiagSink::FScope Scope(InSink, TEXT("command"));
+			InSink.Warning(TEXT("prefer_timescale"), TEXT("改游戏时间别用控制台命令（slomo 要玩家控制器认领，常常没执行，run 结束也不还原）：在块上写 \"timeScale\": 0.5（进块设、出块恢复），或在脚本顶层写 timeScale 管整次 run"));
+		}
 	}
 
 	bool IsValidId(const FString& InId)
@@ -238,6 +286,8 @@ void FGameTestScriptParser::ParseHeader(const TSharedPtr<FJsonObject>& InJson, F
 	{
 		GameTestGuards::ParseList(InJson->TryGetField(TEXT("guards")), TEXT("script"), TEXT("guards"), *this, OutScript.Guards);
 	}
+	// 2.15.0：整次 run 的时间缩放，盖过运行配置的 timeScale
+	OutScript.TimeScale = ReadTimeScaleField(*InJson, DiagSink);
 	// 2.10.0：要不要 GameTest 自动开 PIE（auto / manual / none 或对象），开跑时由子系统按它插「确保游戏在跑」
 	if (InJson->HasField(TEXT("pie")))
 	{
@@ -363,6 +413,9 @@ void FGameTestScriptParser::ParseBlock(const FJsonObject& InJson, FGameTestNode&
 {
 	TArray<FString> Allowed = CommonFields();
 	Allowed.Append(OutNode.Block->GetFields());
+	// 块才有的公共字段（2.15.0）：timeScale 进块设、出块恢复，叶子上写报不认识字段
+	Allowed.Add(TEXT("timeScale"));
+	OutNode.TimeScale = ReadTimeScaleField(InJson, DiagSink);
 	for (const auto& Pair : InJson.Values)
 	{
 		const FString Key = GAMETEST_JSON_KEY(Pair.Key);
@@ -406,6 +459,13 @@ void FGameTestScriptParser::ParseLeaf(const TSharedPtr<FJsonObject>& InJson, FGa
 	{
 		DiagSink.Error(CodeOfLeafError(Error), Error);
 	}
+	if (InJson->HasField(TEXT("timeScale")))
+	{
+		// 叶子不能写 timeScale（上面已报不认识字段），补一句怎么改
+		FGameTestDiagSink::FScope Scope(DiagSink, TEXT("timeScale"));
+		DiagSink.Warning(TEXT("timescale_on_leaf"), TEXT("timeScale 只能写在块上或脚本顶层：用 group 把这几步包起来，在 group 上写 timeScale"));
+	}
+	WarnSlomoConsole(*InJson, DiagSink);
 	// 1.9.0 给 assert / wait 加的统一条件和表达式
 	if (InJson->HasField(TEXT("cond")))
 	{
@@ -422,6 +482,19 @@ void FGameTestScriptParser::ParseLeaf(const TSharedPtr<FJsonObject>& InJson, FGa
 	}
 	CheckLeafRefs(*InJson);
 	CheckLeafObjects(*InJson, OutNode.Step.Action);
+	CheckLeafEvents(*InJson, OutNode.Step.Action);
+	if (OutNode.Step.Action == FName(TEXT("lua")))
+	{
+		// 2.15.0：code 可以是字符串或字符串数组（一行一个元素），别的类型开跑前就报
+		FString LuaCode;
+		if (!GameTestLuaChunk::ReadCode(*InJson, LuaCode))
+		{
+			FGameTestDiagSink::FScope CodeScope(DiagSink, TEXT("code"));
+			DiagSink.Error(TEXT("bad_type"), TEXT("Lua 代码节点的 code 要写字符串，或字符串数组（一行一个元素）"));
+		}
+		// 2.15.0（O9）：改游戏全局表的写法给 warning（不禁止，调试开关确实要改）
+		GameTestLuaGlobals::Validate(*InJson, DiagSink);
+	}
 	FString SaveAs;
 	if (InJson->TryGetStringField(TEXT("saveAs"), SaveAs) && !SaveAs.IsEmpty())
 	{
@@ -447,6 +520,21 @@ void FGameTestScriptParser::CheckLeafObjects(const FJsonObject& InJson, FName In
 		}
 	}
 	GameTestObjActions::Validate(InJson, InAction, Scope, DiagSink);
+}
+
+void FGameTestScriptParser::CheckLeafEvents(const FJsonObject& InJson, FName InAction)
+{
+	const FString Action = InAction.ToString();
+	if (!Action.StartsWith(TEXT("events.")))
+	{
+		return;
+	}
+	GameTestEventMatch::ValidateStep(InJson, InAction, MakeExprScope(), DiagSink);
+	if (!State().EventContracts.IsValid())
+	{
+		State().EventContracts = MakeShared<GameTestEventContract::FScope>(ScenarioRoot);
+	}
+	State().EventContracts->Check(InJson, InAction, DiagSink);
 }
 
 void FGameTestScriptParser::CheckLeafRefs(const FJsonObject& InJson)
@@ -553,6 +641,19 @@ void FGameTestScriptParser::ParseCallReady(const FJsonObject& InJson, FGameTestS
 	TArray<TSharedPtr<FJsonValue>> Values;
 	Values.Add(MakeShared<FJsonValueObject>(Wait));
 	ParseNodes(MakeShared<FJsonValueArray>(Values), TEXT("pie.readyWhen"), OutScript.Ready);
+}
+
+TArray<FString> FGameTestScriptParser::GetCalledPaths() const
+{
+	TArray<FString> Paths;
+	for (const TPair<FString, TSharedPtr<FGameTestScript>>& Pair : CallCache)
+	{
+		if (Pair.Value.IsValid())
+		{
+			Paths.Add(Pair.Key);
+		}
+	}
+	return Paths;
 }
 
 TSharedPtr<FGameTestScript> FGameTestScriptParser::LoadCall(const FString& InScript)

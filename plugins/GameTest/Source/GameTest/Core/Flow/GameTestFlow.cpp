@@ -4,6 +4,7 @@
 #include "Core/GameTestHandlerShared.h"
 #include "Core/GameTestAction.h"
 
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Core/Flow/GameTestLeafRefs.h"
 #include "Core/Flow/GameTestStepVars.h"
 #include "Core/GameTestLogTap.h"
@@ -365,7 +366,7 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 	// 收尾段里失败只记警告：主流程的结论不该被收尾改掉；接着跑下一步，尽量把状态恢复干净
 	InOutRecord.bWarn = (Node->bHookNote || bInTeardown) && InOutRecord.Status == EGameTestStepStatus::Failed;
 	// 附带 GM 出错只记一笔的推 warned：面板标黄，不当成这一步失败
-	Emit(TEXT("leave"), Node, InOutRecord.bWarn ? TEXT("warned") : StatusWord(InOutRecord.Status), -1, FString(), (InOutRecord.FinishedAt - InOutRecord.StartedAt) * 1000.0);
+	Emit(TEXT("leave"), Node, InOutRecord.bWarn ? TEXT("warned") : StatusWord(InOutRecord.Status), -1, FString(), (InOutRecord.FinishedAt - InOutRecord.StartedAt) * 1000.0, InOutRecord.DelayMs + InOutRecord.UiGapMs);
 	// through（2.10.0）：跑完这一步就停，下一个节点开始前暂停，现场留着等人看或 gt.debug resume
 	if (!Debug.Through.IsEmpty() && (Node->Id == Debug.Through || Node->Path == Debug.Through))
 	{
@@ -444,6 +445,11 @@ void FGameTestFlow::EnterBlock(const FGameTestNode& InNode, int32 InAttempt, dou
 	Frame.ErrorSeq = Context->LogTap ? Context->LogTap->GetErrorSeq() : 0;
 	Frame.LuaErrorSeq = GameTestLuaBridge::ErrorSeq();
 	Frame.bNeedTick = true;
+	if (InNode.TimeScale > 0.0f)
+	{
+		// 块上的 timeScale（2.15.0）：进块换、出块（做完、失败、被信号穿过、取消）在 LeaveBlock 里换回
+		Frame.PrevTimeScale = GameTestDeterminism::SetBlockTimeScale(InNode.TimeScale);
+	}
 	Frames.Add(MoveTemp(Frame));
 	Emit(TEXT("enter"), &InNode);
 }
@@ -536,6 +542,16 @@ void FGameTestFlow::LeaveBlock(int32 InFrame, EGameTestStepStatus InStatus, cons
 	Frames.RemoveAt(InFrame);
 	const FGameTestNode& Node = *Frame.Node;
 	Node.Block->Leave(Node, *Frame.State, *Context);
+	if (Frame.PrevTimeScale > 0.0f)
+	{
+		GameTestDeterminism::RestoreBlockTimeScale(Frame.PrevTimeScale);
+		// 报告记下这一块按什么时间缩放跑的：看结果时知道这段是放慢 / 加快过的
+		if (!Frame.Payload.IsValid())
+		{
+			Frame.Payload = MakeShared<FJsonObject>();
+		}
+		Frame.Payload->SetNumberField(TEXT("timeScale"), Node.TimeScale);
+	}
 	if (Frame.Attempt > 0)
 	{
 		if (!Frame.Payload.IsValid())
@@ -1204,7 +1220,7 @@ TSharedPtr<FJsonObject> FGameTestFlow::WithStepVars(const FGameTestNode& InNode,
 	return Out;
 }
 
-void FGameTestFlow::Emit(const TCHAR* InPhase, const FGameTestNode* InNode, const TCHAR* InStatus, int32 InIter, const FString& InGuard, double InMs)
+void FGameTestFlow::Emit(const TCHAR* InPhase, const FGameTestNode* InNode, const TCHAR* InStatus, int32 InIter, const FString& InGuard, double InMs, double InWaitMs)
 {
 	if (!OnFlowEvent)
 	{
@@ -1248,6 +1264,10 @@ void FGameTestFlow::Emit(const TCHAR* InPhase, const FGameTestNode* InNode, cons
 	if (InMs >= 0.0)
 	{
 		Event->SetNumberField(TEXT("ms"), FMath::RoundToInt(InMs));
+	}
+	if (InWaitMs >= 1.0)
+	{
+		Event->SetNumberField(TEXT("waitMs"), FMath::RoundToInt(InWaitMs));
 	}
 	if (FCString::Strcmp(InPhase, TEXT("pause")) == 0)
 	{

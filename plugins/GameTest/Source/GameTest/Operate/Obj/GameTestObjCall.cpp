@@ -181,7 +181,8 @@ namespace GameTestInvokeLocal
 		}
 		FString ObjText;
 		InObj->TryGetString(ObjText);
-		if (ObjText.StartsWith(TEXT("@luaMod.")))
+		// `@luaMod.模块` 是模块表本身；带调用的（`@luaMod.X:GetTI()`，2.15.0）先按路径取到对象再调
+		if (ObjText.StartsWith(TEXT("@luaMod.")) && !ObjText.Contains(TEXT("(")) && !ObjText.Contains(TEXT(":")))
 		{
 			return CallLua(InFlow, nullptr, ObjText.Mid(8), InFunction, InArgs, InContext.Payload);
 		}

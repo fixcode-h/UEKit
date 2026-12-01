@@ -19,6 +19,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/Paths.h"
@@ -232,8 +233,26 @@ namespace GameTestHandlers
 			bHandled = GEngine->Exec(InContext.World, *Command, Output);
 		}
 
+		// 引擎没认领时再交给本地玩家（2.15.0）：slomo、god 这类作弊命令和游戏自己的 exec 函数要玩家控制器认领，
+		// GEditor / GEngine->Exec 不往那边转（碰杯测试里 console slomo 0.5 回 handled:false，改没改上说不准）。
+		// 和在游戏控制台里敲走同一条路；经 FExec 调，不依赖 ULocalPlayer 自己的声明。
+		bool bViaPlayer = false;
+		if (!bHandled && InContext.World != nullptr)
+		{
+			if (ULocalPlayer* LocalPlayer = InContext.World->GetFirstLocalPlayerFromController())
+			{
+				FExec& PlayerExec = *LocalPlayer;
+				bHandled = PlayerExec.Exec(InContext.World, *Command, Output);
+				bViaPlayer = bHandled;
+			}
+		}
+
 		const FString Captured = FString(*Output);
 		InContext.Payload->SetBoolField(TEXT("handled"), bHandled);
+		if (bViaPlayer)
+		{
+			InContext.Payload->SetStringField(TEXT("via"), TEXT("player"));
+		}
 		InContext.Payload->SetStringField(TEXT("output"), Captured.Left(4000));
 
 		// 可选断言：输出必须包含指定子串，否则本步失败——把"世界状态"变成场景可判定的观察
@@ -247,8 +266,17 @@ namespace GameTestHandlers
 			return StepFailed;
 		}
 
+		if (!bHandled)
+		{
+			// 没人认领 = 这条命令没执行（2.15.0 起写明白）：不判失败（有的控制台变量不报认领也生效），但别让人以为执行了
+			const bool bSlomo = Command.TrimStartAndEnd().StartsWith(TEXT("slomo"), ESearchCase::IgnoreCase);
+			InContext.Message = FString::Printf(TEXT("'%s' 没有命令认领，这条命令没执行（handled:false）%s%s"), *Command,
+				bSlomo ? TEXT("；改游戏时间请在块上或脚本顶层写 timeScale") : TEXT("；确认命令名，或游戏还没跑起来（作弊命令要有本地玩家）"),
+				Captured.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("：%s"), *Captured.Left(400)));
+			return StepSucceeded;
+		}
 		InContext.Message = Captured.IsEmpty()
-			? FString::Printf(TEXT("已执行 '%s'（%s，没有文本输出）"), *Command, bHandled ? TEXT("命令被处理") : TEXT("没有命令认领"))
+			? FString::Printf(TEXT("已执行 '%s'（%s，没有文本输出）"), *Command, bViaPlayer ? TEXT("由本地玩家认领") : TEXT("命令被处理"))
 			: FString::Printf(TEXT("已执行 '%s'：%s"), *Command, *Captured.Left(400));
 		return StepSucceeded;
 	}

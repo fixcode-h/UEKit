@@ -80,6 +80,38 @@ namespace
 
 	EGameTestCondState EvalNode(const FJsonObject& InCond, FGameTestFlowContext& InContext, const FString& InPath, FGameTestCondResult& OutResult);
 
+	/**
+	 * 没写 settleMs 时这棵条件要不要稳住（2.15.0）：有一条判断要（界面判断、认不出的）就要；全是读代码值的（value / expr / api）就不要。
+	 * 混着写时按要稳住算：界面那一半可能还没刷上来。
+	 */
+	bool CondSettlesByDefault(const FJsonObject& InCond)
+	{
+		if (!IsTreeNode(InCond))
+		{
+			const IGameTestCheck* Check = GameTestChecks::FindFor(InCond);
+			return Check == nullptr || Check->SettlesByDefault();
+		}
+		if (InCond.HasField(TEXT("not")))
+		{
+			const TSharedPtr<FJsonObject> Inner = GameTestCond::AsObject(InCond.TryGetField(TEXT("not")));
+			return !Inner.IsValid() || CondSettlesByDefault(*Inner);
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+		if (!InCond.TryGetArrayField(InCond.HasField(TEXT("all")) ? TEXT("all") : TEXT("any"), Items) || Items == nullptr)
+		{
+			return true;
+		}
+		for (const TSharedPtr<FJsonValue>& Item : *Items)
+		{
+			const TSharedPtr<FJsonObject> Child = GameTestCond::AsObject(Item);
+			if (!Child.IsValid() || CondSettlesByDefault(*Child))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	EGameTestCondState EvalList(const FJsonObject& InCond, const TCHAR* InKey, FGameTestFlowContext& InContext, const FString& InPath, FGameTestCondResult& OutResult)
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
@@ -374,16 +406,23 @@ namespace GameTestCond
 
 	int32 SettleMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext)
 	{
-		int32 Value = InContext.Options.SettleMs;
+		// 写了就按写的；没写时只有界面判断才用运行配置的默认值（2.15.0，见 CondSettlesByDefault）
+		int32 Value = CondSettlesByDefault(InCond) ? InContext.Options.SettleMs : 0;
 		InCond.TryGetNumberField(TEXT("settleMs"), Value);
 		return FMath::Max(0, Value);
 	}
 
 	int32 ElseSettleMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext)
 	{
-		int32 Value = InContext.Options.ElseSettleMs;
+		// 读代码值的条件不成立也是马上就能定的：if 走 else、loop while 出循环不用再等 1 秒
+		int32 Value = CondSettlesByDefault(InCond) ? InContext.Options.ElseSettleMs : 0;
 		InCond.TryGetNumberField(TEXT("elseSettleMs"), Value);
 		return FMath::Max(0, Value);
+	}
+
+	bool SettlesByDefault(const FJsonObject& InCond)
+	{
+		return CondSettlesByDefault(InCond);
 	}
 
 	FString Describe(const FJsonObject& InCond)
@@ -406,6 +445,11 @@ void FGameTestCondWatch::Start(const TSharedPtr<FJsonObject>& InCond, FGameTestF
 	bNegativeSettle = bNeedNegativeSettle;
 	Settle = Cond.IsValid() ? GameTestCond::SettleMs(*Cond, InContext) : 0;
 	ElseSettle = Cond.IsValid() ? GameTestCond::ElseSettleMs(*Cond, InContext) : 0;
+}
+
+double FGameTestCondWatch::HeldMs(double InNowSeconds) const
+{
+	return HoldSince < 0.0 ? 0.0 : FMath::Max(0.0, (InNowSeconds - HoldSince) * 1000.0);
 }
 
 FGameTestCondWatch::EVerdict FGameTestCondWatch::Tick(FGameTestFlowContext& InContext, double InNowSeconds)

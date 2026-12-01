@@ -11,6 +11,7 @@
 #include "Observe/Lua/GameTestLuaTable.h"
 #include "Observe/Ref/GameTestClassFilter.h"
 #include "Observe/Ref/GameTestIdentSuggest.h"
+#include "Observe/Ref/GameTestRefLua.h"
 #include "Observe/Ref/GameTestPropPath.h"
 #include "Observe/Ref/GameTestScreenWalk.h"
 #include "Observe/Sources/GameTestObjectRoots.h"
@@ -171,6 +172,11 @@ namespace GameTestRefResolveImpl
 				Candidate.Object = Object;
 				OutCandidates.Add(Candidate);
 			}
+		}
+		if (OutCandidates.Num() == 0 && !InClass.LuaEmptyWhy.IsEmpty())
+		{
+			// 不算失败（照常报 ref_not_found），只把原因带出去接在消息后面
+			OutError = InClass.LuaEmptyWhy;
 		}
 		return true;
 	}
@@ -440,7 +446,7 @@ namespace GameTestRefResolveImpl
 		if (Result.Matches.Num() == 0)
 		{
 			Fail(Result, TEXT("ref_not_found"), Result.ClassCount == 0
-				? FString::Printf(TEXT("%s 没找到（同类一个都没有）"), *InRef.Describe())
+				? FString::Printf(TEXT("%s 没找到（同类一个都没有）%s"), *InRef.Describe(), Error.IsEmpty() ? TEXT("") : *(TEXT("：") + Error))
 				: FString::Printf(TEXT("%s 没找到（同类有 %d 个，标识都对不上）"), *InRef.Describe(), Result.ClassCount));
 			return Result;
 		}
@@ -610,11 +616,16 @@ bool GameTestRefResolve::ToRef(const TSharedPtr<FJsonValue>& InRef, FGameTestFlo
 			return false;
 		}
 		return true;
+	case EGameTestRefForm::Lua:
+		// 按路径取 Lua 对象（2.15.0）：每次现取，和 $变量一样当直接给的对象
+		OutRef.Name = Text;
+		OutDirect = GameTestRefLua::Resolve(Text, InContext, OutError);
+		return OutDirect != nullptr;
 	case EGameTestRefForm::Selector:
 		OutError = FString::Printf(TEXT("「%s」是旧的选择器写法，v4 不认（selector_removed）"), *Text.Left(80));
 		return false;
 	default:
-		OutError = TEXT("对象引用要写 objects 里的名字、\"$变量\" 或 {\"class\": …}");
+		OutError = TEXT("对象引用要写 objects 里的名字、\"$变量\"、{\"class\": …} 或 {\"lua\": \"@luaG.路径\"}");
 		return false;
 	}
 }
