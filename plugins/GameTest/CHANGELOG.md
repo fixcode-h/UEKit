@@ -20,6 +20,10 @@
 - **失败类别 `missed_transient`** — 等的状态其实出现过、只是在没看着的时候：分诊直接说改用录像带或改 `from`，不再只报「超时」让人去加等待时间
 - **按路径取 Lua 对象** — 引用新写法 `{"lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses')"}`：Lua 框架自己 new 的子模块、门面、测试接口按类找不到时，照游戏里取它的那条链写，`obj.find` 存进变量、`obj.call` 调它的函数、条件里 `$ti:Debug_GetState().State` 都能用，不用再往游戏全局表里塞辅助函数。链式取对象要 UELink 2.26.0
 - **Lua 节点改游戏全局表时提醒** — 给已有全局表的字段赋值（`_SP.X = …`、`function _SP.Helper()`）会改到游戏本身：校验时每处给一条警告，运行时把改了哪些键记进报告 `globalsTouched`，步骤消息末尾也写一句
+- **Lua 产物目录：产物更新了就重开游戏** — 运行设置写 `codeDirs`（游戏读的 Lua 编译产物，如 `Content/ScriptBytecode`）后，产物比这次 PIE 新就重开（`fresh: code`），不再只靠面板项目工具编译完的通知
+- **源码比产物新时提醒先编译** — 运行设置再写 `sourceDirs`（Lua 源码目录）后，开跑时源码比产物新，报告 `environment` 记一条 `codeStale`，日志里也提醒；失败时按环境问题分诊、提示先编译 Lua，不让人去改脚本
+- **每次运行留一份脚本快照** — 开跑时把场景、被 `call` 的子脚本和 `_settings.json` 拷进运行目录的 `scenario/`，报告 `snapshot` 记每个文件的 sha1。场景不在版本管理里时也能对比「这次跑的是哪一版、之后改了什么」
+- **Lua 代码节点的 `code` 可以写成字符串数组** — 一行一个元素，免得在一个 JSON 字符串里写一堆 `\n` 和转义；写成别的类型时校验就报 `bad_type`
 
 ### 改进
 - **步间隔只停在看得见的动作后面** — 点击、输入、按键、走路、开关 PIE、开图这些做完界面会变的动作后面才停 `stepDelayMs`；`set` 变量、`if`、`lua`、`obj.call`、断言、等待这些逻辑步骤后面不再停，一个回合不会光等就好几秒、错过短窗口

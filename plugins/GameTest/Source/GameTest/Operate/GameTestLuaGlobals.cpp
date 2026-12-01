@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Operate/GameTestLuaGlobals.h"
+#include "Operate/GameTestLuaChunk.h"
 
 #include "Core/Script/GameTestDiag.h"
 #include "GameTestCompat.h"
@@ -252,24 +253,9 @@ namespace GameTestLuaGlobalsLocal
 
 FString GameTestLuaGlobals::CodeOf(const FJsonObject& InParams)
 {
+	// 字符串、一行一个元素的数组两种写法只认一份（GameTestLuaChunk::ReadCode，运行时也用它）；类型不对的由解析器另报 bad_type
 	FString Code;
-	if (InParams.TryGetStringField(TEXT("code"), Code))
-	{
-		return Code;
-	}
-	// 一行一个元素的写法（方便按行改）：拼回多行
-	const TArray<TSharedPtr<FJsonValue>>* Lines = nullptr;
-	if (InParams.TryGetArrayField(TEXT("code"), Lines) && Lines != nullptr)
-	{
-		TArray<FString> Parts;
-		for (const TSharedPtr<FJsonValue>& Line : *Lines)
-		{
-			FString Text;
-			Parts.Add(Line.IsValid() && Line->TryGetString(Text) ? Text : FString());
-		}
-		return FString::Join(Parts, TEXT("\n"));
-	}
-	return FString();
+	return GameTestLuaChunk::ReadCode(InParams, Code) ? Code : FString();
 }
 
 TArray<FGameTestLuaGlobalWrite> GameTestLuaGlobals::Scan(const FString& InCode, const TArray<FString>& InLocals)

@@ -120,6 +120,9 @@ private:
 	 */
 	TSharedPtr<FGameTestScript> BuildScript(const FGameTestScenarioRun& InRun, const FGameTestRunConfig& InConfig, TSharedPtr<FJsonObject>& OutResult, TSharedPtr<FJsonObject>& OutPie) const;
 
+	/** run 刚开始：源码比产物新时记一条 codeStale 环境事件（2.15.0，GameTestCodeFreshness）。 */
+	void NoteCodeFreshness(const FGameTestRunConfig& InConfig);
+
 	bool StartRunOnGameThread(const FGameTestScenarioRun& InRun, FString& OutRunId, bool& bOutAlreadyFinished, TSharedPtr<FJsonObject>& OutResult);
 
 	/** 批量运行中、执行器空下来时起下一个场景（每帧调）。 */

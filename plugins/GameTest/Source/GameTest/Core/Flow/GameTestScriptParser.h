@@ -63,6 +63,9 @@ public:
 
 	const FGameTestScriptOptions& GetOptions() const { return Options; }
 
+	/** 到目前为止加载过的 call 子脚本（相对场景根，加载顺序；找不到的不算）。 */
+	TArray<FString> GetCalledPaths() const;
+
 	/** 当前脚本里已知的变量（表达式检查用）。 */
 	FGameTestExprScope MakeExprScope() const;
 

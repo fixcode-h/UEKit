@@ -33,6 +33,13 @@ namespace GameTestLuaChunk
 	 */
 	FString BuildWrapper(const FString& InCode, const FString& InChunkName, const TMap<FString, TSharedPtr<FJsonValue>>& InArgs, const TSharedPtr<FJsonObject>& InLib, const TArray<TArray<FString>>& InWatch = TArray<TArray<FString>>());
 
+	/**
+	 * 读 `lua` 节点的 `code`（2.15.0 起也认字符串数组，一行一个元素，按换行拼起来）：
+	 * 数组写法让 Agent 能按行改代码（JSON 里的单行转义字符串，按原文替换对不上只能整份重写）。
+	 * 不是字符串也不是字符串数组时返回 false。
+	 */
+	bool ReadCode(const FJsonObject& InParams, FString& OutCode);
+
 	/** luafn：按函数库里的参数表生成调用代码。函数不在 lib 里返回空，并写原因。 */
 	FString BuildFnCall(const FString& InName, const TSharedPtr<FJsonObject>& InLib, FString& OutError);
 }
