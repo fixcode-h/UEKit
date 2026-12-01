@@ -128,8 +128,8 @@
         "displayName": "GameTest",
         "description": "用 JSON 场景跑游戏测试：按对象引用（类 + 唯一标识）找界面和对象、点控件、注入输入、等待和断言、截图，支持录制回放。在 Agent 面板的 GameTest 页操作，Agent 用 ue_gametest 工具。",
         "kind": "extension",
-        "version": "2.15.2",
-        "versionCode": 89,
+        "version": "2.16.0",
+        "versionCode": 90,
         "engineMin": "5.4",
         "engineTested": [],
         "requires": {
@@ -176,13 +176,13 @@
         "panelTools": [
           "ue_gametest"
         ],
-        "tag": "GameTest-v2.15.2",
-        "asset": "GameTest-2.15.2-src.zip",
-        "url": "https://github.com/fixcode-h/UEKit/releases/download/GameTest-v2.15.2/GameTest-2.15.2-src.zip",
-        "sha256": "cf840e2f0e263f9e787333b9295841f05af2832c05ca0b453b0a12591e1d919c",
-        "size": 1257174,
+        "tag": "GameTest-v2.16.0",
+        "asset": "GameTest-2.16.0-src.zip",
+        "url": "https://github.com/fixcode-h/UEKit/releases/download/GameTest-v2.16.0/GameTest-2.16.0-src.zip",
+        "sha256": "106e7193e5a8607ba11f288f1c3c7442bf274810031ebc298ad6f13e745edd18",
+        "size": 1259148,
         "homepage": "https://github.com/fixcode-h/UEKit/tree/main/plugins/GameTest",
-        "notes": "> 云端编不了 UE，还没在本地用 UE 完整编译验证过，编译有问题请反馈。\n\n### 改进\n- **运行记录里子脚本的步骤显示名字** — 推送 `gt.flow` 进入子脚本里的步骤、GameTest 自动插的步骤（`_pie.setup.0`）时带上这一步的字段，面板「按时间」显示「等地图加载完成」「确保游戏在跑」，不再是 `l0`、`_pie.setup.0` 这样的内部 id（要配合 UE 插件 0.80.1）\n- **运行窗的步骤名** — 没写名称的步骤用说明的第一行，都没有才用动作名"
+        "notes": "> 云端编不了 UE，还没在本地用 UE 完整编译验证过，编译有问题请反馈。\n\n### 新功能\n- **条件可以设检查间隔** — 条件根上写 `everyMs`（毫秒），等待、如果、循环、守护的条件就隔这么久才检查一次；运行配置 `condEveryMs` 设全局默认值。不写还是每帧检查。条件里有很重的 Lua 调用、大范围找对象，或者一个循环一等几分钟时用它省开销\n- **作业进度带上正在跑的那一步** — `gt.job` 和它的推送多了 `current`：正在跑的步骤（这一步的字段、在哪段、在哪个调用里）和外面开着的块和调用。面板对话卡片据此标出「正在跑」的那一行、子脚本里的块也显示名字（要配合 UE 插件 0.81.0）"
       },
       "prerelease": null,
       "displayName": "GameTest",
@@ -190,5 +190,5 @@
       "kind": "extension"
     }
   ],
-  "updatedAt": "2026-12-01T08:07:16.929Z"
+  "updatedAt": "2026-12-01T08:28:37.898Z"
 }
