@@ -145,6 +145,23 @@ TEST_CLASS_WITH_FLAGS(GameTestRunConfigTest, "GameTest.RunConfig",
 		ASSERT_THAT(AreEqual(1, Again.ParsedGuards.Num()));
 		ASSERT_THAT(AreEqual(FString(TEXT("guide")), Again.ParsedGuards[0]->Id));
 	}
+
+	/** 2.15.0：codeDirs / sourceDirs 读写一圈不丢；sourceDirs 没配 codeDirs、带 .. 的目录报错。 */
+	TEST_METHOD(Parse_CodeDirs)
+	{
+		FGameTestRunConfig Config;
+		FString Error;
+		ASSERT_THAT(IsTrue(ParseRunConfig(TEXT(R"({"codeDirs":["Content/ScriptBytecode","Content\\ScriptConversion"],"sourceDirs":["Content/Script"]})"), Config, Error), Error));
+		ASSERT_THAT(AreEqual(2, Config.CodeDirs.Num()));
+		ASSERT_THAT(AreEqual(FString(TEXT("Content/ScriptConversion")), Config.CodeDirs[1], TEXT("反斜杠统一成 /")));
+		FGameTestRunConfig Again;
+		ASSERT_THAT(IsTrue(GameTestRunConfig::FromJson(*GameTestRunConfig::ToJson(Config), Again, Error), Error));
+		ASSERT_THAT(AreEqual(1, Again.SourceDirs.Num()));
+		ASSERT_THAT(IsFalse(ParseRunConfig(TEXT(R"({"sourceDirs":["Content/Script"]})"), Config, Error)));
+		ASSERT_THAT(IsTrue(Error.Contains(TEXT("codeDirs")), Error));
+		ASSERT_THAT(IsFalse(ParseRunConfig(TEXT(R"({"codeDirs":["../Other"]})"), Config, Error)));
+		ASSERT_THAT(IsFalse(ParseRunConfig(TEXT(R"({"codeDirs":"Content"})"), Config, Error)));
+	}
 };
 
 #endif

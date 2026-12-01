@@ -1390,6 +1390,7 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 			return false;
 		}
 		const bool bSelf = Bool(A, TEXT("self"), false);
+		const bool bRefs = Bool(A, TEXT("refs"), false);
 		const TMap<FString, TSharedPtr<FJsonValue>> Before = bSelf ? Snapshot(L, Parent) : TMap<FString, TSharedPtr<FJsonValue>>();
 		const double Timeout = FMath::Clamp(Int(A, TEXT("timeoutMs"), 10000), 100, 60000) / 1000.0;
 		int Status = LUA_OK;
@@ -1444,6 +1445,10 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 		{
 			TSharedPtr<FJsonObject> R = MakeShared<FJsonObject>();
 			Describe(C, I, R);
+			if (bRefs)
+			{
+				DescribeRef(C, I, R);
+			}
 			if (lua_istable(L, I))
 			{
 				ListTable(C, I, 0, 50, R);

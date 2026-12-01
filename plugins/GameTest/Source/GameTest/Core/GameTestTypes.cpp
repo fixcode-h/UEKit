@@ -167,6 +167,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetObjectField(TEXT("pie"), Pie);
 	}
+	if (Snapshot.IsValid())
+	{
+		Json->SetObjectField(TEXT("snapshot"), Snapshot);
+	}
 	if (Seed.IsSet())
 	{
 		Json->SetNumberField(TEXT("seed"), Seed.GetValue());
@@ -182,6 +186,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	if (UiLint.IsValid())
 	{
 		Json->SetObjectField(TEXT("uiLint"), UiLint);
+	}
+	if (Events.IsValid() && Events->Values.Num() > 0)
+	{
+		Json->SetObjectField(TEXT("events"), Events);
 	}
 	if (Environment.Num() > 0)
 	{

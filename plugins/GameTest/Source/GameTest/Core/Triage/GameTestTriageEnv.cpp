@@ -4,6 +4,7 @@
 
 #include "Core/GameTestJson.h"
 #include "Core/GameTestTypes.h"
+#include "Core/Pie/GameTestCodeFreshness.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -50,13 +51,22 @@ namespace GameTestTriageEnvImpl
 	bool Matches(const FGameTestTriageInput& In)
 	{
 		FString Kind;
-		return In.Message.StartsWith(TEXT("游戏被停止")) || HadEnvironmentTrouble(In.Record, Kind);
+		FString Stale;
+		// 2.15.0：开跑时源码比产物新（codeStale），跑的可能是旧代码，结论都不可信，先归环境
+		return In.Message.StartsWith(TEXT("游戏被停止")) || HadEnvironmentTrouble(In.Record, Kind) || GameTestCodeFreshness::GetRunStale(Stale);
 	}
 
 	void Fill(const FGameTestTriageInput& In, FGameTestTriageResult& Out)
 	{
 		FString Kind;
-		HadEnvironmentTrouble(In.Record, Kind);
+		FString Stale;
+		const bool bTrouble = HadEnvironmentTrouble(In.Record, Kind);
+		if (!bTrouble && !In.Message.StartsWith(TEXT("游戏被停止")) && GameTestCodeFreshness::GetRunStale(Stale))
+		{
+			Out.Why = FString::Printf(TEXT("开跑时 Lua 源码比游戏读的产物新（codeStale）：%s"), *Stale);
+			Out.Next = TEXT("先编译 Lua（项目的 Lua 编译工具），再重跑：pie.fresh=code 会自动重开游戏用上新代码。不要因为这次失败改脚本");
+			return;
+		}
 		Out.Why = Kind == TEXT("focusLost") ? TEXT("这一步执行期间编辑器失去了焦点（引擎降速、输入可能丢失）")
 			: TEXT("游戏中途被停止或重开了，不是脚本做的");
 		Out.Next = TEXT("环境问题，不是脚本写错：不要改脚本，直接重跑；反复失焦就在运行配置写 focus: hold，或跑测试时别切走窗口");

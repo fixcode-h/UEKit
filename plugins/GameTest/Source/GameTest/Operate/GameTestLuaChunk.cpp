@@ -59,12 +59,65 @@ end
 for __gtK, __gtV in pairs(__gtArgs) do __gtEnv[__gtK] = __gtV end
 local __gtMain, __gtErr = load(__gtSrc, __gtChunk, "t", __gtEnv)
 if not __gtMain then error(tostring(__gtErr), 0) end
+local function __gtTab(p)
+  local t = _G
+  for i = 1, #p do
+    if type(t) ~= "table" then return nil end
+    local ok, v = pcall(function() return t[p[i]] end)
+    if not ok then return nil end
+    t = v
+  end
+  if type(t) == "table" then return t end
+  return nil
+end
+local __gtSnap = {}
+-- 比对只为提示：表的 __pairs / __index 出错也不能让节点失败
+pcall(function()
+for _, __gtP in ipairs(__gtWatch) do
+  local __gtT = __gtTab(__gtP)
+  if __gtT then
+    local __gtKeys, __gtN = {}, 0
+    for __gtK, __gtV in pairs(__gtT) do
+      __gtKeys[__gtK] = __gtV
+      __gtN = __gtN + 1
+      if __gtN >= 20000 then break end
+    end
+    __gtSnap[#__gtSnap + 1] = { p = table.concat(__gtP, "."), t = __gtT, k = __gtKeys, full = __gtN < 20000 }
+  end
+end
+end)
 local __gtR = table.pack(__gtMain())
-if __gtR.n == 0 then return "null" end
-if __gtR.n == 1 then return __gtEnc(__gtR[1], 0) end
-local __gtAll = {}
-for __gtI = 1, __gtR.n do __gtAll[__gtI] = __gtEnc(__gtR[__gtI], 0) end
-return "[" .. table.concat(__gtAll, ",") .. "]"
+local function __gtTouched()
+  local out = {}
+  for _, s in ipairs(__gtSnap) do
+    if s.full then
+      local n = 0
+      for k, v in pairs(s.t) do
+        n = n + 1
+        if n > 20000 or #out >= 50 then break end
+        local old = s.k[k]
+        if old == nil then out[#out + 1] = { k = s.p .. "." .. tostring(k), op = "add" }
+        elseif old ~= v then out[#out + 1] = { k = s.p .. "." .. tostring(k), op = "set" } end
+      end
+      for k in pairs(s.k) do
+        if #out >= 50 then break end
+        if rawget(s.t, k) == nil then out[#out + 1] = { k = s.p .. "." .. tostring(k), op = "del" } end
+      end
+    end
+  end
+  return out
+end
+local __gtOut
+if __gtR.n == 0 then __gtOut = "null"
+elseif __gtR.n == 1 then __gtOut = __gtEnc(__gtR[1], 0)
+else
+  local __gtAll = {}
+  for __gtI = 1, __gtR.n do __gtAll[__gtI] = __gtEnc(__gtR[__gtI], 0) end
+  __gtOut = "[" .. table.concat(__gtAll, ",") .. "]"
+end
+local __gtTouchOk, __gtTouch = pcall(__gtTouched)
+if __gtTouchOk and #__gtTouch > 0 then return __gtOut, __gtEnc(__gtTouch, 0) end
+return __gtOut
 )LUA");
 
 	bool IsLuaName(const FString& InName)
@@ -166,8 +219,18 @@ FString GameTestLuaChunk::ToLuaLiteral(const TSharedPtr<FJsonValue>& InValue)
 	}
 }
 
-FString GameTestLuaChunk::BuildWrapper(const FString& InCode, const FString& InChunkName, const TMap<FString, TSharedPtr<FJsonValue>>& InArgs, const TSharedPtr<FJsonObject>& InLib)
+FString GameTestLuaChunk::BuildWrapper(const FString& InCode, const FString& InChunkName, const TMap<FString, TSharedPtr<FJsonValue>>& InArgs, const TSharedPtr<FJsonObject>& InLib, const TArray<TArray<FString>>& InWatch)
 {
+	TArray<FString> Watch;
+	for (const TArray<FString>& Table : InWatch)
+	{
+		TArray<FString> Keys;
+		for (const FString& Key : Table)
+		{
+			Keys.Add(QuoteLua(Key));
+		}
+		Watch.Add(TEXT("{ ") + FString::Join(Keys, TEXT(", ")) + TEXT(" }"));
+	}
 	TArray<FString> Args;
 	for (const auto& Pair : InArgs)
 	{
@@ -202,8 +265,8 @@ FString GameTestLuaChunk::BuildWrapper(const FString& InCode, const FString& InC
 		}
 	}
 	// 头几行把数据放进局部变量；用户代码由外壳 load，行号不受这几行影响
-	return FString::Printf(TEXT("local __gtSrc, __gtChunk = %s, %s\nlocal __gtArgs = { %s }\nlocal __gtLib = { %s }"),
-		*QuoteLua(InCode), *QuoteLua(InChunkName), *FString::Join(Args, TEXT(", ")), *FString::Join(Lib, TEXT(", ")))
+	return FString::Printf(TEXT("local __gtSrc, __gtChunk = %s, %s\nlocal __gtArgs = { %s }\nlocal __gtLib = { %s }\nlocal __gtWatch = { %s }"),
+		*QuoteLua(InCode), *QuoteLua(InChunkName), *FString::Join(Args, TEXT(", ")), *FString::Join(Lib, TEXT(", ")), *FString::Join(Watch, TEXT(", ")))
 		+ GameTestLuaChunkLocal::WrapperBody;
 }
 
@@ -229,4 +292,38 @@ FString GameTestLuaChunk::BuildFnCall(const FString& InName, const TSharedPtr<FJ
 		}
 	}
 	return FString::Printf(TEXT("return fn[%s](%s)"), *QuoteLua(InName), *FString::Join(Params, TEXT(", ")));
+}
+
+bool GameTestLuaChunk::ReadCode(const FJsonObject& InParams, FString& OutCode)
+{
+	OutCode.Reset();
+	const TSharedPtr<FJsonValue> Value = InParams.TryGetField(TEXT("code"));
+	if (!Value.IsValid())
+	{
+		return true;
+	}
+	// TryGetString 会把数字、布尔也转成字符串，这里只认真正的字符串
+	if (Value->Type == EJson::String)
+	{
+		OutCode = Value->AsString();
+		return true;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Lines = nullptr;
+	if (!Value->TryGetArray(Lines) || Lines == nullptr)
+	{
+		return false;
+	}
+	TArray<FString> Parts;
+	for (const TSharedPtr<FJsonValue>& Line : *Lines)
+	{
+		FString Text;
+		if (!Line.IsValid() || Line->Type != EJson::String || !Line->TryGetString(Text))
+		{
+			OutCode.Reset();
+			return false;
+		}
+		Parts.Add(Text);
+	}
+	OutCode = FString::Join(Parts, TEXT("\n"));
+	return true;
 }

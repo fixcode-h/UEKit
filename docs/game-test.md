@@ -117,7 +117,9 @@
 | `actor.get` | `class`, `tag`, `client`, `locallyControlled` | 主模块 | 在游戏世界里按 class 或 tag 找 actor（唯一命中），回报对象路径、位置、朝向与速度；多客户端会话可用 client（\"server\" 或 0 起序号）寻址世界、locallyControlled 区分本端与远端 |
 | `explore` | `in`, `clicks`, `seconds`, `intervalMs`, `seed`, `deny`, `defaultDeny`, `backKey`, `backWaitMs`, `depth`, `hitchMs`, `ignoreErrors`, `stopOnProblem`, `failOnProblem`, `saveAs` | 主模块 | 乱点冒烟：在界面里随机点此刻能点的控件，盯报错、卡死、返回键退不出，出问题给出复现步骤，见下面「乱点冒烟」 |
 | `net.compare` | `class`, `tag`, `from`, `to`, `tolerance` | 主模块 | 跨端一致性断言：同一玩家对应的 actor 在两端世界的位姿偏差不超过 tolerance（厘米）；from/to 各可给 client 与 locallyControlled（缺省 from=server、to=client0）；给 timeoutMs 则跨帧等到一致 |
-| `events.watch` | `obj`, `events`, `log`, `as` | 主模块 | 从这一步开始记对象上的多播委托触发、日志里出现的文字，`@events.<as>` 读次数和顺序（见 game-test-script.md 4.5）；run 结束自动解绑 |
+| `events.watch` | `obj`, `events`, `log`, `track`, `luaFn`, `as`, `keep`, `contract` | 主模块 | 开一卷事件录像带：从这一步起按顺序记委托（带参数）、日志（可按 `键=值` 拆字段）、值的变化、Lua 函数调用，之后从录像带里找，等待开始前发生的也算（见 game-test-script.md 4.5）；run 结束解绑、整卷写 `events/<as>.jsonl` |
+| `events.wait` | `watch`, `name`, `match`, `seq`, `from`, `consume`, `saveAs` | 主模块 | 从录像带里等事件：`name` + `match`（`@e.data.<字段>`）或 `seq`（按顺序的几件事）；`from` 默认按游标，已经记下的马上成功，不稳住；回包 `matched`、`earlyMs` |
+| `events.expect` | `watch`, `seq`, `none`, `count`, `from` | 主模块 | 断言录像带里发生过什么（不等待）：`seq` 按顺序发生过、`none` 没发生过、`count` 发生了几次；`from` 默认整卷 |
 | `shot.match` | `baseline`, `tolerance`, `ignore`, `waitMs`, `update` | 主模块 | 比图断言：截游戏视口（给 target 只截那个控件）和本机基线比，差异块比例超过 `tolerance`（默认 0.02）就失败；没有基线时这次的画面存成基线、记警告不算失败，见下面「比图」 |
 | `perf.watch` | `as`, `stats`, `hitchMs` | 主模块 | 从这一步起记帧时间、游戏 / 渲染线程时间、内存（断点和调试暂停的帧不算），`@perf.<as>` 读摘要，见下面「性能」 |
 | `perf.check` | `as`, `limits`, `minFrames` | 主模块 | 性能断言：`perf.watch` 的摘要逐项和 `limits`（指标 → 上限）比，见下面「性能」 |
@@ -362,14 +364,15 @@
 
 - **自动判断**：没写 `pie` 时，脚本里（任何一段、块里也算）出现 `pie.start` 或 `level.load` 视为 `manual`（旧脚本和录制的脚本照旧），只有 `editor.*`（和 `mark`）视为 `none`。被 `call` 的子脚本不展开看，库脚本自己开 PIE 的在主脚本写 `"pie": "manual"`。报告的 `pie` 写这次的计划和原因（`{mode, why, map, fresh, result, restartWhy?, ms?}`）。
 - **地图**：`pie.map` → 运行参数 `map`（`gt.run params`，或脚本 `params.map` 的默认值）→ 编辑器当前关卡。`map` 可以写包路径或短名。
-- **`fresh`**：PIE 已经在跑时什么情况下重开。`code`（默认）= 面板编译 Lua、导表后调 `gt.artifacts` 记下的产物时间比这次 PIE 开始时间新就重开；`always` 每次重开；`never` 有就用。
+- **`fresh`**：PIE 已经在跑时什么情况下重开。`code`（默认）= 产物比这次 PIE 开始时间新就重开，产物时间有两个来源，谁先发现都算：① 面板编译 Lua、导表后（包括 Agent 直接跑绑成「Lua 编译」的项目工具）调 `gt.artifacts` 记下的时间；② 运行配置 `codeDirs` 里的目录（游戏真正读的产物，如 `Content/ScriptBytecode`）里最新文件的修改时间（2.15.0，项目自己的编译工具不通知 GameTest 时兜底）。`always` 每次重开；`never` 有就用。
+- **源码比产物新（`codeStale`，2.15.0）**：运行配置同时写了 `sourceDirs`（源码目录，如 `Content/Script`）和 `codeDirs` 时，每次开跑比较两边最新的文件：源码新超过 2 秒（改了还没编译）就在报告 `environment` 记一条 `codeStale`（`note` 写哪个文件、新多少秒），日志里一条警告；这次 run 失败的步骤分诊归到 `env`，`next` 提示「先编译 Lua 再重跑」。只提醒、不拦：有的改动确实不影响这份测试。
 - **`readyWhen`**：项目自己的就绪信号（统一条件，和 `wait until=cond` 的 `cond` 一样），没写只等全部世界可玩。
 - **库脚本的 `readyWhen`**：被 `call` 的库脚本顶层写 `"pie": {"readyWhen": {…}}`，call 进去后、跑它的 setup 之前先等这个条件成立（用库脚本自己的作用域，超时和失败同 `wait`）。「进地图并等就绪」这类公共库把自己要的就绪条件写在库里，调用方不用再抄一遍。库脚本 `pie` 里的其他字段对 call 不起作用。
 - **项目默认**：`_settings.json` 的 `pie: {map, window, fresh, readyWhen}`，脚本没写的字段用它（运行配置里不能写 `mode`）。
 
 **PIE 停了，run 跟着停**：run 进行中 PIE 结束了，而正在执行的不是 `pie.start` / `pie.stop` / `pie.ensure` / `level.load`（也就是不是脚本自己停的），GameTest 在下一帧中止这次 run：当前步记失败「游戏被停止：…」，余下步骤跳过，**收尾段不跑**（它要的世界已经没了），结论 `outcome: "aborted"`、`abortedReason` 写原因。`aborted` 和 `blocked` 一样不算测试失败（`succeeded` 仍是 false），重跑就好。批量运行中整批停（不然下一份又把游戏开起来）。`pie: "none"` 的 run 不中止。
 
-**环境事件**：run 期间 PIE 开始 / 结束、编辑器整个失焦 / 回焦都记进报告的 `environment`（`[{kind, atMs, step?, note?}]`，`kind` = `pieStarted` / `pieEnded` / `focusLost` / `focusBack` / `focusPulled` / `aborted`，最多 100 条），也挂到当时那一步的 `payload.environment`。有的项目在应用失活时自己退出玩法，失败步骤上看到 `focusLost` 就知道是环境问题。运行配置 `focus: "hold"` 时失焦 1 秒后把游戏视口所在的窗口拉回前台（系统不让抢前台时只记一笔）。
+**环境事件**：run 期间 PIE 开始 / 结束、编辑器整个失焦 / 回焦都记进报告的 `environment`（`[{kind, atMs, step?, note?}]`，`kind` = `pieStarted` / `pieEnded` / `focusLost` / `focusBack` / `focusPulled` / `aborted` / `artifacts` / `codeStale`，最多 100 条），也挂到当时那一步的 `payload.environment`。有的项目在应用失活时自己退出玩法，失败步骤上看到 `focusLost` 就知道是环境问题。运行配置 `focus: "hold"` 时失焦 1 秒后把游戏视口所在的窗口拉回前台（系统不让抢前台时只记一笔）。
 
 **步骤期间的报错**：每步结束时比一下这一步执行期间新出的错误日志和 Lua 报错，有就写进 `payload.scriptErrors`（`{log, lua, last}`），步骤照常；运行配置 `scriptErrors: "fail"` 时这一步判失败。
 
@@ -406,6 +409,8 @@
 `pieWindow`是 `pie.start` 没写 `window` 时 PIE 开在哪：`viewport`（默认，选中的视口）或 `new`（独立窗口）。
 
 `pie`是项目默认的 PIE 设置 `{map, window, fresh, readyWhen}`，`scriptErrors`是步骤期间出现报错怎么算：`warn`（默认，只记进 `payload.scriptErrors`）/ `fail`；`focus`是编辑器被切到后台怎么办：`record`（默认，只记环境事件）/ `hold`（拉回前台）。见「自动管 PIE」。
+
+`codeDirs` / `sourceDirs`（2.15.0，相对项目根的目录数组，各最多 8 个）：`codeDirs` 是游戏真正读的代码产物（UnLua 项目常见 `["Content/ScriptBytecode", "Content/ScriptConversion"]`），`fresh=code` 时据它判断要不要重开 PIE；`sourceDirs` 是源码（`["Content/Script"]`），和 `codeDirs` 比出 `codeStale`。写了 `sourceDirs` 就要写 `codeDirs`。目录很大时最多扫 10 万个文件。
 
 `overlay`（默认 `true`）：跑测试时在游戏视口最上层标出每一步操作的控件和点在哪，给人对着画面核对「点的是不是我想点的那个」——控件描框（做着是黄、成功绿、失败红），框上一块标签写「第 N 步 · 步骤名称」、控件名（类）、找它用的规则（选择器或对象引用）；点击位置画一个十字圈加一圈扩散的波纹，旁边小字写怎么点的（真实鼠标 / 虚拟鼠标 / 代码点击，代码点击画在要点的那一点上，只是示意）。视口中上方一条横幅显示正在执行哪一步：场景名、「第 N 步 · 步骤名称」、步骤说明（`note`，没写时是找控件的规则），左边颜色表示做着 / 成功 / 失败。不接输入、不改控件；最后一步后留 2.5 秒淡出，停止时立刻撤掉；截证据图时不画（截图另有自己的标注）。写 `false` 不画。
 
@@ -547,6 +552,8 @@
 
 同一时间只跑一个 run（批量运行也是一个接一个）。每次 run 的报告和截图在 `Saved/GameTest/<名字>-<时间>/`（`report.json`、`*.png`）。
 
+**脚本快照**（2.15.0）：从场景文件跑时，开跑那一刻把场景、被 `call` 的子脚本、`_settings.json` 原样拷进 run 目录的 `scenario/`（保持相对场景根的路径），报告的 `snapshot` 记 `{dir（快照目录，相对项目根）, files: [{path, sha1, bytes}], skipped?}`。场景常放在版本管理外，没有历史版本：要核对「这次跑的是哪一版」「改前改后严格度有没有降」时直接看快照，`sha1` 相同就是同一版。单个文件超过 1 MB、超过 64 个文件的不拷（记在 `skipped`）；临时步骤（`gt.step`、`gt.run steps`）没有文件，不存。
+
 ### 失败证据
 
 一步失败（取消不算）时自动留下这些东西，写进这次 run 产物目录的 `failures/step-<第几步>/`，报告里那一步的 `payload.evidence` 只记路径（相对项目根）：
@@ -569,10 +576,11 @@
 
 | 类别 | 意思 | 一般怎么办 |
 | --- | --- | --- |
-| `env` | 环境：游戏被停、编辑器失焦、PIE 不是脚本停的 | 不改脚本，重跑或 `focus: hold` |
+| `env` | 环境：游戏被停、编辑器失焦、PIE 不是脚本停的、开跑时源码比产物新（`codeStale`） | 不改脚本，重跑或 `focus: hold`；`codeStale` 先编译 Lua |
 | `crash` | 崩溃、Ensure、Assertion、Fatal 出现在这一步期间 | 看日志里的调用栈，是游戏的问题 |
 | `script` | 脚本自己写错：Lua 报错、表达式 / 参数不对、调用不存在的接口 | 改脚本这一步的写法 |
 | `locate` | 找不到对象或控件（`ref_*`、`part_missing`、选择器找不到） | 看候选，套用推荐引用 |
+| `missed_transient` | 要等的状态出现过，只是在等待没看着的时候：`events.wait` 要的事件在 `from` 之前就记下了（被前面的等待吃掉 / `from` 定晚了），或 `wait` / `obj.wait` / `assert` 等的值前 5 秒内在录像带的 `track` 里出现过又变走了（2.15.0） | 不要加大 `timeoutMs`：改成 `events.wait`（触发前先 `events.watch`），或 `from: "step:<id>"` / `consume: false`；要在出现时马上操作用守护 `on` |
 | `value` | 找到了，但值不对（判断不成立） | 看 `value` 里的实际值：是游戏的 bug 还是期望写错 |
 | `timeout` | 等待超时 | 加长等待或换等待条件 |
 

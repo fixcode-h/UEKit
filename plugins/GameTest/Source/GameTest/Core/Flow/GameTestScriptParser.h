@@ -11,6 +11,11 @@ class FGameTestDiagSink;
 class FJsonObject;
 class FJsonValue;
 
+namespace GameTestEventContract
+{
+	class FScope;
+}
+
 /**
  * 场景 v3 的读取和校验（协议第 1、2 节）：一次把整棵树解析好，执行时不再看 JSON 写法。
  *
@@ -58,6 +63,9 @@ public:
 
 	const FGameTestScriptOptions& GetOptions() const { return Options; }
 
+	/** 到目前为止加载过的 call 子脚本（相对场景根，加载顺序；找不到的不算）。 */
+	TArray<FString> GetCalledPaths() const;
+
 	/** 当前脚本里已知的变量（表达式检查用）。 */
 	FGameTestExprScope MakeExprScope() const;
 
@@ -77,6 +85,8 @@ private:
 	void CheckLeafRefs(const FJsonObject& InJson);
 	/** target / toTarget / obj / prop / how（docs/game-test-ref.md）：引用写法、objects 名字、判断项、关闭方式。 */
 	void CheckLeafObjects(const FJsonObject& InJson, FName InAction);
+	/** events.*（2.15.0）：来源写法、要找的事件、事件契约（_events.json）里有没有这个名字。 */
+	void CheckLeafEvents(const FJsonObject& InJson, FName InAction);
 
 	/** 一份脚本的解析状态（解析 call 的子脚本时压栈）。 */
 	struct FScriptState
@@ -88,6 +98,8 @@ private:
 		/** `objects` 段的名字（对象引用写名字时查在不在）；bHasObjects 是这份脚本有头（读过 objects 段）。 */
 		TSet<FString> Objects;
 		bool bHasObjects = false;
+		/** events.watch 的 as → 契约（2.15.0），events.wait 查事件名用；第一次碰到事件动作时建。 */
+		TSharedPtr<GameTestEventContract::FScope> EventContracts;
 	};
 
 	FScriptState& State() { return States.Last(); }

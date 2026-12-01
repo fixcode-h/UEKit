@@ -14,7 +14,9 @@
 #include "Core/GameTestRunConfig.h"
 #include "Core/GameTestScenario.h"
 #include "Core/GameTestWorld.h"
+#include "Core/Pie/GameTestCodeFreshness.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/Run/GameTestRunSnapshot.h"
 #include "Editor/GameTestEditorApi.h"
 #include "Core/GameTestHistory.h"
 #include "Core/GameTestHooks.h"
@@ -315,6 +317,8 @@ TSharedPtr<FGameTestScript> UGameTestSubsystem::BuildScript(const FGameTestScena
 		}
 	}
 
+	Script->CalledPaths = Parser.GetCalledPaths();
+
 	if (Sink.HasErrors())
 	{
 		TArray<FString> Lines;
@@ -385,6 +389,8 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	Request.ScriptOptions = RunConfig.ScriptOptions;
 	Request.Guards = RunConfig.ParsedGuards;
 	Request.Pie = PiePlan;
+	// 2.15.0：开跑那一刻的场景、被 call 的子脚本、运行配置拷进 run 目录（版本管理外的场景也留得下这次跑的是哪一版）
+	Request.Snapshot = GameTestRunSnapshot::Save(Request.ScenarioRoot, InRun.Scenario, Script->CalledPaths, OutputDir);
 	Request.bFailOnScriptErrors = RunConfig.ScriptErrors == TEXT("fail");
 	// 失败前回放（2.13.0）和第几次跑（rerunOnFail 自动重跑时 > 1）
 	Request.bReplay = RunConfig.bReplay;
@@ -494,6 +500,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 			// 不清的话，run 外单独发的鼠标事件会落在上一次 run 最后点的地方。
 			GameTestInput::SetVirtualCursor(/*bInVirtual=*/true);
 			GameTestHooks::OnRunFinished().Broadcast();
+			GameTestCodeFreshness::ClearRunStale();
 			WriteReportFile(InReport, OutputDir);
 			// 历史里记下产物目录（相对项目根）：面板据此找截图和 report.json。
 			const FString OutputRelative = GameTestShot::ToProjectRelative(OutputDir);
@@ -540,6 +547,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	}
 
 	CurrentRunId = OutRunId;
+	NoteCodeFreshness(RunConfig);
 
 	// 立刻推进一次：同步步骤不需要等下一帧，调用方一次调用就能拿到结果。
 	Runner->Tick(GameTestClock::Now());
@@ -1001,6 +1009,18 @@ TSharedPtr<FJsonObject> UGameTestSubsystem::BuildRunJson(const FString& InRunId)
 	Json->SetBoolField(TEXT("ok"), true);
 	Json->SetObjectField(TEXT("report"), Report);
 	return Json;
+}
+
+void UGameTestSubsystem::NoteCodeFreshness(const FGameTestRunConfig& InConfig)
+{
+	// 2.15.0（O11）：源码比游戏读的产物新 = 改了还没编译，跑的是旧代码。只提醒、不拦：
+	// 报告 environment 记一条 codeStale，失败步骤的分诊据此归到 env（GameTestTriageEnv）
+	FString Stale;
+	if (GameTestCodeFreshness::CheckAtRunStart(InConfig.CodeDirs, InConfig.SourceDirs, Stale))
+	{
+		UE_LOG(LogGameTest, Warning, TEXT("%s"), *Stale);
+		NoteEnvironment(TEXT("codeStale"), Stale);
+	}
 }
 
 void UGameTestSubsystem::NoteEnvironment(const FString& InKind, const FString& InNote)
