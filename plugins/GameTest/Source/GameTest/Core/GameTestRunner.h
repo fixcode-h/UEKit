@@ -295,6 +295,8 @@ private:
 
 	/** 把这一步解析到的目标记进「刚碰过的控件」（没有目标就清掉）。 */
 	void RecordTouch(const FGameTestStepContext& InContext);
+	/** 这一步还没记到控件（界面在等着出来）时补解析一次目标，找到就记下，画面上才框得出来。 */
+	void ProbeTouch();
 
 	void FinishRun();
 	/** 报告的 outcome / blockedStep / blockedReason（2.8.0）。 */
