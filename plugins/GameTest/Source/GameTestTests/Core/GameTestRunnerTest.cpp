@@ -54,6 +54,34 @@ namespace
 			TEXT(R"({"action":"wait","until":"pieReady","timeoutMs":%d})"), InTimeoutMs), InIndex);
 	}
 
+	/**
+	 * 测步间隔时把 `mark` 临时当成「看得见的动作」（2.15.0 起步间隔只停在看得见的动作后面）：
+	 * 真正看得见的 click、key 要游戏世界，无 PIE 的自动化进程里跑不成功。析构时还原登记。
+	 */
+	struct FMarkVisibleScope
+	{
+		TOptional<FGameTestActionInfo> Saved;
+
+		FMarkVisibleScope()
+		{
+			if (const FGameTestActionInfo* Info = GameTestActions::Find(TEXT("mark")))
+			{
+				Saved = *Info;
+				FGameTestActionInfo Visible = *Info;
+				Visible.bVisible = true;
+				GameTestActions::Register(Visible);
+			}
+		}
+
+		~FMarkVisibleScope()
+		{
+			if (Saved.IsSet())
+			{
+				GameTestActions::Register(Saved.GetValue());
+			}
+		}
+	};
+
 	FGameTestRunRequest MakeRequest(TArray<FGameTestStep> InSteps)
 	{
 		FGameTestRunRequest Request;
@@ -190,6 +218,7 @@ TEST_CLASS_WITH_FLAGS(GameTestRunnerTest, "GameTest.Runner",
 	 */
 	TEST_METHOD(Tick_HonoursStepDelayBetweenSteps)
 	{
+		FMarkVisibleScope VisibleMark;
 		FGameTestRunner Runner;
 		FGameTestRuntimeState RuntimeState;
 		FString Error;
@@ -214,6 +243,30 @@ TEST_CLASS_WITH_FLAGS(GameTestRunnerTest, "GameTest.Runner",
 		const FGameTestReport& Report = Runner.GetReport();
 		ASSERT_THAT(IsTrue(Report.Steps.Num() == 3, RunnerDescribeReport(Report)));
 		ASSERT_THAT(IsTrue(Report.bSucceeded, RunnerDescribeReport(Report)));
+		// 时间拆分：第 2 步起步前因为步间隔等了 1000ms，记进 timing.delayMs
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(Report.Steps[1].DelayMs, 1000.0, 1.0),
+			FString::Printf(TEXT("第 2 步的 delayMs 应为 1000，实际 %.0f"), Report.Steps[1].DelayMs)));
+	}
+
+	/**
+	 * 步间隔只停在看得见的动作后面（2.15.0）：mark、set 变量、lua 这类逻辑步骤之后不停，
+	 * 间隔 1000ms 时三步逻辑步骤一帧跑完（碰杯测试一个回合 6–8 个逻辑步骤光等就 6–8 秒）。
+	 */
+	TEST_METHOD(Tick_LogicStepsSkipStepDelay)
+	{
+		FGameTestRunner Runner;
+		FGameTestRuntimeState RuntimeState;
+		FString Error;
+
+		FGameTestRunRequest Request = MakeRequest({ MakeMarkStep(0), MakeMarkStep(1), MakeMarkStep(2) });
+		Request.StepDelayMs = 1000;
+		ASSERT_THAT(IsTrue(Runner.StartRun(Request, RuntimeState, nullptr, Error), *Error));
+
+		Runner.Tick(0.0);
+		const FGameTestReport& Report = Runner.GetReport();
+		ASSERT_THAT(IsTrue(Report.Steps.Num() == 3, RunnerDescribeReport(Report)));
+		ASSERT_THAT(IsTrue(Report.bSucceeded, RunnerDescribeReport(Report)));
+		ASSERT_THAT(IsTrue(Report.Steps[1].DelayMs < 1.0, TEXT("逻辑步骤之后不该记步间隔")));
 	}
 
 	/**
@@ -356,6 +409,7 @@ TEST_CLASS_WITH_FLAGS(GameTestRunnerTest, "GameTest.Runner",
 	 */
 	TEST_METHOD(Cancel_BetweenStepsSkipsRemainingWithoutDuplicating)
 	{
+		FMarkVisibleScope VisibleMark;
 		FGameTestRunner Runner;
 		FGameTestRuntimeState RuntimeState;
 		FString Error;

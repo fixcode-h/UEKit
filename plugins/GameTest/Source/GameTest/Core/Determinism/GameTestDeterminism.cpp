@@ -91,6 +91,34 @@ namespace GameTestDeterminismImpl
 		}
 	}
 
+	/** 换了缩放（块上的 timeScale）：所有游戏世界马上设成新值，没记过原值的先记下，收尾照常还原。 */
+	void ApplyTimeScaleToAllWorlds()
+	{
+		if (GEngine == nullptr)
+		{
+			return;
+		}
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			if (World == nullptr || World->bIsTearingDown || (Context.WorldType != EWorldType::PIE && Context.WorldType != EWorldType::Game))
+			{
+				continue;
+			}
+			AWorldSettings* Settings = World->GetWorldSettings();
+			if (Settings == nullptr)
+			{
+				continue;
+			}
+			const bool bSeen = GDeterminismOriginals.ContainsByPredicate([World](const TPair<TWeakObjectPtr<UWorld>, float>& InPair) { return InPair.Key.Get() == World; });
+			if (!bSeen)
+			{
+				GDeterminismOriginals.Emplace(World, Settings->TimeDilation);
+			}
+			UGameplayStatics::SetGlobalTimeDilation(World, GDeterminismTimeScale);
+		}
+	}
+
 	/** run 观察者：开始时挂缩放、每帧给新世界设上、结束时还原并把种子和缩放写进报告。 */
 	class FDeterminismObserver final : public IGameTestRunObserver
 	{
@@ -127,6 +155,20 @@ namespace GameTestDeterminismImpl
 		bool bSeedFixed = false;
 		float RunTimeScale = 1.0f;
 	};
+}
+
+float GameTestDeterminism::SetBlockTimeScale(float InScale)
+{
+	const float Previous = GDeterminismTimeScale;
+	GDeterminismTimeScale = FMath::Clamp(InScale, MinTimeScale, MaxTimeScale);
+	GameTestDeterminismImpl::ApplyTimeScaleToAllWorlds();
+	return Previous;
+}
+
+void GameTestDeterminism::RestoreBlockTimeScale(float InPrevious)
+{
+	GDeterminismTimeScale = FMath::Clamp(InPrevious, MinTimeScale, MaxTimeScale);
+	GameTestDeterminismImpl::ApplyTimeScaleToAllWorlds();
 }
 
 namespace GameTestBuiltin

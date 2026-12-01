@@ -30,6 +30,8 @@ namespace
 	{
 	public:
 		virtual FName GetKey() const override { return TEXT("value"); }
+		/** 读代码里的值，不是界面：没写 settleMs 时不稳住（2.15.0） */
+		virtual bool SettlesByDefault() const override { return false; }
 		virtual FString GetSummary() const override { return TEXT("代码变量、脚本变量或返回值和期望比较"); }
 
 		virtual bool Matches(const FJsonObject& InJson) const override

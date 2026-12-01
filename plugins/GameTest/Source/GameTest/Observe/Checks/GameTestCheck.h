@@ -68,6 +68,12 @@ public:
 	/** 判断此刻成不成立。在只读状态下调用（框架打开 FReadOnlyScope）。不等待、不稳住。 */
 	virtual void Evaluate(const FJsonObject& InJson, FGameTestFlowContext& InContext, FGameTestCheckResult& OutResult) const = 0;
 
+	/**
+	 * 条件没写 settleMs 时要不要按运行配置的默认值稳住（2.15.0）。界面判断（对象属性、onScreen）要：界面数据可能晚一两帧才刷上来；
+	 * 读代码里的值（value / expr / api）不要：值就是值，稳住只会让 if、loop、wait 每次白等 300 ms（碰杯测试里 2 秒的窗口因此错过）。
+	 */
+	virtual bool SettlesByDefault() const { return true; }
+
 	/** 是不是反面判断（只在所在的屏在屏上时才算数）。 */
 	virtual bool IsNegative(const FJsonObject& InJson) const { return false; }
 
