@@ -126,7 +126,7 @@ namespace GameTestLuaGlobalsLocal
 		return InAt;
 	}
 
-	FString ReadName(const FString& InText, int32& InOutAt)
+	FString ReadIdent(const FString& InText, int32& InOutAt)
 	{
 		const int32 Start = InOutAt;
 		while (InOutAt < InText.Len() && IsNameChar(InText[InOutAt]))
@@ -177,7 +177,7 @@ namespace GameTestLuaGlobalsLocal
 				At = SkipSpaces(InText, At);
 				if (At < InText.Len() && IsNameStart(InText[At]))
 				{
-					const FString Name = ReadName(InText, At);
+					const FString Name = ReadIdent(InText, At);
 					if (Name == TEXT("function") || Name == TEXT("in"))
 					{
 						return;
@@ -207,15 +207,15 @@ namespace GameTestLuaGlobalsLocal
 				++At;
 				continue;
 			}
-			const FString Word = ReadName(InText, At);
+			const FString Word = ReadIdent(InText, At);
 			if (Word == TEXT("local"))
 			{
 				int32 Next = SkipSpaces(InText, At);
 				int32 Peek = Next;
-				if (ReadName(InText, Peek) == TEXT("function"))
+				if (ReadIdent(InText, Peek) == TEXT("function"))
 				{
 					Peek = SkipSpaces(InText, Peek);
-					Locals.Add(ReadName(InText, Peek));
+					Locals.Add(ReadIdent(InText, Peek));
 					continue;
 				}
 				ReadList(Next);
@@ -295,7 +295,7 @@ TArray<FGameTestLuaGlobalWrite> GameTestLuaGlobals::Scan(const FString& InCode, 
 		}
 		const int32 Start = At;
 		const TCHAR Before = PrevChar(Text, Start);
-		const FString Root = ReadName(Text, At);
+		const FString Root = ReadIdent(Text, At);
 		// 别人的字段（a.b 里的 b）、方法名、局部声明都不是根；`function A.B.C()` 等于 `A.B.C = function`，照样算
 		const FString Word = PrevWord(Text, Start);
 		const bool bFuncDecl = Word == TEXT("function");
@@ -312,7 +312,7 @@ TArray<FGameTestLuaGlobalWrite> GameTestLuaGlobals::Scan(const FString& InCode, 
 			if (Next < Text.Len() && Text[Next] == TEXT('.') && Next + 1 < Text.Len() && Text[Next + 1] != TEXT('.'))
 			{
 				int32 NameAt = SkipSpaces(Text, Next + 1);
-				const FString Name = ReadName(Text, NameAt);
+				const FString Name = ReadIdent(Text, NameAt);
 				if (Name.IsEmpty())
 				{
 					break;
@@ -348,7 +348,7 @@ TArray<FGameTestLuaGlobalWrite> GameTestLuaGlobals::Scan(const FString& InCode, 
 		{
 			// function A.B:Method()：写的是 A.B.Method
 			int32 NameAt = SkipSpaces(Text, Eq + 1);
-			const FString Method = ReadName(Text, NameAt);
+			const FString Method = ReadIdent(Text, NameAt);
 			if (!Method.IsEmpty())
 			{
 				Segments.Add(Method);
