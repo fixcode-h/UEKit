@@ -244,10 +244,28 @@ namespace
 		};
 	}
 
+	/**
+	 * 主模块里「看得见」的动作（2.15.0，FGameTestActionInfo::bVisible）：做完界面或画面会变，步间隔停在它们后面让人看清。
+	 * 可选模块的动作在它们自己登记时标。
+	 */
+	TArray<FGameTestActionInfo> MarkVisibleBuiltins(TArray<FGameTestActionInfo> InActions)
+	{
+		static const TSet<FName> Visible = {
+			FName(TEXT("click")), FName(TEXT("drag")), FName(TEXT("wheel")), FName(TEXT("type")), FName(TEXT("select")), FName(TEXT("scroll")), FName(TEXT("set")), FName(TEXT("key")),
+			FName(TEXT("input.cursor")), FName(TEXT("move")), FName(TEXT("explore")), FName(TEXT("widget.add")), FName(TEXT("widget.remove")), FName(TEXT("obj.close")),
+			FName(TEXT("pie.start")), FName(TEXT("pie.stop")), FName(TEXT("pie.ensure")), FName(TEXT("level.load")),
+		};
+		for (FGameTestActionInfo& Info : InActions)
+		{
+			Info.bVisible = Visible.Contains(Info.Name);
+		}
+		return InActions;
+	}
+
 	/** 登记表本体：第一次用到时装入主模块的动作，之后可选模块往里加。 */
 	TArray<FGameTestActionInfo>& GetRegistry()
 	{
-		static TArray<FGameTestActionInfo> Registry = MakeBuiltinActions();
+		static TArray<FGameTestActionInfo> Registry = MarkVisibleBuiltins(MakeBuiltinActions());
 		// 主模块里按「一种一个文件」登记的动作（2.13.0 起：比图、性能、界面检查）：实现和说明写在各自的文件里，
 		// 这里只在第一次取表时叫一遍。先置位再登记：Register 会回头取这张表
 		static bool bFileActionsRegistered = false;
@@ -323,6 +341,12 @@ const TArray<FString>& GameTestActions::GetCommonParams()
 		TEXT("todo"),
 	};
 	return Common;
+}
+
+bool GameTestActions::IsVisible(FName InAction)
+{
+	const FGameTestActionInfo* Info = Find(InAction);
+	return Info != nullptr && Info->bVisible;
 }
 
 const FGameTestActionInfo* GameTestActions::Find(FName InAction)
@@ -521,6 +545,11 @@ TSharedPtr<FJsonObject> GameTestActions::DescribeAll()
 		Action->SetBoolField(TEXT("editorOnly"), Info.bEditorOnly);
 		Action->SetStringField(TEXT("summary"), Info.Summary);
 		Action->SetStringField(TEXT("module"), Info.Module);
+		if (Info.bVisible)
+		{
+			// 步间隔只停在这些动作后面（2.15.0）：面板画布、Agent 写脚本时据此知道哪些步骤之后会停
+			Action->SetBoolField(TEXT("visible"), true);
+		}
 
 		TArray<FString> Params;
 		AppendParams(Info.Params, Params);

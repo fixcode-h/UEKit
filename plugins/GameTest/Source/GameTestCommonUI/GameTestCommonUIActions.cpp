@@ -167,10 +167,10 @@ void GameTestCommonUIActions::Register()
 {
 	GameTestActions::Register({ TEXT("stack.push"), TEXT("class"), true, false,
 		TEXT("把可激活控件类推进 CommonUI 层级容器，并等它成为当前界面（Queue 类容器只等进入列表）"),
-		&HandleStackPush, TEXT("GameTestCommonUI") });
+		&HandleStackPush, TEXT("GameTestCommonUI"), /*bVisible=*/true });
 	GameTestActions::Register({ TEXT("stack.pop"), TEXT(""), true, false,
 		TEXT("弹出 CommonUI 层级容器的当前界面，并等它回落到上一个（空栈弹出是失败）"),
-		&HandleStackPop, TEXT("GameTestCommonUI") });
+		&HandleStackPop, TEXT("GameTestCommonUI"), /*bVisible=*/true });
 }
 
 void GameTestCommonUIActions::Unregister()

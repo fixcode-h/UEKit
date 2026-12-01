@@ -169,6 +169,8 @@ private:
 		TSharedPtr<FJsonObject> Payload;
 		FString PendingMessage;
 		bool bNeedTick = true;
+		/** 块上写了 timeScale（2.15.0）：进块前的时间缩放，出块换回去；0 = 这一块没改。 */
+		float PrevTimeScale = 0.0f;
 		//~ Guard
 		TSharedPtr<FGameTestGuardDef> Guard;
 		/** 守护打断了一个叶子：处理完按 after 处理它（重做时把那串的下标退回去）。 */

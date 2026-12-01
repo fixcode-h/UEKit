@@ -322,6 +322,17 @@ private:
 	/** 下一步最早能开始的时刻（`StepDelayMs`）；只在"上一步成功且还有下一步"时被推后。 */
 	double NextStepNotBefore = 0.0;
 
+	/**
+	 * 每步时间拆分（2.15.0，报告 timing）：上一个叶子结束的时刻、步间隔和 UI 间隔各自推到的时刻。
+	 * 开下一步时用它们算这一步起步前因为哪种间隔等了多久。
+	 */
+	double LastLeafEndedAt = -1.0;
+	double DelayNotBefore = 0.0;
+	double UiGapNotBefore = 0.0;
+
+	/** 开步时算这一步起步前等了多久（步间隔 / UI 间隔），写进 CurrentRecord。 */
+	void StampWaitBeforeStart(double InNowSeconds);
+
 	/** 本次 run 的起跑时刻（`GameTestClock::Now()`），用来算报告的墙钟耗时。 */
 	double StartedAtSeconds = 0.0;
 

@@ -4,6 +4,7 @@
 #include "Core/GameTestHandlerShared.h"
 #include "Core/GameTestAction.h"
 
+#include "Core/Determinism/GameTestDeterminism.h"
 #include "Core/Flow/GameTestLeafRefs.h"
 #include "Core/Flow/GameTestStepVars.h"
 #include "Core/GameTestLogTap.h"
@@ -444,6 +445,11 @@ void FGameTestFlow::EnterBlock(const FGameTestNode& InNode, int32 InAttempt, dou
 	Frame.ErrorSeq = Context->LogTap ? Context->LogTap->GetErrorSeq() : 0;
 	Frame.LuaErrorSeq = GameTestLuaBridge::ErrorSeq();
 	Frame.bNeedTick = true;
+	if (InNode.TimeScale > 0.0f)
+	{
+		// 块上的 timeScale（2.15.0）：进块换、出块（做完、失败、被信号穿过、取消）在 LeaveBlock 里换回
+		Frame.PrevTimeScale = GameTestDeterminism::SetBlockTimeScale(InNode.TimeScale);
+	}
 	Frames.Add(MoveTemp(Frame));
 	Emit(TEXT("enter"), &InNode);
 }
@@ -536,6 +542,16 @@ void FGameTestFlow::LeaveBlock(int32 InFrame, EGameTestStepStatus InStatus, cons
 	Frames.RemoveAt(InFrame);
 	const FGameTestNode& Node = *Frame.Node;
 	Node.Block->Leave(Node, *Frame.State, *Context);
+	if (Frame.PrevTimeScale > 0.0f)
+	{
+		GameTestDeterminism::RestoreBlockTimeScale(Frame.PrevTimeScale);
+		// 报告记下这一块按什么时间缩放跑的：看结果时知道这段是放慢 / 加快过的
+		if (!Frame.Payload.IsValid())
+		{
+			Frame.Payload = MakeShared<FJsonObject>();
+		}
+		Frame.Payload->SetNumberField(TEXT("timeScale"), Node.TimeScale);
+	}
 	if (Frame.Attempt > 0)
 	{
 		if (!Frame.Payload.IsValid())

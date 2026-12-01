@@ -28,6 +28,11 @@ struct FGameTestActionInfo
 
 	/** 提供它的模块（`GameTest`、`GameTestCommonUI`……），进动作清单，面板据此分组。 */
 	const TCHAR* Module = TEXT("GameTest");
+	/**
+	 * 看得见的动作（2.15.0）：做完界面或画面会变（点、输入、按键、走路、开关 PIE、开图）。步间隔（stepDelayMs）只停在它们后面；
+	 * set 变量、if、lua、obj.call、events.* 这些逻辑步骤后面不停，免得一个回合光等就几秒、错过短窗口。
+	 */
+	bool bVisible = false;
 };
 
 /**
@@ -68,6 +73,8 @@ public:
 	static const TArray<FString>& GetCommonParams();
 
 	static const FGameTestActionInfo* Find(FName InAction);
+	/** 这个动作是不是看得见的（FGameTestActionInfo::bVisible，步间隔只停在它们后面）；没登记的算不是。 */
+	static bool IsVisible(FName InAction);
 
 	/**
 	 * 解析一条步骤 JSON。失败时 `OutErrors` 是字段级诊断（可多条），

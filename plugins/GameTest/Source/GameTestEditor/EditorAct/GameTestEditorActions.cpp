@@ -440,9 +440,9 @@ void GameTestEditorActions::Register()
 {
 	const TCHAR* Module = TEXT("GameTestEditor");
 	GameTestActions::Register({ TEXT("editor.open"), TEXT("asset,map"), false, true,
-		TEXT("编辑器里打开资源（asset）或关卡（map）"), &GameTestEditorActionsDetail::HandleOpen, Module });
+		TEXT("编辑器里打开资源（asset）或关卡（map）"), &GameTestEditorActionsDetail::HandleOpen, Module, /*bVisible=*/true });
 	GameTestActions::Register({ TEXT("editor.select"), TEXT("actors,assets,focus"), false, true,
-		TEXT("在关卡里选中 Actor（actor:<大纲里的名字>）、在内容浏览器里定位资源"), &GameTestEditorActionsDetail::HandleSelect, Module });
+		TEXT("在关卡里选中 Actor（actor:<大纲里的名字>）、在内容浏览器里定位资源"), &GameTestEditorActionsDetail::HandleSelect, Module, /*bVisible=*/true });
 	GameTestActions::Register({ TEXT("editor.prop"), TEXT("object,path,value"), false, true,
 		TEXT("改 Actor、组件或资源的属性（在事务里，能撤销）"), &GameTestEditorActionsDetail::HandleProp, Module });
 	GameTestActions::Register({ TEXT("editor.spawn"), TEXT("class,location,rotation,scale,label"), false, true,
@@ -454,7 +454,7 @@ void GameTestEditorActions::Register()
 	GameTestActions::Register({ TEXT("editor.compile"), TEXT("asset"), false, true,
 		TEXT("编译蓝图，编译有错就失败"), &GameTestEditorActionsDetail::HandleCompile, Module });
 	GameTestActions::Register({ TEXT("editor.click"), TEXT("tab,window,widget,text,nth,suggest"), false, true,
-		TEXT("点编辑器界面上的控件（按停靠页、类型、文字认），等到它出现再点"), &GameTestEditorActionsDetail::HandleClick, Module });
+		TEXT("点编辑器界面上的控件（按停靠页、类型、文字认），等到它出现再点"), &GameTestEditorActionsDetail::HandleClick, Module, /*bVisible=*/true });
 	GameTestActions::Register({ TEXT("editor.assert"), TEXT("tab,window,widget,text,nth,asset,check"), false, true,
 		TEXT("检查编辑器界面上有这个控件，或资源的状态（check=compiled / saved / open）"), &GameTestEditorActionsDetail::HandleAssert, Module });
 }
