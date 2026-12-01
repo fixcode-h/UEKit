@@ -220,7 +220,8 @@ private:
 	void AddRecord(const FGameTestNode& InNode, EGameTestStepStatus InStatus, const FString& InMessage, double InStartedAt, double InNowSeconds, const TSharedPtr<FJsonObject>& InPayload, bool bInBlock);
 	/** 报告 `payload.vars`（1.11.2）：这一步用到、写到的变量此刻的值并进 payload。 */
 	TSharedPtr<FJsonObject> WithStepVars(const FGameTestNode& InNode, EGameTestStepStatus InStatus, const TSharedPtr<FJsonObject>& InPayload) const;
-	void Emit(const TCHAR* InPhase, const FGameTestNode* InNode, const TCHAR* InStatus = nullptr, int32 InIter = -1, const FString& InGuard = FString(), double InMs = -1.0);
+	/** `InWaitMs`（2.15.0）：叶子起步前因为步间隔、UI 间隔等了多久，面板运行记录画成一条浅色条；0 不写。 */
+	void Emit(const TCHAR* InPhase, const FGameTestNode* InNode, const TCHAR* InStatus = nullptr, int32 InIter = -1, const FString& InGuard = FString(), double InMs = -1.0, double InWaitMs = 0.0);
 	void SetAt(const FGameTestNode& InNode);
 	/** 断点、单步、to、from：要不要在这个节点前停下。 */
 	bool ShouldPauseAt(const FGameTestNode& InNode);
