@@ -194,6 +194,8 @@ struct GAMETEST_API FGameTestReport
 	float TimeScale = 1.0f;
 	/** 运行配置开了 uiLint 时，各界面出现时查到的界面规范问题（2.13.0，`{screens, total, issues, file?}`）；没开为空。 */
 	TSharedPtr<FJsonObject> UiLint;
+	/** 事件录像带（2.15.0）：{<as>: {count, dropped?, contract?, file?}}，整卷在 file（events/<as>.jsonl）。没挂监听时为空。 */
+	TSharedPtr<FJsonObject> Events;
 	/** run 期间的环境事件（2.10.0）：PIE 开始 / 结束、编辑器失焦 / 回焦，`{kind, atMs, step?, note?}`，按时间顺序。 */
 	TArray<TSharedPtr<FJsonValue>> Environment;
 	/**

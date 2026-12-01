@@ -2,6 +2,8 @@
 
 #include "Core/Flow/GameTestScriptParser.h"
 #include "Operate/GameTestLuaChunk.h"
+#include "Core/Events/GameTestEventContract.h"
+#include "Core/Events/GameTestEventMatch.h"
 #include "Core/Pie/GameTestPie.h"
 #include "Core/Determinism/GameTestDeterminism.h"
 
@@ -48,6 +50,9 @@ namespace
 			TEXT("in"),
 			// Lua 代码节点（2.9.0）：代码、函数库是原文，不是填值（Lua 里的 $、= 开头不是变量和表达式）
 			TEXT("code"), TEXT("lib"), TEXT("fn"),
+			// 事件（2.15.0）：match 是统一条件（@e 在比对时才有值），seq / none / count 里也是；
+			// log 的正则里的 $ 是行尾，track 是每帧求值的表达式，luaFn 是 Lua 函数路径——都不是这一刻的填值
+			TEXT("match"), TEXT("seq"), TEXT("none"), TEXT("count"), TEXT("log"), TEXT("track"), TEXT("luaFn"),
 		};
 		return Fields;
 	}
@@ -477,6 +482,7 @@ void FGameTestScriptParser::ParseLeaf(const TSharedPtr<FJsonObject>& InJson, FGa
 	}
 	CheckLeafRefs(*InJson);
 	CheckLeafObjects(*InJson, OutNode.Step.Action);
+	CheckLeafEvents(*InJson, OutNode.Step.Action);
 	if (OutNode.Step.Action == FName(TEXT("lua")))
 	{
 		// 2.15.0：code 可以是字符串或字符串数组（一行一个元素），别的类型开跑前就报
@@ -514,6 +520,21 @@ void FGameTestScriptParser::CheckLeafObjects(const FJsonObject& InJson, FName In
 		}
 	}
 	GameTestObjActions::Validate(InJson, InAction, Scope, DiagSink);
+}
+
+void FGameTestScriptParser::CheckLeafEvents(const FJsonObject& InJson, FName InAction)
+{
+	const FString Action = InAction.ToString();
+	if (!Action.StartsWith(TEXT("events.")))
+	{
+		return;
+	}
+	GameTestEventMatch::ValidateStep(InJson, InAction, MakeExprScope(), DiagSink);
+	if (!State().EventContracts.IsValid())
+	{
+		State().EventContracts = MakeShared<GameTestEventContract::FScope>(ScenarioRoot);
+	}
+	State().EventContracts->Check(InJson, InAction, DiagSink);
 }
 
 void FGameTestScriptParser::CheckLeafRefs(const FJsonObject& InJson)

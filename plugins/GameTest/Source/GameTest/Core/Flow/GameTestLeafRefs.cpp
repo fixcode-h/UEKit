@@ -21,6 +21,8 @@ namespace
 			TEXT("target"), TEXT("toTarget"), TEXT("widget"), TEXT("each"), TEXT("obj"), TEXT("part"), TEXT("how"), TEXT("prop"), TEXT("op"),
 			// explore 的 in（2.13.0）：界面引用，和 target 一样在解析时才认
 			TEXT("in"),
+			// 事件（2.15.0）：match 等在比对每条事件时才求值（@e），track 每帧求值，log / luaFn 是原文
+			TEXT("match"), TEXT("seq"), TEXT("none"), TEXT("count"), TEXT("log"), TEXT("track"), TEXT("luaFn"),
 		};
 		return Fields;
 	}
