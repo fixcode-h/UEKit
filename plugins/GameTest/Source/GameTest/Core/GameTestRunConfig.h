@@ -102,6 +102,11 @@ struct GAMETEST_API FGameTestRunConfig
 	 */
 	float OverlayScale = 1.0f;
 	/**
+	 * 当前步骤显示在视口外的悬浮运行窗里（2.14.0，默认开）：场景名、第几步、说明，带暂停 / 继续、单步、停止按钮。
+	 * false 时画回视口中上方的横幅（2.12.0 的样子）。只给人看，不进截图、不影响结果。
+	 */
+	bool bStepWindow = true;
+	/**
 	 * 失败后自动原样再跑几次（2.13.0，M4，0–3）：再跑通过了结论记 flaky「时好时坏」（不算通过），还失败才是 failed。
 	 * -1 表示没写：批量运行默认 1、单跑默认 0（单跑时人或 Agent 正看着，自动重跑反而干扰）；gt.run 的 rerunOnFail 优先。
 	 */

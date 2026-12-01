@@ -3,6 +3,8 @@
 #include "Observe/Overlay/GameTestRunOverlay.h"
 #include "Core/GameTestRunner.h"
 #include "Observe/Overlay/GameTestClickMark.h"
+#include "Float/GameTestFloatStyle.h"
+#include "Observe/Overlay/GameTestRunWindow.h"
 #include "Observe/Overlay/GameTestWidgetOutline.h"
 
 #include "Brushes/SlateColorBrush.h"
@@ -38,9 +40,10 @@ namespace GameTestRunOverlayImpl
 	/** 横幅最宽占视口多少：说明太长时在这个宽度上截断加「…」，不再被视口边缘裁掉。 */
 	constexpr double BannerMaxWidthRatio = 0.9;
 
-	const FLinearColor RunningColor(1.0f, 0.78f, 0.22f, 1.0f);
-	const FLinearColor SuccessColor(0.35f, 1.0f, 0.45f, 1.0f);
-	const FLinearColor FailureColor(1.0f, 0.35f, 0.35f, 1.0f);
+	// 成败色和运行窗共用一套
+	using GameTestFloatStyle::RunningColor;
+	using GameTestFloatStyle::SuccessColor;
+	using GameTestFloatStyle::FailureColor;
 	const FLinearColor ClickColor(0.25f, 0.82f, 1.0f, 1.0f);
 	const FLinearColor CodeClickColor(0.78f, 0.55f, 1.0f, 1.0f);
 	// 2.13.3：底色更不透明、次要文字更亮——游戏画面亮的时候原来的灰字看不清（用户反馈）
@@ -57,6 +60,8 @@ namespace GameTestRunOverlayImpl
 		double Now = 0.0;
 		/** 运行配置 overlayScale：标注整体放大倍数（字、边距、准星一起）。 */
 		float UserScale = 1.0f;
+		/** 步骤横幅在运行窗里显示（运行配置 stepWindow，默认）：视口里不再画横幅。 */
+		bool bBannerInWindow = false;
 
 		bool bBox = false;
 		/** 正在画的是执行器的第几个 touch：成败只跟着这一个走。 */
@@ -254,7 +259,7 @@ namespace GameTestRunOverlayImpl
 			{
 				PaintBox(*Data, InAllottedGeometry, OutDrawElements, InLayerId);
 			}
-			if (Data->bBanner)
+			if (Data->bBanner && !Data->bBannerInWindow)
 			{
 				PaintBanner(*Data, InAllottedGeometry, OutDrawElements, InLayerId + 6);
 			}
@@ -443,6 +448,10 @@ void FGameTestRunOverlay::SetEnabled(bool bInEnabled)
 
 void FGameTestRunOverlay::Clear()
 {
+	if (RunWindow.IsValid())
+	{
+		RunWindow->Hide();
+	}
 	if (Holder.IsValid())
 	{
 		// 只从当初加上去的那个视口摘；它已经没了（PIE 停了）就不用摘，层跟着视口一起释放。
@@ -580,6 +589,27 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, const FGameTestSte
 	{
 		Paint.bBanner = false;
 	}
+	// 步骤横幅放进视口外的运行窗（stepWindow，默认）：和视口里的横幅同一份数据、同样的去留
+	Paint.bBannerInWindow = bStepWindow;
+	if (bStepWindow && Paint.bBanner)
+	{
+		if (!RunWindow.IsValid())
+		{
+			RunWindow = MakeShared<FGameTestRunWindow>();
+		}
+		FGameTestRunWindow::FState WindowState;
+		WindowState.RunName = Paint.BannerRun;
+		WindowState.StepText = Paint.BannerStep;
+		WindowState.Detail = Paint.BannerDetail;
+		WindowState.Result = Paint.BannerState;
+		WindowState.Scale = Scale;
+		RunWindow->Sync(WindowState);
+	}
+	else if (RunWindow.IsValid())
+	{
+		RunWindow->Hide();
+	}
+
 	if (!Paint.bBox && !Paint.bClick && !Paint.bBanner)
 	{
 		// 都画完了就摘掉：覆盖层只在「还有东西可看」的时候存在。
