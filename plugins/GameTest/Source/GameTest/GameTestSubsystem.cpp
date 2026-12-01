@@ -399,6 +399,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	{
 		Overlay->SetEnabled(RunConfig.bOverlay);
 		Overlay->SetScale(RunConfig.OverlayScale);
+		Overlay->SetStepWindow(RunConfig.bStepWindow);
 	}
 	FocusLostAt = 0.0;
 	if (const UGameTestSettings* Settings = GetDefault<UGameTestSettings>())
