@@ -18,6 +18,11 @@ struct GAMETEST_API FGameTestScriptOptions
 	/** 条件默认的稳住时间（毫秒），见协议第 4.2 节。 */
 	int32 SettleMs = 300;
 	int32 ElseSettleMs = 1000;
+	/**
+	 * 条件多久检查一次（毫秒，2.16.0，运行配置 `condEveryMs`）：0 = 每帧。条件根上写的 `everyMs` 盖过它。
+	 * 只为省开销（重的 Lua 调用、大范围找对象、一等几分钟的循环），间隔越大越容易漏掉一闪而过的状态。
+	 */
+	int32 CondEveryMs = 0;
 
 	//~ 对象引用（docs/game-test-ref.md 第 5 节）-------------------------------
 	/** 引用找到多个时默认怎么办：error / first / last / nearest。 */

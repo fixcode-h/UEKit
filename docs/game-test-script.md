@@ -162,6 +162,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 - `settleMs`：连续成立这么久才算成立。写在条件根上，对整棵树算。
 - `elseSettleMs`：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
+- `everyMs`（2.16.0）：多久检查一次条件，写在条件根上；不写用运行配置的 `condEveryMs`，都没有就是每帧。只为省开销（条件里有很重的 Lua 调用、大范围找对象，或者一个循环一等几分钟），间隔越大越容易漏掉一闪而过的状态——等「某件事发生过」用事件录像带。没到检查的时候不读也不下结论，所以稳住变成「到点检查时还成立」，`settleMs` 小于间隔时等于连着两次检查都成立。范围 0–60000。
 - 不写时的默认值（2.15.0）：条件里有**界面判断**（对象属性、`:onScreen`、`:shown`……，或 `at`、`actorNear`、`alias`）时用运行配置的默认值（300 / 1000），界面数据可能晚一两帧才刷上来；**全是读代码值的判断**（`value`、`expr`、`api`）时是 0，马上下结论——值就是值，稳住只会让每个 `if`、`loop`、`wait` 白等。要稳住就自己写 `settleMs`。等离散的事件不要用 `wait until=cond` 轮询状态（瞬态会漏）。
 - 反面判断（`:exists` / `:shown` / `:onScreen` 为 false）只在它所在的对象已经找到时才算数（同 skipIf 规则）；对象层的 `@:exists` 为 false 在对象找不到时就是成立。
 - 读不到（对象不在、字段不存在）：这条判断不成立，报告里 `unresolved: 原因`。
@@ -402,6 +403,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `allowLuaInvoke` | `true` | 步骤能调 Lua 函数、跑 `lua` / `luafn` 节点 |
 | `allowLuaInCond` | `false` | 条件、表达式能调 Lua 函数 |
 | `maxCallDepth` | `8` | `call` 最多嵌套 |
+| `condEveryMs` | `0` | 条件多久检查一次（毫秒，0 = 每帧，2.16.0）；条件根上写的 `everyMs` 盖过它，见第 4.2 节 |
 
 场景根的 `_vars.json`：`{"常用名": 判断对象}`，条件里 `alias` 引用。其余运行配置（等待、点击方式、PIE、前置步骤、画面标注……）见 game-test.md「运行配置」。
 

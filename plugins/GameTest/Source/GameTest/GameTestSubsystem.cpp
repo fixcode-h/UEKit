@@ -217,6 +217,12 @@ bool UGameTestSubsystem::Tick(float InDeltaSeconds)
 		if (bBusy && !At.IsEmpty())
 		{
 			Snapshot->SetStringField(TEXT("at"), At);
+			// 正在跑的那一步本身（2.16.0）：面板卡片要显示「现在在跑哪个节点」，at 只是个 key，子脚本里的对不上名字
+			const TSharedPtr<FJsonObject> Current = Flow != nullptr ? Flow->CurrentJson() : nullptr;
+			if (Current.IsValid())
+			{
+				Snapshot->SetObjectField(TEXT("current"), Current);
+			}
 		}
 		if (Flow != nullptr)
 		{

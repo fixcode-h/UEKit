@@ -129,6 +129,13 @@ public:
 	const FString& GetAt() const { return AtKey; }
 	const FString& GetAtPath() const { return AtPath; }
 
+	/**
+	 * 正在跑的那一步（2.16.0，gt.job 的 `current`）：`{key, id?, path?, block?, calls?, setup?, teardown?, step, stack?}`，
+	 * step 是这一步的字段（不含数组），stack 是外面开着的块和调用 `[{key, path?, step}]`（外到内），
+	 * 面板对话卡片、运行页按它标出「正在跑」的那一行并显示名字。还没开始跑时返回空。
+	 */
+	TSharedPtr<FJsonObject> CurrentJson() const;
+
 	/** `{id: 次数}`（gt.job、报告）。 */
 	TSharedPtr<FJsonObject> GuardCounts() const { return Monitor.CountsToJson(); }
 
@@ -277,4 +284,6 @@ private:
 
 	FString AtKey;
 	FString AtPath;
+	/** AtKey 对应的节点：节点归脚本所有，整次 run 都在，不会悬空 */
+	const FGameTestNode* AtNode = nullptr;
 };

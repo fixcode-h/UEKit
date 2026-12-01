@@ -75,6 +75,12 @@ namespace GameTestCond
 	GAMETEST_API int32 SettleMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext);
 	GAMETEST_API int32 ElseSettleMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext);
 
+	/** 条件根上的 everyMs（多久检查一次，2.16.0）：没写用运行配置的 condEveryMs，0 = 每帧。 */
+	GAMETEST_API int32 EveryMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext);
+
+	/** everyMs / condEveryMs 的上限：一分钟检查一次已经够省了，再大基本就是写错了 */
+	constexpr int32 MaxEveryMs = 60000;
+
 	/** 没写 settleMs 时这棵条件要不要稳住（IGameTestCheck::SettlesByDefault，有一条要就要）。 */
 	GAMETEST_API bool SettlesByDefault(const FJsonObject& InCond);
 
@@ -127,5 +133,8 @@ private:
 	double NotSince = -1.0;
 	int32 Settle = 0;
 	int32 ElseSettle = 0;
+	/** 多久检查一次（毫秒，0 = 每帧）和下次检查的时刻（秒，< 0 = 马上） */
+	int32 Every = 0;
+	double NextEvalAt = -1.0;
 	bool bNegativeSettle = true;
 };

@@ -31,6 +31,26 @@ namespace
 		}
 	}
 
+	/**
+	 * 一步的字段（只带标量和对象，数组多半是块里的子步骤，不带）：推送和 gt.job 的 current 用它，面板按它生成名字（2.15.2）。
+	 */
+	TSharedPtr<FJsonObject> ShallowStepJson(const FGameTestNode& InNode)
+	{
+		const TSharedPtr<FJsonObject> Face = MakeShared<FJsonObject>();
+		if (!InNode.Json.IsValid())
+		{
+			return Face;
+		}
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : InNode.Json->Values)
+		{
+			if (Field.Value.IsValid() && Field.Value->Type != EJson::Array && Field.Key != TEXT("guards"))
+			{
+				Face->SetField(Field.Key, Field.Value);
+			}
+		}
+		return Face;
+	}
+
 	/** 守护 unlessStepTargets 要比对的：这一步的 target、toTarget 和 obj.* 的 obj（都换成内部的 @@ref: 写法）。 */
 	void StepTargets(const FGameTestStep& InStep, TArray<FString>& OutTargets)
 	{
@@ -1173,6 +1193,73 @@ void FGameTestFlow::SetAt(const FGameTestNode& InNode)
 {
 	AtKey = InNode.Key();
 	AtPath = InNode.Path;
+	AtNode = &InNode;
+}
+
+TSharedPtr<FJsonObject> FGameTestFlow::CurrentJson() const
+{
+	if (AtNode == nullptr || AtKey.IsEmpty())
+	{
+		return nullptr;
+	}
+	const TSharedPtr<FJsonObject> Current = MakeShared<FJsonObject>();
+	Current->SetStringField(TEXT("key"), AtKey);
+	if (!AtNode->Id.IsEmpty())
+	{
+		Current->SetStringField(TEXT("id"), AtNode->Id);
+	}
+	if (!AtPath.IsEmpty())
+	{
+		Current->SetStringField(TEXT("path"), AtPath);
+	}
+	if (AtNode->IsBlock())
+	{
+		Current->SetBoolField(TEXT("block"), true);
+	}
+	const TArray<FString> Calls = CurrentCalls();
+	if (Calls.Num() > 0)
+	{
+		TArray<TSharedPtr<FJsonValue>> Values;
+		for (const FString& Call : Calls)
+		{
+			Values.Add(MakeShared<FJsonValueString>(Call));
+		}
+		Current->SetArrayField(TEXT("calls"), Values);
+	}
+	Current->SetObjectField(TEXT("step"), ShallowStepJson(*AtNode));
+	// 在哪段（和记录的 setup / teardown 同一个规则）：子脚本里的步骤按调用它的那段算
+	FGameTestStep Stamp;
+	StampPhase(Stamp);
+	if (Stamp.bSetup)
+	{
+		Current->SetBoolField(TEXT("setup"), true);
+	}
+	if (Stamp.bTeardown)
+	{
+		Current->SetBoolField(TEXT("teardown"), true);
+	}
+	// 外面开着的块和调用（外到内）：它们自己的记录要等跑完才有，面板的占位行按这里显示名字（子脚本里的块对不上打开的脚本）
+	TArray<TSharedPtr<FJsonValue>> Stack;
+	for (const FFrame& Frame : Frames)
+	{
+		if (Frame.Kind != EFrameKind::Block || Frame.Node == nullptr || Frame.Node == AtNode)
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject> Item = MakeShared<FJsonObject>();
+		Item->SetStringField(TEXT("key"), Frame.Node->Key());
+		if (!Frame.Node->Path.IsEmpty())
+		{
+			Item->SetStringField(TEXT("path"), Frame.Node->Path);
+		}
+		Item->SetObjectField(TEXT("step"), ShallowStepJson(*Frame.Node));
+		Stack.Add(MakeShared<FJsonValueObject>(Item));
+	}
+	if (Stack.Num() > 0)
+	{
+		Current->SetArrayField(TEXT("stack"), Stack);
+	}
+	return Current;
 }
 
 //~ 记录、推送 ---------------------------------------------------------------
@@ -1274,15 +1361,7 @@ void FGameTestFlow::Emit(const TCHAR* InPhase, const FGameTestNode* InNode, cons
 	// 只带标量和对象（target、cond 这类）；数组多半是块里的子步骤，不带，免得一条推送把整段子脚本带上
 	if (InNode && InNode->Json.IsValid() && FCString::Strcmp(InPhase, TEXT("enter")) == 0 && (Calls.Num() > 0 || Path.StartsWith(TEXT("_"))))
 	{
-		const TSharedPtr<FJsonObject> Face = MakeShared<FJsonObject>();
-		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : InNode->Json->Values)
-		{
-			if (Field.Value.IsValid() && Field.Value->Type != EJson::Array && Field.Key != TEXT("guards"))
-			{
-				Face->SetField(Field.Key, Field.Value);
-			}
-		}
-		Event->SetObjectField(TEXT("step"), Face);
+		Event->SetObjectField(TEXT("step"), ShallowStepJson(*InNode));
 	}
 	if (FCString::Strcmp(InPhase, TEXT("pause")) == 0)
 	{
