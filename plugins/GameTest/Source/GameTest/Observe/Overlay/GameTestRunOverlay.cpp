@@ -32,17 +32,20 @@ namespace GameTestRunOverlayImpl
 	constexpr int32 OverlayZOrder = 1000;
 	/** 规则太长时截断：标签只是给人对一眼，完整的在报告里。 */
 	constexpr int32 MaxRuleChars = 90;
-	/** 横幅第二行（步骤说明）最多多少字。 */
-	constexpr int32 MaxDetailChars = 100;
+	/** 横幅说明行先按字数粗截（免得量很长的字），再按横幅宽度精确截断。 */
+	constexpr int32 MaxDetailChars = 200;
+	/** 横幅最宽占视口多少：说明太长时在这个宽度上截断加「…」，不再被视口边缘裁掉。 */
+	constexpr double BannerMaxWidthRatio = 0.9;
 
 	const FLinearColor RunningColor(1.0f, 0.78f, 0.22f, 1.0f);
 	const FLinearColor SuccessColor(0.35f, 1.0f, 0.45f, 1.0f);
 	const FLinearColor FailureColor(1.0f, 0.35f, 0.35f, 1.0f);
 	const FLinearColor ClickColor(0.25f, 0.82f, 1.0f, 1.0f);
 	const FLinearColor CodeClickColor(0.78f, 0.55f, 1.0f, 1.0f);
-	const FLinearColor LabelBackColor(0.03f, 0.04f, 0.06f, 0.8f);
-	const FLinearColor LabelTextColor(0.95f, 0.96f, 0.98f, 1.0f);
-	const FLinearColor LabelDimColor(0.72f, 0.76f, 0.82f, 1.0f);
+	// 2.13.3：底色更不透明、次要文字更亮——游戏画面亮的时候原来的灰字看不清（用户反馈）
+	const FLinearColor LabelBackColor(0.02f, 0.025f, 0.035f, 0.9f);
+	const FLinearColor LabelTextColor(1.0f, 1.0f, 1.0f, 1.0f);
+	const FLinearColor LabelDimColor(0.84f, 0.87f, 0.92f, 1.0f);
 
 	/** 截证据图时 > 0：覆盖层不画。 */
 	int32 GRunOverlayHideDepth = 0;
@@ -51,6 +54,8 @@ namespace GameTestRunOverlayImpl
 	struct FPaint
 	{
 		double Now = 0.0;
+		/** 运行配置 overlayScale：标注整体放大倍数（字、边距、准星一起）。 */
+		float UserScale = 1.0f;
 
 		bool bBox = false;
 		/** 正在画的是执行器的第几个 touch：成败只跟着这一个走。 */
@@ -101,6 +106,22 @@ namespace GameTestRunOverlayImpl
 		return &Brush;
 	}
 
+	/**
+	 * 本层坐标里 1 个单位要画多大。视口小（编辑器里的 PIE 视口）时 UMG 的 DPI 缩放会把这一层整体缩小，
+	 * 字跟着变成几个像素看不清（用户 2026-12-01 反馈）：缩放小于 1 时抵消掉，保证至少按屏幕像素的原大画；
+	 * 高 DPI 屏（缩放大于 1）照常跟着放大。再乘运行配置的 overlayScale。
+	 */
+	double DrawScale(const FGeometry& InGeometry, float InUserScale)
+	{
+		const double GeometryScale = FMath::Max(0.01, static_cast<double>(InGeometry.GetAccumulatedLayoutTransform().GetScale()));
+		return FMath::Max(1.0, 1.0 / GeometryScale) * FMath::Clamp(static_cast<double>(InUserScale), 0.5, 3.0);
+	}
+
+	FSlateFontInfo OverlayFont(bool bInBold, double InSize, double InScale)
+	{
+		return FCoreStyle::GetDefaultFontStyle(bInBold ? TEXT("Bold") : TEXT("Regular"), static_cast<float>(InSize * InScale));
+	}
+
 	FVector2D MeasureText(const FString& InText, const FSlateFontInfo& InFont)
 	{
 		if (!FSlateApplication::IsInitialized() || FSlateApplication::Get().GetRenderer() == nullptr)
@@ -109,6 +130,30 @@ namespace GameTestRunOverlayImpl
 		}
 		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		return FVector2D(Measure->Measure(InText, InFont));
+	}
+
+	/** 一行字放不下 InMaxWidth 时从尾部截掉、加「…」（二分找能放下的最长前缀）。 */
+	FString FitText(const FString& InText, const FSlateFontInfo& InFont, double InMaxWidth)
+	{
+		if (InMaxWidth <= 0.0 || MeasureText(InText, InFont).X <= InMaxWidth)
+		{
+			return InText;
+		}
+		int32 Low = 0;
+		int32 High = InText.Len();
+		while (Low < High)
+		{
+			const int32 Mid = (Low + High + 1) / 2;
+			if (MeasureText(InText.Left(Mid) + TEXT("…"), InFont).X <= InMaxWidth)
+			{
+				Low = Mid;
+			}
+			else
+			{
+				High = Mid - 1;
+			}
+		}
+		return InText.Left(Low) + TEXT("…");
 	}
 
 	/** 画一个空心圆（折线近似）。 */
@@ -134,11 +179,11 @@ namespace GameTestRunOverlayImpl
 	};
 
 	/** 标签块：深色底 + 左边一条状态色，一行一行往下写。 */
-	void DrawLabel(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& InGeometry, const TArray<FLabelLine>& InLines, const FVector2D& InAt, const FLinearColor& InAccent, float InAlpha)
+	void DrawLabel(FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FGeometry& InGeometry, const TArray<FLabelLine>& InLines, const FVector2D& InAt, const FLinearColor& InAccent, float InAlpha, double InScale)
 	{
-		constexpr double PadX = 8.0;
-		constexpr double PadY = 4.0;
-		constexpr double Accent = 3.0;
+		const double PadX = 10.0 * InScale;
+		const double PadY = 6.0 * InScale;
+		const double Accent = 4.0 * InScale;
 		double Width = 0.0;
 		double Height = 0.0;
 		TArray<FVector2D> Sizes;
@@ -162,7 +207,7 @@ namespace GameTestRunOverlayImpl
 	}
 
 	/** 标签块的大小（先量出来才能决定放框上面还是下面）。 */
-	FVector2D LabelSize(const TArray<FLabelLine>& InLines)
+	FVector2D LabelSize(const TArray<FLabelLine>& InLines, double InScale)
 	{
 		double Width = 0.0;
 		double Height = 0.0;
@@ -172,7 +217,7 @@ namespace GameTestRunOverlayImpl
 			Width = FMath::Max(Width, Size.X);
 			Height += Size.Y;
 		}
-		return FVector2D(Width + 8.0 * 2.0 + 3.0, Height + 4.0 * 2.0);
+		return FVector2D(Width + (10.0 * 2.0 + 4.0) * InScale, Height + 6.0 * 2.0 * InScale);
 	}
 
 	/**
@@ -226,17 +271,23 @@ namespace GameTestRunOverlayImpl
 			const float Alpha = FadeAlpha(InData.BannerUntil, InData.Now);
 			const FLinearColor Color = InData.BannerState == FGameTestTouch::EState::Succeeded ? SuccessColor
 				: InData.BannerState == FGameTestTouch::EState::Failed ? FailureColor : RunningColor;
+			const double K = DrawScale(InGeometry, InData.UserScale);
+			const FVector2D Local = FVector2D(InGeometry.GetLocalSize());
+			// 字宽上限：横幅最宽占视口 90%，减掉左右边距和色条
+			const double MaxText = Local.X * BannerMaxWidthRatio - (10.0 * 2.0 + 4.0) * K;
 			TArray<FLabelLine> Lines;
-			Lines.Add({ InData.BannerRun.IsEmpty() ? FString(TEXT("GameTest")) : FString::Printf(TEXT("GameTest · %s"), *InData.BannerRun), FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8), LabelDimColor });
-			Lines.Add({ InData.BannerStep, FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 12), LabelTextColor });
+			const FSlateFontInfo RunFont = OverlayFont(false, 11.0, K);
+			const FSlateFontInfo StepFont = OverlayFont(true, 18.0, K);
+			const FSlateFontInfo DetailFont = OverlayFont(false, 13.0, K);
+			Lines.Add({ FitText(InData.BannerRun.IsEmpty() ? FString(TEXT("GameTest")) : FString::Printf(TEXT("GameTest · %s"), *InData.BannerRun), RunFont, MaxText), RunFont, LabelDimColor });
+			Lines.Add({ FitText(InData.BannerStep, StepFont, MaxText), StepFont, LabelTextColor });
 			if (!InData.BannerDetail.IsEmpty())
 			{
-				Lines.Add({ InData.BannerDetail, FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9), LabelDimColor });
+				Lines.Add({ FitText(InData.BannerDetail, DetailFont, MaxText), DetailFont, LabelDimColor });
 			}
-			const FVector2D Size = LabelSize(Lines);
-			const FVector2D Local = FVector2D(InGeometry.GetLocalSize());
-			const FVector2D At(FMath::Max(0.0, (Local.X - Size.X) * 0.5), 12.0);
-			DrawLabel(OutDrawElements, InLayerId, InGeometry, Lines, At, Color, Alpha);
+			const FVector2D Size = LabelSize(Lines, K);
+			const FVector2D At(FMath::Max(0.0, (Local.X - Size.X) * 0.5), 12.0 * K);
+			DrawLabel(OutDrawElements, InLayerId, InGeometry, Lines, At, Color, Alpha, K);
 		}
 
 		static void PaintBox(const FPaint& InData, const FGeometry& InGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId)
@@ -258,6 +309,7 @@ namespace GameTestRunOverlayImpl
 			}
 
 			const float Alpha = FadeAlpha(InData.BoxUntil, InData.Now);
+			const double K = DrawScale(InGeometry, InData.UserScale);
 			const FLinearColor Color = InData.State == FGameTestTouch::EState::Succeeded ? SuccessColor
 				: InData.State == FGameTestTouch::EState::Failed ? FailureColor : RunningColor;
 			const FVector2D Min = FVector2D(InGeometry.AbsoluteToLocal(AbsMin));
@@ -266,29 +318,32 @@ namespace GameTestRunOverlayImpl
 			// 框里铺一层很淡的底色：小控件只描边时不好找
 			FSlateDrawElement::MakeBox(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(Max - Min, FSlateLayoutTransform(Min)), WhiteBrush(), ESlateDrawEffect::None, WithAlpha(Color, 0.12f * Alpha));
 			const TArray<FVector2D> Outline = { FVector2D(Min.X, Min.Y), FVector2D(Max.X, Min.Y), FVector2D(Max.X, Max.Y), FVector2D(Min.X, Max.Y), FVector2D(Min.X, Min.Y) };
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(), Outline, ESlateDrawEffect::None, WithAlpha(Color, Alpha), /*bAntialias=*/true, /*Thickness=*/2.5f);
+			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(), Outline, ESlateDrawEffect::None, WithAlpha(Color, Alpha), /*bAntialias=*/true, static_cast<float>(3.0 * K));
 
 			TArray<FLabelLine> Lines;
-			Lines.Add({ InData.StepText, FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10), LabelTextColor });
+			const FVector2D Local = FVector2D(InGeometry.GetLocalSize());
+			const double MaxText = Local.X * BannerMaxWidthRatio - (10.0 * 2.0 + 4.0) * K;
+			const FSlateFontInfo StepFont = OverlayFont(true, 13.0, K);
+			const FSlateFontInfo InfoFont = OverlayFont(false, 12.0, K);
+			Lines.Add({ FitText(InData.StepText, StepFont, MaxText), StepFont, LabelTextColor });
 			if (!InData.WidgetText.IsEmpty())
 			{
-				Lines.Add({ InData.WidgetText, FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9), LabelTextColor });
+				Lines.Add({ FitText(InData.WidgetText, InfoFont, MaxText), InfoFont, LabelTextColor });
 			}
 			if (!InData.RuleText.IsEmpty())
 			{
-				Lines.Add({ InData.RuleText, FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9), LabelDimColor });
+				Lines.Add({ FitText(InData.RuleText, InfoFont, MaxText), InfoFont, LabelDimColor });
 			}
 			// 默认放在框的正上方；上面放不下放下面，左右不出视口
-			const FVector2D Size = LabelSize(Lines);
-			const FVector2D Local = FVector2D(InGeometry.GetLocalSize());
-			FVector2D At(Min.X, Min.Y - Size.Y - 3.0);
+			const FVector2D Size = LabelSize(Lines, K);
+			FVector2D At(Min.X, Min.Y - Size.Y - 3.0 * K);
 			if (At.Y < 0.0)
 			{
-				At.Y = Max.Y + 3.0;
+				At.Y = Max.Y + 3.0 * K;
 			}
 			At.Y = FMath::Clamp(At.Y, 0.0, FMath::Max(0.0, Local.Y - Size.Y));
 			At.X = FMath::Clamp(At.X, 0.0, FMath::Max(0.0, Local.X - Size.X));
-			DrawLabel(OutDrawElements, InLayerId + 1, InGeometry, Lines, At, Color, Alpha);
+			DrawLabel(OutDrawElements, InLayerId + 1, InGeometry, Lines, At, Color, Alpha, K);
 		}
 
 		static void PaintClick(const FPaint& InData, const FGeometry& InGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId)
@@ -298,29 +353,33 @@ namespace GameTestRunOverlayImpl
 			const FVector2D Center = FVector2D(InGeometry.AbsoluteToLocal(InData.Click));
 			const FPaintGeometry Whole = InGeometry.ToPaintGeometry();
 
+			const double K = DrawScale(InGeometry, InData.UserScale);
+			const float Thick = static_cast<float>(2.5 * K);
+
 			// 十字圈：圈 + 四条短线 + 中心点，准星一样指着点下去的位置
-			DrawCircle(OutDrawElements, InLayerId, Whole, Center, 9.0, WithAlpha(Color, Alpha), 2.0f);
+			DrawCircle(OutDrawElements, InLayerId, Whole, Center, 11.0 * K, WithAlpha(Color, Alpha), Thick);
 			const FVector2D Arms[4][2] = {
-				{ FVector2D(-15.0, 0.0), FVector2D(-5.0, 0.0) }, { FVector2D(5.0, 0.0), FVector2D(15.0, 0.0) },
-				{ FVector2D(0.0, -15.0), FVector2D(0.0, -5.0) }, { FVector2D(0.0, 5.0), FVector2D(0.0, 15.0) },
+				{ FVector2D(-18.0, 0.0), FVector2D(-6.0, 0.0) }, { FVector2D(6.0, 0.0), FVector2D(18.0, 0.0) },
+				{ FVector2D(0.0, -18.0), FVector2D(0.0, -6.0) }, { FVector2D(0.0, 6.0), FVector2D(0.0, 18.0) },
 			};
 			for (const FVector2D (&Arm)[2] : Arms)
 			{
-				const TArray<FVector2D> Line = { Center + Arm[0], Center + Arm[1] };
-				FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, Whole, Line, ESlateDrawEffect::None, WithAlpha(Color, Alpha), true, 2.0f);
+				const TArray<FVector2D> Line = { Center + Arm[0] * K, Center + Arm[1] * K };
+				FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, Whole, Line, ESlateDrawEffect::None, WithAlpha(Color, Alpha), true, Thick);
 			}
-			FSlateDrawElement::MakeBox(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(FVector2D(4.0, 4.0), FSlateLayoutTransform(Center - FVector2D(2.0, 2.0))), WhiteBrush(), ESlateDrawEffect::None, WithAlpha(Color, Alpha));
+			const FVector2D Dot(5.0 * K, 5.0 * K);
+			FSlateDrawElement::MakeBox(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(Dot, FSlateLayoutTransform(Center - Dot * 0.5)), WhiteBrush(), ESlateDrawEffect::None, WithAlpha(Color, Alpha));
 
 			// 波纹：点下去那一刻往外扩一圈，一眼看到「刚点了这里」
 			const double Ripple = (InData.Now - InData.ClickAt) / RippleSeconds;
 			if (Ripple >= 0.0 && Ripple < 1.0)
 			{
-				DrawCircle(OutDrawElements, InLayerId, Whole, Center, 9.0 + 28.0 * Ripple, WithAlpha(Color, static_cast<float>(1.0 - Ripple) * Alpha), 2.5f);
+				DrawCircle(OutDrawElements, InLayerId, Whole, Center, (11.0 + 32.0 * Ripple) * K, WithAlpha(Color, static_cast<float>(1.0 - Ripple) * Alpha), static_cast<float>(3.0 * K));
 			}
 
 			TArray<FLabelLine> Lines;
-			Lines.Add({ GameTestClickMark::KindText(InData.Kind), FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8), LabelTextColor });
-			DrawLabel(OutDrawElements, InLayerId + 1, InGeometry, Lines, Center + FVector2D(14.0, 10.0), Color, Alpha);
+			Lines.Add({ GameTestClickMark::KindText(InData.Kind), OverlayFont(false, 11.0, K), LabelTextColor });
+			DrawLabel(OutDrawElements, InLayerId + 1, InGeometry, Lines, Center + FVector2D(16.0, 12.0) * K, Color, Alpha, K);
 		}
 
 		TSharedPtr<FPaint> Paint;
@@ -457,6 +516,7 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, const FGameTestSte
 
 	FPaint& Paint = *Holder->Paint;
 	Paint.Now = InNowSeconds;
+	Paint.UserScale = Scale;
 	if (bNewTouch)
 	{
 		UWidget* Widget = InTouch.Widget.Get();

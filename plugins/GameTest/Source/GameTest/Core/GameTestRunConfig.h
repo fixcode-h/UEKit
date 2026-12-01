@@ -97,6 +97,11 @@ struct GAMETEST_API FGameTestRunConfig
 	 */
 	bool bOverlay = true;
 	/**
+	 * 画面标注整体放大倍数（2.13.3，0.5–3，默认 1）：字、边距、准星一起放大。
+	 * 标注已经按屏幕像素画（不再被小视口的 DPI 缩小），大屏、远距离看还嫌小时调大。
+	 */
+	float OverlayScale = 1.0f;
+	/**
 	 * 失败后自动原样再跑几次（2.13.0，M4，0–3）：再跑通过了结论记 flaky「时好时坏」（不算通过），还失败才是 failed。
 	 * -1 表示没写：批量运行默认 1、单跑默认 0（单跑时人或 Agent 正看着，自动重跑反而干扰）；gt.run 的 rerunOnFail 优先。
 	 */

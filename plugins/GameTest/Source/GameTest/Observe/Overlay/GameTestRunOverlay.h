@@ -28,6 +28,9 @@ public:
 	void SetEnabled(bool bInEnabled);
 	bool IsEnabled() const { return bEnabled; }
 
+	/** 运行配置 `overlayScale`（2.13.3，默认 1）：标注整体放大倍数，0.5–3。 */
+	void SetScale(float InScale) { Scale = FMath::Clamp(InScale, 0.5f, 3.0f); }
+
 	/** 每帧调：看执行器的「刚碰过的控件」、当前步骤和最近一次点击有没有新的，更新要画的东西、到点淡出。 */
 	void Tick(const FGameTestTouch& InTouch, const FGameTestStepBanner& InBanner, bool bInRunBusy, double InNowSeconds);
 
@@ -45,6 +48,7 @@ private:
 	struct FHolder;
 	TUniquePtr<FHolder> Holder;
 	bool bEnabled = true;
+	float Scale = 1.0f;
 	/** 已经画过的 touch 序号、点击序号：同一个只画一次，到点摘掉后不再重画。 */
 	int64 SeenTouchSerial = -1;
 	int64 SeenClickSerial = -1;
