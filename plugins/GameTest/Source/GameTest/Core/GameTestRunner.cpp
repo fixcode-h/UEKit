@@ -47,6 +47,10 @@ bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGame
 	Report.Row = InRequest.Row;
 	Report.StartedAtUtc = FDateTime::UtcNow().ToString(TEXT("%Y-%m-%dT%H:%M:%SZ"));
 	StartedAtSeconds = GameTestClock::Now();
+	// 上一次 run 的「上一步」不带进这一次的运行窗
+	Banner.PrevTitle.Reset();
+	Banner.PrevMs = -1.0;
+	Banner.Failure.Reset();
 
 	CurrentRecord = FGameTestStepRecord();
 	bHaveNextLeaf = false;
@@ -326,11 +330,7 @@ void FGameTestRunner::StartCurrentStep(double InNowSeconds)
 	const FGameTestStep& Step = CurrentStep;
 
 	// 画面中上方的「正在执行」横条（运行覆盖层读）：开步就换成这一步
-	++Banner.Serial;
-	Banner.RunName = Report.Name;
-	Banner.StepText = DescribeStepTitle(Step);
-	Banner.Detail = Step.Note.IsEmpty() ? DescribeStepRule(Step) : Step.Note;
-	Banner.State = FGameTestTouch::EState::Running;
+	FillBanner(Step, InNowSeconds);
 
 	CurrentRecord = FGameTestStepRecord();
 	CurrentRecord.Step = Step;
@@ -517,6 +517,46 @@ void FGameTestRunner::RecordTouch(const FGameTestStepContext& InContext)
 	bTouchPending = true;
 }
 
+void FGameTestRunner::FillBanner(const FGameTestStep& InStep, double InNowSeconds)
+{
+	++Banner.Serial;
+	Banner.RunName = Report.Name;
+	Banner.StepText = DescribeStepTitle(InStep);
+	Banner.Detail = InStep.Note.IsEmpty() ? DescribeStepRule(InStep) : InStep.Note;
+	Banner.State = FGameTestTouch::EState::Running;
+	Banner.Title = InStep.Title.IsEmpty() ? InStep.Action.ToString() : InStep.Title;
+	Banner.StepLabel = InStep.Label();
+	Banner.Action = InStep.Action.ToString();
+	Banner.Rule = DescribeStepRule(InStep);
+	Banner.Note = InStep.Note;
+	Banner.Iter = NextLeaf.Iter;
+	Banner.RunStartedAt = StartedAtSeconds;
+	Banner.StepStartedAt = InNowSeconds;
+	Banner.Failure.Reset();
+	if (!Flow.IsValid())
+	{
+		return;
+	}
+	// 三段进度：开步时取一次（PhaseCounts 要扫一遍记录，不每帧算）
+	const FString PhaseName = Flow->GetPhase();
+	Banner.Phase = PhaseName == TEXT("setup") ? 0 : PhaseName == TEXT("teardown") ? 2 : 1;
+	const TSharedPtr<FJsonObject> Counts = Flow->PhaseCounts();
+	const TCHAR* const Names[3] = { TEXT("setup"), TEXT("steps"), TEXT("teardown") };
+	for (int32 PhaseIndex = 0; PhaseIndex < 3; ++PhaseIndex)
+	{
+		const TSharedPtr<FJsonObject>* PhaseJson = nullptr;
+		double Done = 0.0;
+		double Total = 0.0;
+		if (Counts.IsValid() && Counts->TryGetObjectField(Names[PhaseIndex], PhaseJson) && PhaseJson != nullptr && PhaseJson->IsValid())
+		{
+			(*PhaseJson)->TryGetNumberField(TEXT("done"), Done);
+			(*PhaseJson)->TryGetNumberField(TEXT("total"), Total);
+		}
+		Banner.PhaseDone[PhaseIndex] = FMath::RoundToInt(Done);
+		Banner.PhaseTotal[PhaseIndex] = FMath::RoundToInt(Total);
+	}
+}
+
 void FGameTestRunner::ProbeTouch()
 {
 	// 等界面出来的步骤（点击、输入、按住……）开始时控件往往还没出来，动作只在开头解析一次、之后在自己的谓词里找，
@@ -547,6 +587,11 @@ void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FS
 	CurrentRecord.PausedMs = (GameTestClock::PausedSeconds() - CurrentRecord.PausedAtStart) * 1000.0;
 	Banner.State = (InStatus == EGameTestStepStatus::Succeeded || InStatus == EGameTestStepStatus::Already)
 		? FGameTestTouch::EState::Succeeded : FGameTestTouch::EState::Failed;
+	// 运行窗：失败原因写在窗里；这一步做完就是下一步的「上一步」
+	Banner.Failure = Banner.State == FGameTestTouch::EState::Failed ? InMessage : FString();
+	Banner.PrevTitle = Banner.Title;
+	Banner.PrevMs = (InNowSeconds - CurrentRecord.StartedAt) * 1000.0;
+	Banner.bPrevOk = Banner.State == FGameTestTouch::EState::Succeeded;
 	// 只改这一步自己碰的那个标记的成败：没碰控件的步骤不该把上一步的框染成自己的颜色
 	if (bTouchPending)
 	{
