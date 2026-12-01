@@ -392,7 +392,7 @@ game-test-script 第 4 节的统一条件里，看对象的属性或状态写这
 
 | 操作 | 变化 |
 | --- | --- |
-| `gt.resolve` | `conds` 里接受第 4 节写法；新增 `refs: [{id?, ref, show?: [prop…]}]`（可同时给场景的 `objects`，`ref` 才能写名字）→ `refs: [{id, count, total, candidates: [{name, path, match, ident: [{prop, actual}]}]}]`（最多 8 个；`path` 是对象路径，面板点了某个实例时拿它给 `gt.props path` 读这一个），`show` 里的属性按候选给实际值放进 `ident`，面板「命中几个」用它（配 `gt.watch` 推送）。`targets`（部件写法数组）和 `scenario` 核对按引用解析 |
+| `gt.resolve` | `conds` 里接受第 4 节写法；新增 `refs: [{id?, ref, show?: [prop…]}]`（可同时给场景的 `objects`，`ref` 才能写名字）→ `refs: [{id, count, total, candidates: [{name, path, match, ident: [{prop, actual}]}]}]`（最多 8 个；`path` 是对象路径，面板点了某个实例时拿它给 `gt.props path` 读这一个），`show` 里的属性按候选给实际值放进 `ident`，面板「命中几个」用它（配 `gt.watch` 推送）。`ref` 是来源字符串的名字、`$变量`、`{lua: 路径}`（直接给的对象，2.15.0）时不按类找，取到就是 `count: 1` 的那一个，取不到在 `error` 里写原因。`targets`（部件写法数组）和 `scenario` 核对按引用解析 |
 | `gt.vars` | `scope: "object"` 写 `{scope: "object", ref}`；界面、类成员的 `path` 是属性路径（`@.X`，Lua 实例字段 `@#X`）；函数参数是对象（UObject 指针、软引用、类引用）时带 `objectClass`（参数的类名，如 `PlayerController`、`WBP_Shop_C`），面板据此只列类型对得上的对象 |
 | `gt.validate` | 按本文校验，错误码见第 10 节。`deep: true` 查引用：类在不在、`part` 第一段在不在 WBP 控件树里（`part_missing`）、`@.X` 在类上有没有（`prop_missing`）、`@.F()` 能不能调（`fn_not_callable`）、op 和属性类型对不对（`op_type`） |
 | `gt.record.*` | 录出来就是本文的写法（第 8 节）。暂停问标识（`gt.record { phase: "ask" }` 和 `gt.record.status` 的 `ask`）带 `ref`（条目的引用）、`node`（`gt.tree` 的 id，调过 `gt.tree` 才有）、`target`（`{obj, part}`，界面引用写名字时同时给 `objects`）；录制内部的选择器文本在 `selector`。`gt.record.key` 的回答：`{step?, resume?, ident: [{prop, op: "eq", value}], rule?: true（写进 identRules）, all?: true（同一列表后面的条目都按它认）}`，先跳过 `{mode: "skip"}`；空 `ident` = 只按第几个认。录制时挑标识只认 `eq` 和条目上的字段（`@item.X` / `@item#X` / `@.X` / `@#X`、`@:text`） |
