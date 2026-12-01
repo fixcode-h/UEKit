@@ -464,7 +464,18 @@ void FGameTestRunner::RunHandler(double InNowSeconds)
 
 FString FGameTestRunner::DescribeStepTitle(const FGameTestStep& InStep)
 {
-	return FString::Printf(TEXT("%s · %s"), *InStep.Label(), InStep.Title.IsEmpty() ? *InStep.Action.ToString() : *InStep.Title);
+	// 名称 → 说明的第一行 → 动作名，和面板运行记录、报告的命名顺序一致；内部 id 不上窗口
+	FString Name = InStep.Title;
+	if (Name.IsEmpty() && !InStep.Note.IsEmpty())
+	{
+		InStep.Note.Split(TEXT("\n"), &Name, nullptr);
+		Name = (Name.IsEmpty() ? InStep.Note : Name).Left(40);
+	}
+	if (Name.IsEmpty())
+	{
+		Name = InStep.Action.ToString();
+	}
+	return FString::Printf(TEXT("%s · %s"), *InStep.Label(), *Name);
 }
 
 FString FGameTestRunner::DescribeStepRule(const FGameTestStep& InStep)

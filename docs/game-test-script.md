@@ -428,7 +428,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 | 主题 | 什么时候 | 字段 |
 | --- | --- | --- |
-| `gt.flow` | 节点开始 / 结束、循环换轮、守护触发 / 结束、暂停 / 继续 | `runId`、`phase`（`enter` / `leave` / `iter` / `guard` / `guardEnd` / `pause` / `resume`）、`id`、`path`、`status?`（`passed` / `failed` / `skipped` / `already` / `warned`：附带 GM 出错只记一笔）、`iter?`、`guard?`、`ms?`、`waitMs?`（2.15.0，叶子结束时：起步前因为步间隔、UI 间隔等了多久）、`vars?`（只在 `pause` 时） |
+| `gt.flow` | 节点开始 / 结束、循环换轮、守护触发 / 结束、暂停 / 继续 | `runId`、`phase`（`enter` / `leave` / `iter` / `guard` / `guardEnd` / `pause` / `resume`）、`id`、`path`、`status?`（`passed` / `failed` / `skipped` / `already` / `warned`：附带 GM 出错只记一笔）、`iter?`、`guard?`、`ms?`、`waitMs?`（2.15.0，叶子结束时：起步前因为步间隔、UI 间隔等了多久）、`calls?`（子脚本里的步骤：外层到内层每个 call 步骤的 key）、`step?`（2.15.2，`enter` 时：子脚本里的和自动插的 `_pie.*` 步骤带上这一步的字段，不含数组，面板按它显示名字）、`vars?`（只在 `pause` 时） |
 | `gt.pick` | 抓取中：画面变了（按 `fps`）；游戏里按住 Ctrl+Alt 点了一下（这一下不传给游戏） | `kind`：`frame`（`jpg`、`width`、`height`）/ `picked`（同 `gt.pick action=at` 的返回，`via: "game"`；没抓到时只有 `error`） |
 | `gt.watch` | 登记的查询结果变了 | `id`、`seq`、`results: {变了的键: 结果}` |
 | `gt.record` | 录编辑器操作也推这个主题 | 同游戏录制，多 `target: "editor"`；`gt.editrec.status` 的字段 |
