@@ -217,6 +217,7 @@ void FGameTestRunner::Tick(double InNowSeconds)
 	}
 	else if (bActive && bStepInFlight)
 	{
+		ProbeTouch();
 		if (PendingPredicate.IsSet() && PendingPredicate(InNowSeconds))
 		{
 			if (PendingFailure.IsValid() && !PendingFailure->IsEmpty())
@@ -479,6 +480,28 @@ void FGameTestRunner::RecordTouch(const FGameTestStepContext& InContext)
 	Touch.StepText = DescribeStepTitle(CurrentRecord.Step);
 	Touch.Rule = DescribeStepRule(CurrentRecord.Step);
 	bTouchPending = true;
+}
+
+void FGameTestRunner::ProbeTouch()
+{
+	// 等界面出来的步骤（点击、输入、按住……）开始时控件往往还没出来，动作只在开头解析一次、之后在自己的谓词里找，
+	// 找到了也不回报：画面上就框不出这一步要操作的控件（用户 2026-12-01 反馈只看到横幅没框）。
+	// 这里在等的每一帧补解析一次，找到就记下，之后不再解析。
+	if (bTouchPending || CurrentRecord.Step.Target.IsEmpty() || !CurrentRecord.Step.Params.IsValid())
+	{
+		return;
+	}
+	FGameTestStepContext Probe;
+	Probe.Step = &CurrentRecord.Step;
+	Probe.Handles = Handles;
+	// 只看不写：不往这一步的结果里加 picked（动作自己解析时会写）
+	Probe.Payload.Reset();
+	TSharedPtr<FGameTestWidgetNode> ProbeNode;
+	FString ProbeError;
+	if (GameTestHandlers::TryResolveStepTarget(Probe, ProbeNode, ProbeError))
+	{
+		RecordTouch(Probe);
+	}
 }
 
 void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FString& InMessage, double InNowSeconds)

@@ -11,6 +11,7 @@
 #include "Dom/JsonValue.h"
 #include "Observe/Ref/GameTestPropPath.h"
 #include "Observe/Ref/GameTestRefResolve.h"
+#include "Observe/Overlay/GameTestWidgetOutline.h"
 
 #include "Components/Widget.h"
 #include "Containers/Ticker.h"
@@ -67,19 +68,14 @@ namespace GameTestRpcHighlightImpl
 			const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9);
 			for (const FHighlightBox& Box : Paint->Boxes)
 			{
-				const UWidget* Widget = Box.Widget.Get();
-				if (Widget == nullptr || !Widget->GetCachedWidget().IsValid())
+				// 和跑测试时框控件的覆盖层同一套算法（GameTestWidgetOutline）
+				FVector2D Min;
+				FVector2D Max;
+				if (!GameTestWidgetOutline::LocalRect(Box.Widget.Get(), InAllottedGeometry, Min, Max))
 				{
 					continue;
 				}
-				// 控件的几何是绝对坐标：两个角都过 AbsoluteToLocal（同时消掉窗口平移和 DPI 缩放，见执行器高亮层的说明）
-				const FGeometry& Geometry = Widget->GetCachedGeometry();
-				const FVector2D AbsMin = FVector2D(Geometry.GetAbsolutePosition());
-				const FVector2D AbsMax = AbsMin + FVector2D(Geometry.GetAbsoluteSize());
-				const FVector2D Min = FVector2D(InAllottedGeometry.AbsoluteToLocal(AbsMin));
-				const FVector2D Max = FVector2D(InAllottedGeometry.AbsoluteToLocal(AbsMax));
-				const TArray<FVector2D> Outline = { FVector2D(Min.X, Min.Y), FVector2D(Max.X, Min.Y), FVector2D(Max.X, Max.Y), FVector2D(Min.X, Max.Y), FVector2D(Min.X, Min.Y) };
-				FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InAllottedGeometry.ToPaintGeometry(), Outline, ESlateDrawEffect::None, Paint->Color, true, 2.0f);
+				GameTestWidgetOutline::Draw(OutDrawElements, InLayerId, InAllottedGeometry, Min, Max, Paint->Color, 2.0f);
 				if (!Box.Label.IsEmpty())
 				{
 					const FVector2D LabelAt(Min.X + 2.0, FMath::Max(0.0, Min.Y - 14.0));

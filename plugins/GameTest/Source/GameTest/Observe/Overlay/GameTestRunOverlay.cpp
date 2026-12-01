@@ -3,6 +3,7 @@
 #include "Observe/Overlay/GameTestRunOverlay.h"
 #include "Core/GameTestRunner.h"
 #include "Observe/Overlay/GameTestClickMark.h"
+#include "Observe/Overlay/GameTestWidgetOutline.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Components/Widget.h"
@@ -292,33 +293,26 @@ namespace GameTestRunOverlayImpl
 
 		static void PaintBox(const FPaint& InData, const FGeometry& InGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId)
 		{
-			FVector2D AbsMin = InData.BoxMin;
-			FVector2D AbsMax = InData.BoxMax;
-			bool bHasRect = InData.bBoxHasRect;
-			const UWidget* Widget = InData.Widget.Get();
-			if (Widget != nullptr && Widget->GetCachedWidget().IsValid())
+			// 控件还在画就按它此刻的几何框（和面板控件树的描边 gt.highlight 同一套算法）；控件已经没了（点完关掉的弹窗）用记下的矩形
+			FVector2D Min;
+			FVector2D Max;
+			if (!GameTestWidgetOutline::LocalRect(InData.Widget.Get(), InGeometry, Min, Max))
 			{
-				const FGeometry& Cached = Widget->GetCachedGeometry();
-				AbsMin = FVector2D(Cached.GetAbsolutePosition());
-				AbsMax = AbsMin + FVector2D(Cached.GetAbsoluteSize());
-				bHasRect = AbsMax.X - AbsMin.X >= 1.0 && AbsMax.Y - AbsMin.Y >= 1.0;
-			}
-			if (!bHasRect)
-			{
-				return;
+				if (!InData.bBoxHasRect)
+				{
+					return;
+				}
+				GameTestWidgetOutline::AbsoluteToLocal(InGeometry, InData.BoxMin, InData.BoxMax, Min, Max);
 			}
 
 			const float Alpha = FadeAlpha(InData.BoxUntil, InData.Now);
 			const double K = DrawScale(InGeometry, InData.UserScale);
 			const FLinearColor Color = InData.State == FGameTestTouch::EState::Succeeded ? SuccessColor
 				: InData.State == FGameTestTouch::EState::Failed ? FailureColor : RunningColor;
-			const FVector2D Min = FVector2D(InGeometry.AbsoluteToLocal(AbsMin));
-			const FVector2D Max = FVector2D(InGeometry.AbsoluteToLocal(AbsMax));
 
 			// 框里铺一层很淡的底色：小控件只描边时不好找
 			FSlateDrawElement::MakeBox(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(Max - Min, FSlateLayoutTransform(Min)), WhiteBrush(), ESlateDrawEffect::None, WithAlpha(Color, 0.12f * Alpha));
-			const TArray<FVector2D> Outline = { FVector2D(Min.X, Min.Y), FVector2D(Max.X, Min.Y), FVector2D(Max.X, Max.Y), FVector2D(Min.X, Max.Y), FVector2D(Min.X, Min.Y) };
-			FSlateDrawElement::MakeLines(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(), Outline, ESlateDrawEffect::None, WithAlpha(Color, Alpha), /*bAntialias=*/true, static_cast<float>(3.0 * K));
+			GameTestWidgetOutline::Draw(OutDrawElements, InLayerId, InGeometry, Min, Max, WithAlpha(Color, Alpha), static_cast<float>(3.0 * K));
 
 			TArray<FLabelLine> Lines;
 			const FVector2D Local = FVector2D(InGeometry.GetLocalSize());
@@ -472,7 +466,7 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, const FGameTestSte
 	using namespace GameTestRunOverlayImpl;
 
 	const GameTestClickMark::FMark& Click = GameTestClickMark::Last();
-	const bool bNewTouch = InTouch.Serial > 0 && InTouch.Serial != SeenTouchSerial && InTouch.Widget.IsValid();
+	const bool bNewTouch = InTouch.Serial > 0 && InTouch.Serial != SeenTouchSerial && (InTouch.Widget.IsValid() || InTouch.bHasRect);
 	const bool bNewClick = Click.Serial > 0 && Click.Serial != SeenClickSerial;
 	const bool bNewBanner = InBanner.Serial > 0 && InBanner.Serial != SeenBannerSerial && bInRunBusy;
 	// 关着时也记下看过了：再打开时不补画之前的
