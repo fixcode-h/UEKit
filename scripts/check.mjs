@@ -1,7 +1,7 @@
 // 提交前和 CI 都跑：node scripts/check.mjs [--plugin A,B]。
 // 云端编不了 UE 的 C++，这里只查编译前就能查出来的东西：版本号四处一致、模块目录和清单对得上、
 // 包里不会混进编译产物、扩展插件声明了 UELink 依赖、扩展不自己开 HTTP 服务、旧名字没有漏改。
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { listPlugins, pickPlugins, readChangelog, readVersionMacro, semver, walk } from './lib.mjs'
 import { findWrappedSignatures } from './sig-wrap.mjs'
@@ -74,6 +74,26 @@ for (const p of plugins) {
   for (const rel of rels) {
     const m = rel.match(/^Source\/([^/]+)\//)
     if (m && !moduleNames.includes(m[1])) fail(`Source/${m[1]} 不在 .uplugin 的 Modules 里`)
+  }
+
+  // ---- 用到的引擎类型和 Build.cs 依赖对得上：头文件找得到（别的依赖顺带加了 include 路径），链接时才报 LNK2019
+  // （GameTest 2.13.1 的自测界面用了 EKeys::Escape，GameTestTests 没依赖 InputCore）。只查常见的几个
+  const SYMBOL_MODULES = [
+    [/\bEKeys::/, 'InputCore'],
+    [/\bIPluginManager::/, 'Projects'],
+    [/\bIImageWrapperModule\b/, 'ImageWrapper'],
+    [/\bFSlateApplication::/, 'Slate'],
+  ]
+  for (const name of moduleNames) {
+    const buildCs = path.join(p.dir, 'Source', name, `${name}.Build.cs`)
+    if (!existsSync(buildCs)) continue
+    const deps = readFileSync(buildCs, 'utf8')
+    const mine = files.filter((f) => /\.(h|cpp)$/.test(f) && path.relative(p.dir, f).replace(/\\/g, '/').startsWith(`Source/${name}/`))
+    for (const [re, mod] of SYMBOL_MODULES) {
+      if (deps.includes(`"${mod}"`)) continue
+      const hit = mine.find((f) => re.test(readFileSync(f, 'utf8')))
+      if (hit) fail(`${path.relative(p.dir, hit).replace(/\\/g, '/')} 用了 ${mod} 模块的类型，${name}.Build.cs 没依赖 "${mod}"：链接时会报 LNK2019`)
+    }
   }
 
   // ---- 逐个源文件

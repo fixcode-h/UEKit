@@ -27,6 +27,8 @@ public class GameTestTests : ModuleRules
 			"Engine",
 			// 控件树模型里带 TWeakObjectPtr<UWidget>，测试引用它就要看得见 UMG 的类型。
 			"UMG",
+			// 自测界面用 EKeys::Escape 接住返回键：EKeys 在 InputCore 里，不写链接时找不到（2.13.1 的 LNK2019）
+			"InputCore",
 			"Slate",
 			"SlateCore",
 			"CommonUI",
