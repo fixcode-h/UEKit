@@ -212,6 +212,7 @@
   - `chain` 是沿元表 `__index` 往上的每一层，`name` 是它在 `package.loaded` 里的模块名（不是模块时为空）。
   - `upvalues` 是自己的函数用到的 upvalue（模块顶部的 `local`），同名只列一次，最多 100 个，只给简单值。
 - `lua.call {"path"?, "keys": [函数路径], "self"?: false, "args"?: [JSON], "timeoutMs"?: 10000}` → `{"results", "output", "ms", "changes"?: [{"k", "before", "after"}]}`：沿 `keys` 找到函数，`self: true` 时把上一级的表当第一个参数（`obj:fn(...)`）。参数是 JSON，对象和数组转成 Lua 表。在 `lua_pcall` 里执行，超时中止，`print` 收进 `output`。`self: true` 时回包带上 self 表顶层简单字段调用前后的变化。
+- `lua.get` / `lua.call` 2.26.0 起可带 `"refs": true`：值（`lua.get` 的 `value`、`lua.call` 的每个 `results`）是不绑 UObject 的「对象式」表（有元表，或前 64 项里有函数）时，描述里多给 `ref`（`luaref:<编号>`，同 `lua.instances`）和 `module`（元表在 `package.loaded` 里的模块名，认不出时没有）。客户端拿 `ref` 当 `path` 接着读、调（链式取门面 `M:GetSubModule('X'):GetTestInterface()`）。纯数据表（没元表、没函数）不给，照旧按值用。旧版本不认这个参数，回包没有 `ref`。
 - `lua.set` 2.4.0 起 `value` 也可以是 JSON 对象或数组（转成 Lua 表）；原值是表时也能整个换掉，回包 `"undoable": false`、没有 `prev`（客户端不要提供撤回）。
 
 2.19.0 起 Lua 对象列表带状态、类链和归属（代码在 `AgentPanelLuaObjects.cpp`）：
