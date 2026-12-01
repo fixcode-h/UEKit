@@ -2,6 +2,7 @@
 
 #include "Core/Flow/GameTestScriptParser.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/Determinism/GameTestDeterminism.h"
 
 #include "Core/Flow/Blocks/GameTestBlock.h"
 #include "Core/Flow/Blocks/GameTestBlockHooks.h"
@@ -48,6 +49,46 @@ namespace
 			TEXT("code"), TEXT("lib"), TEXT("fn"),
 		};
 		return Fields;
+	}
+
+	/**
+	 * 读 `timeScale`（2.15.0，脚本顶层和块上）：要是 0.1–20 的数。写错报 bad_type，返回 0（不改）。
+	 * 范围和运行配置的 timeScale 一致（GameTestDeterminism）。
+	 */
+	float ReadTimeScaleField(const FJsonObject& InJson, FGameTestDiagSink& InSink)
+	{
+		if (!InJson.HasField(TEXT("timeScale")))
+		{
+			return 0.0f;
+		}
+		double Scale = 0.0;
+		if (!InJson.TryGetNumberField(TEXT("timeScale"), Scale) || Scale < GameTestDeterminism::MinTimeScale || Scale > GameTestDeterminism::MaxTimeScale)
+		{
+			FGameTestDiagSink::FScope Scope(InSink, TEXT("timeScale"));
+			InSink.Error(TEXT("bad_type"), FString::Printf(TEXT("timeScale 要写 %.1f–%.0f 之间的数（1 = 不改，0.5 = 慢一半，2 = 快一倍）"), GameTestDeterminism::MinTimeScale, GameTestDeterminism::MaxTimeScale));
+			return 0.0f;
+		}
+		return static_cast<float>(Scale);
+	}
+
+	/**
+	 * `console slomo` 改游戏时间（2.15.0）：作弊命令要玩家控制器认领，常常回 handled:false、改没改上说不准，
+	 * 而且 run 结束不会还原。提示改用脚本顶层或块上的 timeScale（进块设、出块恢复，报告记下）。
+	 */
+	void WarnSlomoConsole(const FJsonObject& InJson, FGameTestDiagSink& InSink)
+	{
+		FString Action;
+		FString Command;
+		if (!InJson.TryGetStringField(TEXT("action"), Action) || Action != TEXT("console") || !InJson.TryGetStringField(TEXT("command"), Command))
+		{
+			return;
+		}
+		const FString Head = Command.TrimStartAndEnd().ToLower();
+		if (Head == TEXT("slomo") || Head.StartsWith(TEXT("slomo ")))
+		{
+			FGameTestDiagSink::FScope Scope(InSink, TEXT("command"));
+			InSink.Warning(TEXT("prefer_timescale"), TEXT("改游戏时间别用控制台命令（slomo 要玩家控制器认领，常常没执行，run 结束也不还原）：在块上写 \"timeScale\": 0.5（进块设、出块恢复），或在脚本顶层写 timeScale 管整次 run"));
+		}
 	}
 
 	bool IsValidId(const FString& InId)
@@ -239,6 +280,8 @@ void FGameTestScriptParser::ParseHeader(const TSharedPtr<FJsonObject>& InJson, F
 	{
 		GameTestGuards::ParseList(InJson->TryGetField(TEXT("guards")), TEXT("script"), TEXT("guards"), *this, OutScript.Guards);
 	}
+	// 2.15.0：整次 run 的时间缩放，盖过运行配置的 timeScale
+	OutScript.TimeScale = ReadTimeScaleField(*InJson, DiagSink);
 	// 2.10.0：要不要 GameTest 自动开 PIE（auto / manual / none 或对象），开跑时由子系统按它插「确保游戏在跑」
 	if (InJson->HasField(TEXT("pie")))
 	{
@@ -364,6 +407,9 @@ void FGameTestScriptParser::ParseBlock(const FJsonObject& InJson, FGameTestNode&
 {
 	TArray<FString> Allowed = CommonFields();
 	Allowed.Append(OutNode.Block->GetFields());
+	// 块才有的公共字段（2.15.0）：timeScale 进块设、出块恢复，叶子上写报不认识字段
+	Allowed.Add(TEXT("timeScale"));
+	OutNode.TimeScale = ReadTimeScaleField(InJson, DiagSink);
 	for (const auto& Pair : InJson.Values)
 	{
 		const FString Key = GAMETEST_JSON_KEY(Pair.Key);
@@ -407,6 +453,13 @@ void FGameTestScriptParser::ParseLeaf(const TSharedPtr<FJsonObject>& InJson, FGa
 	{
 		DiagSink.Error(CodeOfLeafError(Error), Error);
 	}
+	if (InJson->HasField(TEXT("timeScale")))
+	{
+		// 叶子不能写 timeScale（上面已报不认识字段），补一句怎么改
+		FGameTestDiagSink::FScope Scope(DiagSink, TEXT("timeScale"));
+		DiagSink.Warning(TEXT("timescale_on_leaf"), TEXT("timeScale 只能写在块上或脚本顶层：用 group 把这几步包起来，在 group 上写 timeScale"));
+	}
+	WarnSlomoConsole(*InJson, DiagSink);
 	// 1.9.0 给 assert / wait 加的统一条件和表达式
 	if (InJson->HasField(TEXT("cond")))
 	{

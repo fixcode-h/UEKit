@@ -258,4 +258,4 @@ Slate 段写成 `类型[text=子串][序号]`（后两个可选），多段用 `
 - 2.6.0：步骤 `title`；2.7.0：收尾段 `teardown`；2.8.0：三段（界面上 2026-11-30 前叫执行前 / 执行 / 执行后，现在叫预备 / 开始 / 结束）、`outcome: blocked`
 - 2.10.0：`pie` 自动管 PIE、`pie.ensure`、`events.watch`、`failFast`、判断 `at`、`through`、`to` 写段名、`outcome: aborted`、环境事件
 - 2.11.0：按规则选屏上控件（game-test-ref.md 1.1）；2.12.0：运行配置 `overlay`（画面上标出步骤和点击）
-- 2.15.0：引用 `{"lua": 路径}` 按路径取 Lua 对象、`obj` 字段和来源字符串认 `:Fn(参数)`、`lua:` 模块名认 `/a/b/c`、Lua 节点改全局表的 `lua_global_write` / `globalsTouched`（链式取对象要 UELink 2.26.0）
+- 2.15.0：块上和脚本顶层的 `timeScale`、报告每步 `timing`；改了两个默认：步间隔 `stepDelayMs` 只停在看得见的动作后面（以前每步都停）、读代码值的条件（`value` / `expr` / `api`）没写 `settleMs` / `elseSettleMs` 时是 0（以前 300 / 1000）。旧脚本里为了凑节奏写的 `wait until=seconds` 可以删；依赖「每步都隔 1 秒」才过的脚本，在要等的地方写 `obj.wait` / `wait until=cond`，或给条件写 `settleMs`；引用 `{"lua": 路径}` 按路径取 Lua 对象、`obj` 字段和来源字符串认 `:Fn(参数)`、`lua:` 模块名认 `/a/b/c`、Lua 节点改全局表的 `lua_global_write` / `globalsTouched`（链式取对象要 UELink 2.26.0）

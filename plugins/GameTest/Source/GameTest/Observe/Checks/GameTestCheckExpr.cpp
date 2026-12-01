@@ -13,6 +13,8 @@ namespace
 	{
 	public:
 		virtual FName GetKey() const override { return TEXT("expr"); }
+		/** 读代码里的值，不是界面：没写 settleMs 时不稳住（2.15.0） */
+		virtual bool SettlesByDefault() const override { return false; }
 		virtual FString GetSummary() const override { return TEXT("表达式成立（真值）"); }
 		virtual bool Matches(const FJsonObject& InJson) const override { return InJson.HasField(TEXT("expr")); }
 

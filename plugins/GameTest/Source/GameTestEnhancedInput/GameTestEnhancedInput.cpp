@@ -162,10 +162,10 @@ public:
 	{
 		GameTestActions::Register({ TEXT("input.start"), TEXT("asset,value,client"), false, false,
 			TEXT("按输入资产开始持续注入（每 tick 重发、走完整 modifier/trigger 链，与真实按键同一条路）；重复注入同一资产以最后一次的值为准，run 结束或取消时自动清空。字段名是 asset 不是 action——action 是公共字段里的动作名；多客户端会话用 client 选注入到哪一端（缺省 server）"),
-			&HandleInputStart, TEXT("GameTestEnhancedInput") });
+			&HandleInputStart, TEXT("GameTestEnhancedInput"), /*bVisible=*/true });
 		GameTestActions::Register({ TEXT("input.stop"), TEXT("asset,client"), false, false,
 			TEXT("停止某个输入资产的持续注入；对没在注入的资产会失败并说明（字段名是 asset，理由同 input.start；client 须与注入时一致）"),
-			&HandleInputStop, TEXT("GameTestEnhancedInput") });
+			&HandleInputStop, TEXT("GameTestEnhancedInput"), /*bVisible=*/true });
 
 		RunFinishedHandle = GameTestHooks::OnRunFinished().AddStatic(&ClearInjections);
 		HealthHandle = GameTestHooks::OnHealth().AddLambda([](FJsonObject& OutHealth)

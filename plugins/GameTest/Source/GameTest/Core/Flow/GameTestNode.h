@@ -52,6 +52,8 @@ struct GAMETEST_API FGameTestNode
 
 	/** 这一块 / 这一步里生效的守护。 */
 	TArray<TSharedRef<FGameTestGuardDef>> Guards;
+	/** 块上的 `timeScale`（2.15.0）：进块把游戏时间缩放设成它、出块恢复；0 = 不改。只有块能写。 */
+	float TimeScale = 0.0f;
 	bool bDisabled = false;
 	/** 执行期间日志里出现 Error / Ensure / Lua 报错就算失败。 */
 	bool bExpectNoErrors = false;
@@ -104,6 +106,8 @@ struct GAMETEST_API FGameTestScript
 	FString Path;
 	FString Name;
 	int32 SchemaVersion = 3;
+	/** 脚本顶层的 `timeScale`（2.15.0）：盖过运行配置的 timeScale，整次 run 生效；0 = 按运行配置。 */
+	float TimeScale = 0.0f;
 	TArray<FGameTestParamDef> Params;
 	TSharedPtr<FJsonObject> Vars;
 	TSharedPtr<FJsonObject> Objects;

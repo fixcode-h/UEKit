@@ -377,6 +377,12 @@ namespace GameTestHandlers
 			if (Verdict == FGameTestCondWatch::EVerdict::Holds)
 			{
 				Payload->SetObjectField(TEXT("cond"), Watch->GetLast().ToJson());
+				// 稳住花的时间：执行器收进报告的 timing.settleMs（2.15.0），看得出「早就成立、白等了多久」
+				const double HeldMs = Watch->HeldMs(InNow);
+				if (HeldMs >= 1.0)
+				{
+					Payload->SetNumberField(GameTestStepTiming::SettlePayloadKey(), FMath::RoundToDouble(HeldMs));
+				}
 				return true;
 			}
 			if (FailFast <= 0.0)

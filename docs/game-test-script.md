@@ -71,6 +71,8 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 所有步骤共用的字段：`id`、`title`（节点名称：很短的一句中文说这一步做什么，画布节点、运行记录、报告、对话卡片先显示它）、`note`（详细说明：为什么这样做、要注意什么）、`onFail`（`stop` 默认 / `continue` / `retry`）+ `retries`、`timeoutMs`、`skipIf`（统一条件 + 原有 `also` / `verify`）、`guards`（只在这一块里生效）、`expectNoErrors`（这一步 / 这一块执行期间日志里出现 Error、Ensure、Lua 报错就算失败，默认 false）、`disabled`（true 时跳过，报告记 `disabled`）、`hooks`（附带 GM，见 2.1）。
 
+块（`group`、`if`、`loop`、`call`……）还能写 `timeScale`（0.1–20，2.15.0）：进块把游戏时间缩放设成它、出块（做完、失败、被 `break` 穿过、停止）恢复成进块前的值，这一块的报告记录带 `payload.timeScale`。等短窗口想放慢、等冷却想加快时用，比 `console slomo` 可靠（作弊命令要玩家控制器认领，常常没执行，run 结束也不还原）。叶子上写报 `unknown_field`，要只管一步就用 `group` 包起来；脚本顶层写的管整次 run。
+
 | `action` | 字段 | 说明 |
 | --- | --- | --- |
 | `group` | `name`, `do`, `recorded?`（录制产生的段，面板默认折叠） | 步骤段 |
@@ -158,8 +160,9 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 ### 4.2 稳住和反面
 
-- `settleMs`（默认 300）：连续成立这么久才算成立。写在条件根上，对整棵树算。
-- `elseSettleMs`（默认 1000）：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
+- `settleMs`：连续成立这么久才算成立。写在条件根上，对整棵树算。
+- `elseSettleMs`：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
+- 不写时的默认值（2.15.0）：条件里有**界面判断**（对象属性、`:onScreen`、`:shown`……，或 `at`、`actorNear`、`alias`）时用运行配置的默认值（300 / 1000），界面数据可能晚一两帧才刷上来；**全是读代码值的判断**（`value`、`expr`、`api`）时是 0，马上下结论——值就是值，稳住只会让每个 `if`、`loop`、`wait` 白等。要稳住就自己写 `settleMs`。等离散的事件不要用 `wait until=cond` 轮询状态（瞬态会漏）。
 - 反面判断（`:exists` / `:shown` / `:onScreen` 为 false）只在它所在的对象已经找到时才算数（同 skipIf 规则）；对象层的 `@:exists` 为 false 在对象找不到时就是成立。
 - 读不到（对象不在、字段不存在）：这条判断不成立，报告里 `unresolved: 原因`。
 
@@ -392,6 +395,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 - 每步 `id`、`path`；报告仍是按执行顺序的平铺列表：块结束时记一条 `block: true` 的记录，块里的步骤各记各的，面板按 `path` 前缀挂到块下面；循环里的记录带 `iter`（从 0）。没走的分支不记录，`disabled` 的步骤记 `disabled`，没轮到的记 `skipped`。
 - `payload.guards`、`payload.invoke`、`payload.object`、`payload.cond`（判断的每一项：`path`、`holds`、`actual`、`unresolved?`）、`payload.vars`（这一步引用的 `$变量` 和它写的变量——`set` 的 `var`、`saveAs`、循环的 `as`——在这一步结束时的值，`{名字: 值}`；块不列子步骤的；只有通过 / 失败的步骤有；取不到的不写；超过 300 字的值给截过的文字，一步合计约 2000 字，超出标 `_truncated: true`）。
+- `timing`（2.15.0，叶子步骤）：`delayMs` 步间隔、`uiGapMs` UI 操作间隔、`settleMs` 稳住、`runMs` 执行，为 0 的不写，见 game-test.md「每步时间拆开」。
 - 历史（`history.json`）按 id 记失败步骤。
 
 ## 12. 错误码（`gt.validate` 和运行失败的 `code`）
