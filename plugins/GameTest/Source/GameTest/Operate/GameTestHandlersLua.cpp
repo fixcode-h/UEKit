@@ -102,7 +102,10 @@ namespace GameTestHandlersLuaLocal
 		}
 		else
 		{
-			Params.TryGetStringField(TEXT("code"), Code);
+			if (!GameTestLuaChunk::ReadCode(Params, Code))
+			{
+				return Fail(InContext, TEXT("bad_type"), TEXT("Lua 代码节点的 code 要写字符串，或字符串数组（一行一个元素）"));
+			}
 			if (Code.TrimStartAndEnd().IsEmpty())
 			{
 				return Fail(InContext, TEXT("bad_type"), TEXT("Lua 代码节点没写代码"));

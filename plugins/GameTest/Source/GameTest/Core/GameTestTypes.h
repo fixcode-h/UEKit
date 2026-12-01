@@ -171,6 +171,8 @@ struct GAMETEST_API FGameTestReport
 	FString AbortedReason;
 	/** 这次 run 的 PIE 计划和结果（2.10.0，`{mode, why, map, fresh, result}`）；不管 PIE 的 run 为空。 */
 	TSharedPtr<FJsonObject> Pie;
+	/** 脚本快照（2.15.0，GameTestRunSnapshot）：`{dir（相对项目根）, files: [{path, sha1, bytes}], skipped?}`；临时步骤为空。 */
+	TSharedPtr<FJsonObject> Snapshot;
 	/** 这次的种子和是否固定（2.13.0）：失败后「用同一种子重跑」把它传回 gt.run seed。没开始跑时不写。 */
 	TOptional<int32> Seed;
 	bool bSeedFixed = false;
@@ -300,6 +302,8 @@ struct GAMETEST_API FGameTestRunRequest
 	TSharedPtr<FJsonObject> UiLint;
 	/** 这次的 PIE 计划（2.10.0，进报告的 `pie`）；不管 PIE 时为空。 */
 	TSharedPtr<FJsonObject> Pie;
+	/** 开跑时存的脚本快照（2.15.0，进报告的 `snapshot`）；临时步骤为空。 */
+	TSharedPtr<FJsonObject> Snapshot;
 	/** 步骤执行期间出现 Lua 报错就判这一步失败（2.10.0，运行配置 scriptErrors=fail）；默认只记进 payload。 */
 	bool bFailOnScriptErrors = false;
 	/** 第几次跑、第一次的 runId（2.13.0，rerunOnFail 自动重跑时由子系统填）。 */

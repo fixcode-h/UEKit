@@ -2,6 +2,7 @@
 
 #include "Core/GameTestRunConfig.h"
 #include "Core/Determinism/GameTestDeterminism.h"
+#include "Core/Pie/GameTestCodeFreshness.h"
 #include "Core/Pie/GameTestPie.h"
 
 #include "Core/Flow/GameTestGuards.h"
@@ -123,6 +124,7 @@ const TArray<FString>& GameTestRunConfig::KnownFields()
 		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("uiLint"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
 		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("overlayScale"), TEXT("stepWindow"), TEXT("rerunOnFail"), TEXT("replay"),
+		TEXT("codeDirs"), TEXT("sourceDirs"),
 	};
 	return Fields;
 }
@@ -413,6 +415,11 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		}
 	}
 
+	if (!GameTestCodeFreshness::ParseConfig(InJson, OutConfig.CodeDirs, OutConfig.SourceDirs, OutError))
+	{
+		return false;
+	}
+
 	return ParseScriptSection(InJson, OutConfig, OutError);
 }
 
@@ -529,6 +536,7 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 		Json->SetNumberField(TEXT("maxCallDepth"), InConfig.ScriptOptions.MaxCallDepth);
 	}
 	GameTestRunConfigRef::Write(InConfig.ScriptOptions, *Json);
+	GameTestCodeFreshness::WriteConfig(InConfig.CodeDirs, InConfig.SourceDirs, *Json);
 	return Json;
 }
 

@@ -75,6 +75,7 @@ bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGame
 		// 复制一份：跑的过程中往上写 result，不改请求里那份
 		Report.Pie = MakeShared<FJsonObject>(*InRequest.Pie);
 	}
+	Report.Snapshot = InRequest.Snapshot;
 
 	// 脚本上下文：一次 run 一个，归 Flow 持有，地址整个 run 不变（跨帧接口捕获了它）。
 	TUniquePtr<FGameTestFlowContext> FlowContext = MakeUnique<FGameTestFlowContext>();

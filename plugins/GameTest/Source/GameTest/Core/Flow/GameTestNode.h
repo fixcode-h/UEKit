@@ -120,6 +120,8 @@ struct GAMETEST_API FGameTestScript
 	 * 在它的 setup 之前跑。直接运行的脚本不用它（预备段自动插的「等游戏就绪」已经等了）。
 	 */
 	FGameTestNodeList Ready;
+	/** 整棵脚本里被 call 的子脚本（2.15.0，相对场景根，只在直接运行的脚本上填）：run 存脚本快照用。 */
+	TArray<FString> CalledPaths;
 
 	/** 按 id 或路径找节点（断点、from / to、gt.debug）。 */
 	const FGameTestNode* FindNode(const FString& InKey) const;

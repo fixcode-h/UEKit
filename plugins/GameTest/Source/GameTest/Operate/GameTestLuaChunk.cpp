@@ -230,3 +230,37 @@ FString GameTestLuaChunk::BuildFnCall(const FString& InName, const TSharedPtr<FJ
 	}
 	return FString::Printf(TEXT("return fn[%s](%s)"), *QuoteLua(InName), *FString::Join(Params, TEXT(", ")));
 }
+
+bool GameTestLuaChunk::ReadCode(const FJsonObject& InParams, FString& OutCode)
+{
+	OutCode.Reset();
+	const TSharedPtr<FJsonValue> Value = InParams.TryGetField(TEXT("code"));
+	if (!Value.IsValid())
+	{
+		return true;
+	}
+	// TryGetString 会把数字、布尔也转成字符串，这里只认真正的字符串
+	if (Value->Type == EJson::String)
+	{
+		OutCode = Value->AsString();
+		return true;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Lines = nullptr;
+	if (!Value->TryGetArray(Lines) || Lines == nullptr)
+	{
+		return false;
+	}
+	TArray<FString> Parts;
+	for (const TSharedPtr<FJsonValue>& Line : *Lines)
+	{
+		FString Text;
+		if (!Line.IsValid() || Line->Type != EJson::String || !Line->TryGetString(Text))
+		{
+			OutCode.Reset();
+			return false;
+		}
+		Parts.Add(Text);
+	}
+	OutCode = FString::Join(Parts, TEXT("\n"));
+	return true;
+}

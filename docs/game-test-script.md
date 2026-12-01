@@ -85,7 +85,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `fail` | `message`（可用表达式） | 主动失败 |
 | `gm.run` | `gm: {kind, name}`、`args`、`run` | 执行一条 Agent 面板的 GM（C++ / Lua / 控制台 / 自定义 GM / 宏）：`run` 里一般是 `api Gm.Run`、`api Gm.Lua`、`console`、`obj.call`。GameTest 不读面板的 gm.json：面板存盘、运行前按 GM 库把它展开成步骤写进 `run`，这里只跑 `run`；`gm` 记是哪条（报告带 `payload.gm`）。`args` 在外层求值（可写 `$变量`、`= 表达式`），`run` 里按 `$参数名` 用，出了这一步看不到。缺 `run` 加载时报 `bad_type`。（`gm` 这个名字是控制台 GM 命令的叶子动作，所以叫 `gm.run`） |
 | `obj.do` | `obj`、`part?`、`each?`、`ops`、`run` | 对象调用：对同一个对象依次调几个函数、读写几个字段（`ops`：`[{kind: "call", function, args, saveAs?, expect?} / {kind: "get", prop, saveAs} / {kind: "set", prop, value}]`）。和 `gm.run` 一样，面板存盘、运行前把 `ops` 展开成 `obj.call` / `obj.set` / `set` 步骤写进 `run`，这里只跑 `run`；缺 `run` 加载时报 `bad_type`。只调项目实际的业务接口，不为测试另写接口 |
-| `lua` | `code`、`args?`、`lib?`、`saveAs?`、`expect?` | 跑一段写在节点里的 Lua（第 6.1 节）。代码存在脚本 JSON 里，**不存成 .lua 文件** |
+| `lua` | `code`、`args?`、`lib?`、`saveAs?`、`expect?` | 跑一段写在节点里的 Lua（第 6.1 节）。代码存在脚本 JSON 里，**不存成 .lua 文件**；`code` 可写字符串或字符串数组（一行一个元素） |
 | `luafn` | `fn`、`args?`、`lib`、`saveAs?`、`expect?` | 调面板函数库里的一个函数（第 6.1 节） |
 | `obj.close` | `obj`, `how`, `verify`, `verifyMs` | 关界面 / 对象，见 game-test-ref.md 5.2 |
 | `obj.find` / `obj.wait` / `obj.set` | 见 game-test-ref.md 5.3 | |
@@ -266,7 +266,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
   "lib": { "背包.加物品": { "params": ["itemId", "count"], "body": "return require('Game.Bag.BagModule').Add(itemId, count)" } } }
 ```
 
-- `code`：一段 Lua。可以写成表达式（`a + 1`）或语句（最后 `return` 结果）；可以 `require` 项目已有模块。`args` 的每一项在外层求值（可写 `$变量`、`= 表达式`）后成为代码里的同名局部变量。
+- `code`：一段 Lua。可以写成表达式（`a + 1`）或语句（最后 `return` 结果）；可以 `require` 项目已有模块。超过一两行的写成**字符串数组**（2.15.0，一行一个元素，按换行拼起来跑，报错行号就是数组下标 + 1）：`"code": ["local Bag = require('Game.Bag.BagModule')", "return Bag.GetCount(itemId)"]`。按行改代码时只换那一个元素，不用整份重写；面板编辑器照旧显示成多行，两种写法都认。`args` 的每一项在外层求值（可写 `$变量`、`= 表达式`）后成为代码里的同名局部变量。
 - 运行环境：每次一个新表当环境（读不到的名字回落到 `_G`），给代码的全局赋值不会留在游戏里；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；`fn["库.名字"](...)` 调函数库里的函数。
 - 函数库：面板把函数存在文档根的 `AgentPanel/UE/gametest-lua.json`（一组 `库.名字` → 参数名 + 函数体，不许有类结构）。GameTest 不读这个文件：面板存盘、运行前把这一步用到的函数写进 `lib`（`{名字: {params: [参数名], body: "函数体"}}`；`lua` 节点用到 `fn[...]` 时也带）。`luafn` 的 `args` 按参数名给（对象），没给的参数是 nil。
 - 报错位置：节点里的代码叫 `GameTest:#<步骤 id>`，函数库叫 `GameTest:库.<名字>`，Lua 报错和日志里按这个找。

@@ -9,6 +9,7 @@
 #include "Core/GameTestJson.h"
 #include "Core/GameTestRunConfig.h"
 #include "Core/GameTestWorld.h"
+#include "Core/Pie/GameTestCodeFreshness.h"
 #include "Core/Pie/GameTestPie.h"
 #include "Editor/GameTestEditorApi.h"
 
@@ -148,6 +149,11 @@ namespace GameTestHandlers
 			else if (Fresh == EGameTestPieFresh::Code && GameTestPieState::IsStale(Stale))
 			{
 				Restart = FString::Printf(TEXT("代码有更新：%s"), *Stale);
+			}
+			else if (Fresh == EGameTestPieFresh::Code && GameTestCodeFreshness::AreCodeDirsNewerThanPie(Stale))
+			{
+				// 2.15.0：项目自己的编译工具没调 gt.artifacts 时，看运行配置 codeDirs 里产物的修改时间兜底
+				Restart = FString::Printf(TEXT("代码产物有更新：%s"), *Stale);
 			}
 		}
 

@@ -120,6 +120,12 @@ struct GAMETEST_API FGameTestRunConfig
 	int32 ReplaySeconds = 10;
 	int32 ReplayMaxWidth = 640;
 	TSharedPtr<FJsonValue> ReplayRaw;
+	/**
+	 * 代码新鲜度兜底（2.15.0，GameTestCodeFreshness）：`codeDirs` 是游戏读的产物目录（相对项目根），
+	 * 比这次 PIE 新时 fresh=code 重开；`sourceDirs` 是源码目录，开跑时比产物新就在报告里记 codeStale。没写为空。
+	 */
+	TArray<FString> CodeDirs;
+	TArray<FString> SourceDirs;
 };
 
 class GAMETEST_API GameTestRunConfig

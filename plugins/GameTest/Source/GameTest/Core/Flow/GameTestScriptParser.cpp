@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/Flow/GameTestScriptParser.h"
+#include "Operate/GameTestLuaChunk.h"
 #include "Core/Pie/GameTestPie.h"
 
 #include "Core/Flow/Blocks/GameTestBlock.h"
@@ -422,6 +423,13 @@ void FGameTestScriptParser::ParseLeaf(const TSharedPtr<FJsonObject>& InJson, FGa
 	}
 	CheckLeafRefs(*InJson);
 	CheckLeafObjects(*InJson, OutNode.Step.Action);
+	// 2.15.0：lua 节点的 code 可以是字符串或字符串数组（一行一个元素），别的类型开跑前就报
+	FString LuaCode;
+	if (OutNode.Step.Action == FName(TEXT("lua")) && !GameTestLuaChunk::ReadCode(*InJson, LuaCode))
+	{
+		FGameTestDiagSink::FScope CodeScope(DiagSink, TEXT("code"));
+		DiagSink.Error(TEXT("bad_type"), TEXT("Lua 代码节点的 code 要写字符串，或字符串数组（一行一个元素）"));
+	}
 	FString SaveAs;
 	if (InJson->TryGetStringField(TEXT("saveAs"), SaveAs) && !SaveAs.IsEmpty())
 	{
@@ -553,6 +561,19 @@ void FGameTestScriptParser::ParseCallReady(const FJsonObject& InJson, FGameTestS
 	TArray<TSharedPtr<FJsonValue>> Values;
 	Values.Add(MakeShared<FJsonValueObject>(Wait));
 	ParseNodes(MakeShared<FJsonValueArray>(Values), TEXT("pie.readyWhen"), OutScript.Ready);
+}
+
+TArray<FString> FGameTestScriptParser::GetCalledPaths() const
+{
+	TArray<FString> Paths;
+	for (const TPair<FString, TSharedPtr<FGameTestScript>>& Pair : CallCache)
+	{
+		if (Pair.Value.IsValid())
+		{
+			Paths.Add(Pair.Key);
+		}
+	}
+	return Paths;
 }
 
 TSharedPtr<FGameTestScript> FGameTestScriptParser::LoadCall(const FString& InScript)
