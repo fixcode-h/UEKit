@@ -122,7 +122,7 @@ const TArray<FString>& GameTestRunConfig::KnownFields()
 	static const TArray<FString> Fields = {
 		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("uiLint"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("blockers"),
-		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("rerunOnFail"), TEXT("replay"),
+		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("overlayScale"), TEXT("rerunOnFail"), TEXT("replay"),
 	};
 	return Fields;
 }
@@ -341,6 +341,17 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		return false;
 	}
 
+	if (InJson.HasField(TEXT("overlayScale")))
+	{
+		double OverlayScaleNumber = 1.0;
+		if (!InJson.TryGetNumberField(TEXT("overlayScale"), OverlayScaleNumber) || OverlayScaleNumber < 0.5 || OverlayScaleNumber > 3.0)
+		{
+			OutError = TEXT("overlayScale 是画面标注的放大倍数，要写 0.5 到 3 之间的数（默认 1，例如 1.5 放大一半）");
+			return false;
+		}
+		OutConfig.OverlayScale = static_cast<float>(OverlayScaleNumber);
+	}
+
 	if (InJson.HasField(TEXT("rerunOnFail")))
 	{
 		double Rerun = -1.0;
@@ -466,6 +477,11 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	{
 		// 默认开，文件里只留关掉的
 		Json->SetBoolField(TEXT("overlay"), false);
+	}
+	if (!FMath::IsNearlyEqual(InConfig.OverlayScale, 1.0f))
+	{
+		// 默认 1，文件里只留改过的
+		Json->SetNumberField(TEXT("overlayScale"), InConfig.OverlayScale);
 	}
 	if (InConfig.RerunOnFail >= 0)
 	{
