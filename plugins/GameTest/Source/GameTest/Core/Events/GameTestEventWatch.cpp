@@ -16,6 +16,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Observe/Sources/GameTestReflectValue.h"
+#include "Shot/GameTestShot.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
@@ -622,7 +623,8 @@ TSharedPtr<FJsonObject> GameTestEventWatch::FlushToFiles()
 			IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 			if (FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 			{
-				One->SetStringField(TEXT("file"), Rel);
+				// 相对项目根：面板按它读文件画时间轴（和截图、性能曲线一样）
+				One->SetStringField(TEXT("file"), GameTestShot::ToProjectRelative(Path));
 			}
 		}
 		Summary->SetObjectField(Pair.Key, One);
