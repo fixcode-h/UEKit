@@ -218,7 +218,7 @@ namespace
 				TEXT("只读命中测试：这个点上最终会命中谁（返回命中路径与最顶层控件；被遮挡时失败并给出遮挡者）"),
 				&GameTestHandlers::HandleProbe },
 			{ TEXT("obj.find"), TEXT("obj,saveAs"), false, false,
-				TEXT("按对象引用找到对象（找不到等到超时），存进变量 saveAs（这次运行里的弱引用），之后写 \"$变量\" 引用它"),
+				TEXT("按对象引用找到对象（找不到等到超时），存进变量 saveAs（这次运行里的弱引用），之后写 \"$变量\" 引用它；按路径取 Lua 对象写 obj: {\"lua\": \"@luaG.路径:GetX()\"}"),
 				&GameTestHandlers::HandleObjFind },
 			{ TEXT("obj.wait"), TEXT("obj,prop,op,value,tol,ignoreCase,cmp,settleMs"), false, false,
 				TEXT("wait until=cond 的简写：等到对象的这个判断成立（prop 省略 = @:exists is true；等它消失写 prop \"@:exists\" value false）"),
@@ -227,7 +227,7 @@ namespace
 				TEXT("设对象（或 part）的属性：控件状态走控件自己的 setter 让委托照常触发（Visibility、IsChecked、Text、Value、IsEnabled），其余反射写入或 Lua 字段赋值；只读的报 prop_readonly"),
 				&GameTestHandlers::HandleObjSet },
 			{ TEXT("obj.call"), TEXT("obj,part,function,args,saveAs,expect,each"), false, false,
-				TEXT("调函数：obj 是引用 / @来源 / @luaMod.模块，part 选对象里的控件或组件；省略 obj 时 function 写 类名.函数 调静态函数；args 按参数名给（Lua 按顺序给数组）；返回值存 saveAs，expect 是对返回值的统一条件；each: true 时引用命中几个就每个都调（返回值是数组，任一失败整步失败，已调的不回滚）"),
+				TEXT("调函数：obj 是引用（含按路径取 Lua 对象 {\"lua\": \"@luaG.路径:GetX()\"}）/ @来源（可带 .Fn(参数)、:Fn(参数) 链式调用）/ @luaMod.模块，part 选对象里的控件或组件；省略 obj 时 function 写 类名.函数 调静态函数；args 按参数名给（Lua 按顺序给数组）；返回值存 saveAs，expect 是对返回值的统一条件；each: true 时引用命中几个就每个都调（返回值是数组，任一失败整步失败，已调的不回滚）"),
 				&GameTestHandlers::HandleObjCall },
 			{ TEXT("obj.close"), TEXT("obj,how,verify,verifyMs"), false, false,
 				TEXT("关掉对象：how 是关闭方式列表（call / lua / click / visibility / remove / pop / key / destroy），按顺序试，每种做完按 verify（gone / hidden / none）核对；省略 how 用运行配置 closeRules 或按类推荐"),
@@ -236,7 +236,7 @@ namespace
 				TEXT("调接口库里的接口（gt.api 列出全部）：args 按参数名给，cond 类型的参数原样传；要等待的接口（Wait.*）在这一步里跨帧等到完成；返回值存 saveAs，expect 是对返回值的统一条件"),
 				&GameTestHandlers::HandleApi },
 			{ TEXT("lua"), TEXT("code,args,lib,saveAs,expect"), false, false,
-				TEXT("Lua 代码节点（2.9.0）：code 是写在节点里的 Lua（不落成文件），args 的每一项在代码里直接当变量用（值在外层求，可写 $变量、= 表达式），lib 是面板展开时写进的函数库（代码里 fn.名字(...) 调）；return 的值存 saveAs，expect 是对它的统一条件。在沙箱环境里跑：读得到全局，写全局不污染 _G。默认 2 秒超时（timeoutMs 最多 10000）"),
+				TEXT("Lua 代码节点（2.9.0）：code 是写在节点里的 Lua（不落成文件），args 的每一项在代码里直接当变量用（值在外层求，可写 $变量、= 表达式），lib 是面板展开时写进的函数库（代码里 fn.名字(...) 调）；return 的值存 saveAs，expect 是对它的统一条件。在沙箱环境里跑：读得到全局，写全局变量不污染 _G；但给已有全局表的字段赋值（_SP.X = …）会改到游戏，写法检查给 warning，运行时记进 globalsTouched。默认 2 秒超时（timeoutMs 最多 10000）"),
 				&GameTestHandlers::HandleLua },
 			{ TEXT("luafn"), TEXT("fn,args,lib,saveAs,expect"), false, false,
 				TEXT("脚本函数节点（2.9.0）：调面板函数库里的函数 fn，args 按参数名给，lib 由面板展开时写进；返回值存 saveAs，expect 是对它的统一条件"),
@@ -244,10 +244,28 @@ namespace
 		};
 	}
 
+	/**
+	 * 主模块里「看得见」的动作（2.15.0，FGameTestActionInfo::bVisible）：做完界面或画面会变，步间隔停在它们后面让人看清。
+	 * 可选模块的动作在它们自己登记时标。
+	 */
+	TArray<FGameTestActionInfo> MarkVisibleBuiltins(TArray<FGameTestActionInfo> InActions)
+	{
+		static const TSet<FName> Visible = {
+			FName(TEXT("click")), FName(TEXT("drag")), FName(TEXT("wheel")), FName(TEXT("type")), FName(TEXT("select")), FName(TEXT("scroll")), FName(TEXT("set")), FName(TEXT("key")),
+			FName(TEXT("input.cursor")), FName(TEXT("move")), FName(TEXT("explore")), FName(TEXT("widget.add")), FName(TEXT("widget.remove")), FName(TEXT("obj.close")),
+			FName(TEXT("pie.start")), FName(TEXT("pie.stop")), FName(TEXT("pie.ensure")), FName(TEXT("level.load")),
+		};
+		for (FGameTestActionInfo& Info : InActions)
+		{
+			Info.bVisible = Visible.Contains(Info.Name);
+		}
+		return InActions;
+	}
+
 	/** 登记表本体：第一次用到时装入主模块的动作，之后可选模块往里加。 */
 	TArray<FGameTestActionInfo>& GetRegistry()
 	{
-		static TArray<FGameTestActionInfo> Registry = MakeBuiltinActions();
+		static TArray<FGameTestActionInfo> Registry = MarkVisibleBuiltins(MakeBuiltinActions());
 		// 主模块里按「一种一个文件」登记的动作（2.13.0 起：比图、性能、界面检查）：实现和说明写在各自的文件里，
 		// 这里只在第一次取表时叫一遍。先置位再登记：Register 会回头取这张表
 		static bool bFileActionsRegistered = false;
@@ -323,6 +341,12 @@ const TArray<FString>& GameTestActions::GetCommonParams()
 		TEXT("todo"),
 	};
 	return Common;
+}
+
+bool GameTestActions::IsVisible(FName InAction)
+{
+	const FGameTestActionInfo* Info = Find(InAction);
+	return Info != nullptr && Info->bVisible;
 }
 
 const FGameTestActionInfo* GameTestActions::Find(FName InAction)
@@ -521,6 +545,11 @@ TSharedPtr<FJsonObject> GameTestActions::DescribeAll()
 		Action->SetBoolField(TEXT("editorOnly"), Info.bEditorOnly);
 		Action->SetStringField(TEXT("summary"), Info.Summary);
 		Action->SetStringField(TEXT("module"), Info.Module);
+		if (Info.bVisible)
+		{
+			// 步间隔只停在这些动作后面（2.15.0）：面板画布、Agent 写脚本时据此知道哪些步骤之后会停
+			Action->SetBoolField(TEXT("visible"), true);
+		}
 
 		TArray<FString> Params;
 		AppendParams(Info.Params, Params);

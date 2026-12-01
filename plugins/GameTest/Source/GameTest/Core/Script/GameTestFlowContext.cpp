@@ -5,6 +5,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "GameTestCompat.h"
+#include "Observe/Ref/GameTestRefLua.h"
 
 void FGameTestScriptScope::AddObjects(const FJsonObject& InObjects)
 {
@@ -13,7 +14,14 @@ void FGameTestScriptScope::AddObjects(const FJsonObject& InObjects)
 		const FString Name = GAMETEST_JSON_KEY(Pair.Key);
 		const TSharedPtr<FJsonObject>* Def = nullptr;
 		FString Source;
-		if (Pair.Value.IsValid() && Pair.Value->TryGetObject(Def) && Def != nullptr && Def->IsValid())
+		if (Pair.Value.IsValid() && Pair.Value->TryGetObject(Def) && Def != nullptr && Def->IsValid() && GameTestRefLua::Is(**Def))
+		{
+			// {lua: 路径}（2.15.0）：和来源字符串一样现取，obj.call 走不用等对象的那条路
+			FString Path;
+			(*Def)->TryGetStringField(TEXT("lua"), Path);
+			ObjectSources.Add(Name, GameTestRefLua::SourceText(Path));
+		}
+		else if (Pair.Value.IsValid() && Pair.Value->TryGetObject(Def) && Def != nullptr && Def->IsValid())
 		{
 			ObjectDefs.Add(Name, *Def);
 		}

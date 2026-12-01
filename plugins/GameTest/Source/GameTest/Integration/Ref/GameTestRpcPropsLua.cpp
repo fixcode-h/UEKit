@@ -8,6 +8,7 @@
 #include "Core/Script/GameTestFlowContext.h"
 #include "Observe/Checks/GameTestWidgetProbe.h"
 #include "Observe/Lua/GameTestLuaBridge.h"
+#include "Observe/Lua/GameTestLuaModules.h"
 
 #include "AgentPanelBridge.h"
 #include "Dom/JsonObject.h"
@@ -63,13 +64,14 @@ bool GameTestRpcRef::PropsLua(const FString& InModule, TSharedPtr<FJsonObject>& 
 	MakeContext(Flow);
 	UWorld* World = GameTestWidgetProbe::WorldOf(Flow);
 	bool bLoaded = false;
-	if (!GameTestLuaBridge::IsModuleLoaded(World, InModule, bLoaded, OutError))
+	FString Key;
+	if (!GameTestLuaBridge::IsModuleLoaded(World, InModule, bLoaded, OutError, &Key))
 	{
 		return false;
 	}
 	if (!bLoaded)
 	{
-		OutError = FString::Printf(TEXT("lua_class_missing：Lua 模块 %s 没有加载（package.loaded 里没有）：检查模块名，或等游戏 require 它之后再看"), *InModule);
+		OutError = TEXT("lua_class_missing：") + GameTestLuaModules::NotLoadedMessage(World, InModule);
 		return false;
 	}
 	const TSharedRef<FJsonObject> Args = MakeShared<FJsonObject>();
@@ -78,7 +80,7 @@ bool GameTestRpcRef::PropsLua(const FString& InModule, TSharedPtr<FJsonObject>& 
 		Args->SetStringField(TEXT("world"), FAgentPanelBridge::WorldId(World));
 	}
 	const TArray<TSharedPtr<FJsonValue>> Keys = {
-		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(InModule) };
+		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(Key) };
 	Args->SetArrayField(TEXT("keys"), Keys);
 	Args->SetNumberField(TEXT("limit"), Impl::MaxEntries);
 	TSharedPtr<FJsonObject> Out;

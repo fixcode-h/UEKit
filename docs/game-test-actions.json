@@ -1,6 +1,6 @@
 {
   "plugin": "GameTest",
-  "version": "2.14.0",
+  "version": "2.15.0",
   "common": [
     "action",
     "target",
@@ -53,6 +53,7 @@
         "window"
       ],
       "editorOnly": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "启动 PIE：window=viewport（默认，开进选中的视口，可在运行配置的 pieWindow 改）/ new（独立窗口，width / height 只对它有效）；netMode=listenServer 可开监听服务器会话（players 为玩家窗口总数，至少 1），并等到全部世界跑起来；PIE 已经在跑同一张地图（单人）时沿用当前会话"
     },
@@ -60,6 +61,7 @@
       "name": "pie.stop",
       "params": [],
       "editorOnly": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "退出 PIE。请求只是入队，用 wait until=pieStopped 等它真的结束"
     },
@@ -70,6 +72,7 @@
         "window",
         "fresh"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "确保游戏在跑（2.10.0，脚本顶层 pie=auto 时 GameTest 自动插在预备段最前面，一般不用手写）：PIE 没跑就开；在跑且地图对得上就沿用；地图不对、fresh=always、或 fresh=code（默认）且 Lua 编译 / 导表比这次 PIE 新就重开；独立游戏进程里只等世界可玩。payload.pie = reused / started / restarted / game"
     },
@@ -80,6 +83,7 @@
         "unsaved"
       ],
       "editorOnly": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "在编辑器里打开关卡（PIE 之前切换起始地图用它）：走 UELink editor.map，不弹保存对话框；当前关卡有没保存的改动时按 unsaved（error 默认 / discard）处理，等加载完"
     },
@@ -89,6 +93,7 @@
         "class",
         "zOrder"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "按类路径创建 UUserWidget 并加进视口——测试靶子不必依赖真实游戏流程"
     },
@@ -96,6 +101,7 @@
       "name": "widget.remove",
       "params": [],
       "target": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "把目标控件从视口移除并丢弃"
     },
@@ -131,6 +137,7 @@
         "button"
       ],
       "target": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "点击控件：先等控件出现、可见、可用、位置稳定。via=code（默认，可在场景或运行配置的 clickVia 改）不动鼠标：找目标往上（不出所在 WBP）最近的按钮 / 复选框 / 菜单锚点，调它的委托（按钮 OnPressed → OnClicked → OnReleased）；目标是 WBP 时点它里面唯一可见的按钮；都没有时在控件位置发虚拟鼠标事件，不移系统光标。via=pointer 是真实鼠标：还要求点击点没被挡住，移光标按下松开，核对接住按下的是不是目标。at=[x,y] 控件内位置（默认中心），button 只对 pointer 有效"
     },
@@ -144,6 +151,7 @@
         "button"
       ],
       "target": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "拖动：从控件内 at 处按下，分几帧移到 toTarget 控件的 toAt 处（或按视口归一化位移 by=[dx,dy]）再松开；起点同 click 一样先等可操作"
     },
@@ -153,6 +161,7 @@
         "delta",
         "at"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "滚轮：给 target 时先等控件可操作、把光标移到控件上再滚；不给时在光标当前位置滚。delta 正数向上"
     },
@@ -165,6 +174,7 @@
         "append"
       ],
       "target": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "在输入框里打字：默认真实按键——把键盘焦点给控件，先全选（append=true 时不全选、接着原文字打），逐字发字符，commit=true 时再按回车；via=code 直接写文本并广播 OnTextChanged / OnTextCommitted"
     },
@@ -177,6 +187,7 @@
         "add"
       ],
       "target": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "列表族（ListView / TileView / TreeView）选中条目：按索引、或按数据项属性匹配（属性名大小写不敏感）；TreeView 的匹配范围是根条目"
     },
@@ -189,6 +200,7 @@
         "widget"
       ],
       "target": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "滚动：ScrollBox 用 offset/end/start/widget，列表族用 index"
     },
@@ -206,6 +218,7 @@
         "key"
       ],
       "target": true,
+      "visible": true,
       "module": "GameTest",
       "summary": "通用赋值：滑条数值/复选/下拉选项/切换器页号/展开态（含 TreeView 条目展开）/菜单开合/按键；给了该控件不认的字段即硬错误"
     },
@@ -233,6 +246,7 @@
         "x",
         "y"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "把光标移到视口内归一化坐标（0–1），用于驱动直读鼠标位置的游戏逻辑（如瞄准）；移动的是真实光标"
     },
@@ -243,6 +257,7 @@
         "phase",
         "holdMs"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "按键：键盘键或鼠标键（UE 的键名，如 W、SpaceBar、LeftMouseButton），走 Slate 输入入口，和真实按键同一条路；phase=tap（默认，按下隔一帧松开；给 holdMs 时按住这么多毫秒再松开，即长按）/ press / release（按住期间还要做别的操作时用，如按住 Alt 点按钮）；press 按住的 Alt / Ctrl / Shift 会带进之后的点击和按键事件；鼠标键在光标当前位置按（先 input.cursor）；给 target 时键盘事件发给这个控件（输入框里的回车、退格），否则发给游戏视口"
     },
@@ -276,6 +291,7 @@
         "fly",
         "client"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "让本地玩家的角色走到一个点：to=[x,y,z]，或 toActor / toTag 走到某个 actor 旁边；到了把镜头转到 yaw / pitch。via=auto（默认：有导航网格就寻路，否则按录制的 path 走、离轨迹远先探路接上，没有 path 就现场探路）/ nav / path / probe / teleport；fallback=teleport 时都走不到就瞬移（默认不瞬移）；drive=input（默认，推摇杆 AddMovementInput）/ keys（按住 forwardKey 并转镜头）。不核对角色是不是在录制时的起点；结果里 used 写实际用的走法，tried 写试过哪些、为什么不行"
     },
@@ -298,6 +314,7 @@
         "failOnProblem",
         "saveAs"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "乱点冒烟：在 in（界面引用，不写是整个画面）里随机点此刻能点的控件（可见、可用、没被挡住），最多 clicks 下（默认 30）/ seconds 秒（默认 60），两下隔 intervalMs（默认 300）；没点过的优先。盯错误日志（Lua 报错、Ensure）、卡死（一帧超过 hitchMs，默认 2000）、返回键退不出（按 backKey 后 backWaitMs 内界面没变）、游戏世界没了。名字、文字、所在界面类名含 deny 字样的不点（默认已含购买 / 删除 / 退出 / 充值等，defaultDeny=false 去掉）；离开起始界面连点 depth 下（默认 6）或没地方点时按 backKey（默认 Escape，写空串不按）。出问题时结果的 repro.steps 是从上次回到起始界面算起的点击步骤，可直接存成脚本；seed 相同点的顺序相同。stopOnProblem（默认 true）出第一个问题就停，failOnProblem（默认 true）有问题时这一步失败；saveAs 存结果"
     },
@@ -351,7 +368,7 @@
         "saveAs"
       ],
       "module": "GameTest",
-      "summary": "按对象引用找到对象（找不到等到超时），存进变量 saveAs（这次运行里的弱引用），之后写 \"$变量\" 引用它"
+      "summary": "按对象引用找到对象（找不到等到超时），存进变量 saveAs（这次运行里的弱引用），之后写 \"$变量\" 引用它；按路径取 Lua 对象写 obj: {\"lua\": \"@luaG.路径:GetX()\"}"
     },
     {
       "name": "obj.wait",
@@ -391,7 +408,7 @@
         "each"
       ],
       "module": "GameTest",
-      "summary": "调函数：obj 是引用 / @来源 / @luaMod.模块，part 选对象里的控件或组件；省略 obj 时 function 写 类名.函数 调静态函数；args 按参数名给（Lua 按顺序给数组）；返回值存 saveAs，expect 是对返回值的统一条件；each: true 时引用命中几个就每个都调（返回值是数组，任一失败整步失败，已调的不回滚）"
+      "summary": "调函数：obj 是引用（含按路径取 Lua 对象 {\"lua\": \"@luaG.路径:GetX()\"}）/ @来源（可带 .Fn(参数)、:Fn(参数) 链式调用）/ @luaMod.模块，part 选对象里的控件或组件；省略 obj 时 function 写 类名.函数 调静态函数；args 按参数名给（Lua 按顺序给数组）；返回值存 saveAs，expect 是对返回值的统一条件；each: true 时引用命中几个就每个都调（返回值是数组，任一失败整步失败，已调的不回滚）"
     },
     {
       "name": "obj.close",
@@ -401,6 +418,7 @@
         "verify",
         "verifyMs"
       ],
+      "visible": true,
       "module": "GameTest",
       "summary": "关掉对象：how 是关闭方式列表（call / lua / click / visibility / remove / pop / key / destroy），按顺序试，每种做完按 verify（gone / hidden / none）核对；省略 how 用运行配置 closeRules 或按类推荐"
     },
@@ -426,7 +444,7 @@
         "expect"
       ],
       "module": "GameTest",
-      "summary": "Lua 代码节点（2.9.0）：code 是写在节点里的 Lua（不落成文件），args 的每一项在代码里直接当变量用（值在外层求，可写 $变量、= 表达式），lib 是面板展开时写进的函数库（代码里 fn.名字(...) 调）；return 的值存 saveAs，expect 是对它的统一条件。在沙箱环境里跑：读得到全局，写全局不污染 _G。默认 2 秒超时（timeoutMs 最多 10000）"
+      "summary": "Lua 代码节点（2.9.0）：code 是写在节点里的 Lua（不落成文件），args 的每一项在代码里直接当变量用（值在外层求，可写 $变量、= 表达式），lib 是面板展开时写进的函数库（代码里 fn.名字(...) 调）；return 的值存 saveAs，expect 是对它的统一条件。在沙箱环境里跑：读得到全局，写全局变量不污染 _G；但给已有全局表的字段赋值（_SP.X = …）会改到游戏，写法检查给 warning，运行时记进 globalsTouched。默认 2 秒超时（timeoutMs 最多 10000）"
     },
     {
       "name": "luafn",
@@ -488,6 +506,7 @@
         "class"
       ],
       "target": true,
+      "visible": true,
       "module": "GameTestCommonUI",
       "summary": "把可激活控件类推进 CommonUI 层级容器，并等它成为当前界面（Queue 类容器只等进入列表）"
     },
@@ -495,6 +514,7 @@
       "name": "stack.pop",
       "params": [],
       "target": true,
+      "visible": true,
       "module": "GameTestCommonUI",
       "summary": "弹出 CommonUI 层级容器的当前界面，并等它回落到上一个（空栈弹出是失败）"
     },
@@ -505,6 +525,7 @@
         "map"
       ],
       "editorOnly": true,
+      "visible": true,
       "module": "GameTestEditor",
       "summary": "编辑器里打开资源（asset）或关卡（map）"
     },
@@ -516,6 +537,7 @@
         "focus"
       ],
       "editorOnly": true,
+      "visible": true,
       "module": "GameTestEditor",
       "summary": "在关卡里选中 Actor（actor:<大纲里的名字>）、在内容浏览器里定位资源"
     },
@@ -583,6 +605,7 @@
         "suggest"
       ],
       "editorOnly": true,
+      "visible": true,
       "module": "GameTestEditor",
       "summary": "点编辑器界面上的控件（按停靠页、类型、文字认），等到它出现再点"
     },
@@ -608,6 +631,7 @@
         "value",
         "client"
       ],
+      "visible": true,
       "module": "GameTestEnhancedInput",
       "summary": "按输入资产开始持续注入（每 tick 重发、走完整 modifier/trigger 链，与真实按键同一条路）；重复注入同一资产以最后一次的值为准，run 结束或取消时自动清空。字段名是 asset 不是 action——action 是公共字段里的动作名；多客户端会话用 client 选注入到哪一端（缺省 server）"
     },
@@ -617,6 +641,7 @@
         "asset",
         "client"
       ],
+      "visible": true,
       "module": "GameTestEnhancedInput",
       "summary": "停止某个输入资产的持续注入；对没在注入的资产会失败并说明（字段名是 asset，理由同 input.start；client 须与注入时一致）"
     },
@@ -627,6 +652,7 @@
         "phase",
         "class"
       ],
+      "visible": true,
       "module": "GameTestGAS",
       "summary": "对游戏世界里的目标发出一次技能输入标签：默认本地玩家 Pawn，可用 class 指定（沿继承链匹配、必须唯一）；缺省按下，phase=release 发松开"
     }

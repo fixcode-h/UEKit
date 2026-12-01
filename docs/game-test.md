@@ -62,7 +62,8 @@
 ```
 
 - `pie`（可选）要不要 GameTest 自己管 PIE：不写 / `"auto"` 在预备段最前面插「确保游戏在跑」，`"manual"` 脚本自己写 `pie.start`，`"none"` 不要游戏世界；也可以写对象 `{mode?, map, window, fresh, readyWhen}`，见「自动管 PIE」。
-- `stepDelayMs`（可选）覆盖项目设置里的步间隔（默认 1000ms，方便看清每一步；录制的场景写 0）。
+- `stepDelayMs`（可选）覆盖项目设置里的步间隔（默认 1000ms，方便看清每一步；录制的场景写 0）。只在**看得见的动作**成功之后停：`click`、`drag`、`wheel`、`type`、`select`、`scroll`、`set`（控件赋值）、`key`、`input.*`、`move`、`explore`、`widget.add` / `widget.remove`、`obj.close`、`stack.*`、`ability.input`、`pie.*`、`level.load`、`editor.open` / `editor.select` / `editor.click`（`gt.actions` 里带 `visible: true` 的）；`set` 变量、`if`、`loop`、`lua`、`obj.call`、`assert`、`wait`、`events.*`、`mark` 这些逻辑步骤之后不停（2.15.0）。
+- `timeScale`（可选，0.1–20）这次 run 的游戏时间缩放，盖过运行配置的 `timeScale`；只想放慢 / 加快一段时写在块上（game-test-script.md 第 2 节）。
 - `clickVia`（可选）这个场景里 `click` 没写 `via` 时的点击方式：`code`（默认，不动鼠标）或 `pointer`（真实鼠标），覆盖运行配置。
 - `skipIf`（可选）`false` 时这个场景忽略所有跳过条件（每一步都照做），写对象时覆盖运行配置的同名段，见「已达成就跳过」。
 - `uiWaitTimeoutMs`（可选）这个场景里 UI 动作等界面的上限（毫秒，0 = 不限），覆盖运行配置和项目设置，见「UI 动作怎么执行」。
@@ -109,7 +110,7 @@
 | `scroll` | `mode`, `value`, `index`, `widget` | 主模块（要 target） | 滚动：ScrollBox 用 offset/end/start/widget，列表族用 index |
 | `set` | `value`, `checked`, `option`, `index`, `expanded`, `property`, `equals`, `open`, `key` | 主模块（要 target） | 通用赋值：滑条数值/复选/下拉选项/切换器页号/展开态（含 TreeView 条目展开）/菜单开合/按键；给了该控件不认的字段即硬错误 |
 | `screenshot` | `name`, `annotate` | 主模块 | 截游戏窗口（含 UMG）落盘，返回相对路径与像素尺寸；annotate 画编号框并给出图例 |
-| `console` | `command`, `expectContains` | 主模块 | 执行一条控制台命令（等价于在控制台里敲它）；给 expectContains 时输出必须包含该子串，否则本步失败（用来让世界状态可被场景判定） |
+| `console` | `command`, `expectContains` | 主模块 | 执行一条控制台命令（等价于在控制台里敲它）；给 expectContains 时输出必须包含该子串，否则本步失败（用来让世界状态可被场景判定）。引擎不认领时再交给本地玩家（作弊命令、游戏的 exec 函数，结果 `via: "player"`）；还是没人认领时 `handled: false`、消息写「这条命令没执行」。改游戏时间不要用 `slomo`，用 `timeScale` |
 | `input.cursor` | `x`, `y` | 主模块 | 把光标移到视口内归一化坐标（0–1），用于驱动直读鼠标位置的游戏逻辑（如瞄准）；移动的是真实光标 |
 | `key` | `key`, `phase`, `holdMs` | 主模块 | 按键：键盘键或鼠标键（UE 的键名，如 W、SpaceBar、LeftMouseButton），走 Slate 输入入口，和真实按键同一条路；phase=tap（默认，按下隔一帧松开；给 `holdMs` 时按住这么多毫秒再松开，即长按）/ press / release（按住期间还要做别的操作时用）；press 按住的 Alt / Ctrl / Shift 会带进之后的点击、滚轮、按键事件；鼠标键在光标当前位置按（先 input.cursor）；给 `target` 时键盘事件发给这个控件（输入框里的回车、退格、方向键），否则发给游戏视口 |
 | `move` | `to`, `toActor`, `toTag`, `yaw`, `pitch`, `radius`, `via`, `fallback`, `teleportCommand`, `drive`, `forwardKey`, `path`, `jumps`, `fly`, `client` | 主模块 | 让本地玩家的角色走到一个点，见下面「移动步骤」 |
@@ -174,6 +175,8 @@
 **真实鼠标被挡住改用代码点击**：`pointer` 方式的 `click` 点击点被同一个控件连续挡住 1.5 秒（新手引导只留一个洞的遮罩之类），而 `pointer` 是从场景或运行配置继承来的（这一步自己没写 `via`），就改用代码点击，步骤结果的 `fallback` 写被谁挡住。这一步自己写了 `via: "pointer"` 时照旧等到超时报「被挡住」：那是在测遮挡本身。
 
 **被打断的时间不算超时**：游戏线程一帧超过 2 秒（断点停住、同步加载、模态框、编辑器整个卡住）时，这段时间从所有超时和步骤用时里扣掉，恢复后接着计时，不会一停下来就判超时。报告里这一步记 `pausedMs`（被打断了多少毫秒，没有被打断时不写）。
+
+**每步时间拆开**（2.15.0）：步骤结果的 `timing` 写 `delayMs`（起步前因为步间隔等了多久）、`uiGapMs`（因为 UI 操作间隔又等了多久）、`settleMs`（等条件时成立后稳住花了多久）、`runMs`（剩下的执行时间，不含稳住和被打断）；为 0 的项不写，全是 0 时整个 `timing` 不写。`durationMs` 只算执行，起步前等的不在里面。面板运行记录里每步前面一条浅色条就是「等了多久才起步」。
 
 等待上限（`wait until=cond`、`obj.wait` 也一样）按这个顺序取：步骤的 `timeoutMs` > 场景顶层的 `uiWaitTimeoutMs` > 运行配置（下一节）的 `uiWaitTimeoutMs` > 项目设置「UI 等待超时」（`UiWaitTimeoutMs`）。**默认 0 = 不限**：界面没出来就一直等，加载慢、网络慢时不误报；真卡住了在面板上点停止（`gt.stop`），等待中的这一步标失败，消息里带最后一次检查卡在哪。不限时报告里这一步的 `timeoutMs` 记 0。所以场景里不用在每个 UI 操作前插 `wait`；「等某个界面出现但不操作它」才写 `obj.wait` / `wait until=cond`。
 
@@ -417,7 +420,7 @@
 
 `randomSeed`（可选整数）：每次开跑前用它调 `FMath::RandInit`、`FMath::SRandInit`，固定引擎全局随机（蓝图 Random 节点、`FMath::Rand` / `FRand`），日志里记一行。没写时每次随机挑一个种子，**都记进报告的 `seed`**（固定的另带 `seedFixed: true`）；某次失败想原样重跑，把报告里的 `seed` 传给 `gt.run seed=…`（面板报告上「用同一种子重跑」）。优先级：`gt.run seed` > `randomSeed`。游戏自己的 `FRandomStream`、Lua 的 `math.random`、服务器下发的结果管不到，用前置步骤里项目的 GM 固定；脚本里可以读 `Run.Seed` 自己去设。
 
-`timeScale`（0.1–20，默认 1）：跑测试时把游戏世界的时间缩放成这个倍数（`SetGlobalTimeDilation`，PIE 重开、切图后的新世界也会设上），run 结束改回原值，报告里记 `timeScale`。用来加快长流程（等冷却、等动画）或放慢看清楚。`wait until=seconds` 等的是**游戏时间**（真实时间 = 秒数 ÷ 倍数）；`uiStepGapMs`、`waitMs`、超时这类都是真实时间。脚本里读 `Run.TimeScale`。
+`timeScale`（0.1–20，默认 1；场景顶层写的盖过它，块上写的只管那一块）：跑测试时把游戏世界的时间缩放成这个倍数（`SetGlobalTimeDilation`，PIE 重开、切图后的新世界也会设上），run 结束改回原值，报告里记 `timeScale`。用来加快长流程（等冷却、等动画）或放慢看清楚。`wait until=seconds` 等的是**游戏时间**（真实时间 = 秒数 ÷ 倍数）；`uiStepGapMs`、`waitMs`、超时这类都是真实时间。脚本里读 `Run.TimeScale`。
 
 `uiLint`：`true` 或 `{ "rules": [...], "ignore": [...] }`（写法同 `ui.lint` 步骤）。打开后跑测试时每 0.5 秒看一眼画面，每个界面第一次出现时做一次界面规范检查，结果写进报告的 `uiLint`（`screens` 查过的界面、`total`、前 20 条 `issues`，全部在 run 目录的 `ui-lint.json`），只记录、不让步骤失败。
 

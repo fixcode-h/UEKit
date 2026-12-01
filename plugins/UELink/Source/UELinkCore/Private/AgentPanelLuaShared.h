@@ -271,6 +271,11 @@ namespace AgentPanelLuaImpl
 	/** 一个 Lua 值的描述：t、v、n、obj、module、src（见 lua.get） */
 	void Describe(FLuaCtx& C, int Idx, const TSharedPtr<FJsonObject>& F);
 	void DescribeKey(lua_State* L, int Idx, const TSharedPtr<FJsonObject>& F);
+	/**
+	 * 2.26：请求带 refs=true 时，不绑 UObject 的「对象式」表（有元表，或字段里有函数）在描述里加 ref（luaref:<编号>）和 module。
+	 * GameTest 拿 ref 当对象继续往下调（链式取门面 `M:GetSubModule('X'):GetTestInterface()`）；纯数据表不给，照旧按值比较。
+	 */
+	void DescribeRef(FLuaCtx& C, int Idx, const TSharedPtr<FJsonObject>& F);
 	/** 列一张表的项（排序、分页），写 fields / total / offset / more / truncated */
 	/** Depth > 1 时把不超过 SmallTable 项的子表也展开（lua.exec 的结果，复盘 2026-11-25 A5：嵌套表只给项数，Agent 只好改成 print 拼字符串再跑） */
 	void ListTable(FLuaCtx& C, int T, int32 Offset, int32 Limit, const TSharedPtr<FJsonObject>& Out, int32 Depth = 1);

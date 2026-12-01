@@ -29,13 +29,20 @@ export function readActions() {
     const isMain = /[\\/]Core[\\/]GameTestAction\.cpp$/.test(f)
     if (!isMain && !text.includes('GameTestActions::Register(')) continue
     const module = path.relative(path.join(GT, 'Source'), f).split(path.sep)[0]
+    // 看得见的动作（2.15.0，步间隔只停在它们后面）：主模块在 MarkVisibleBuiltins 的名单里，可选模块在登记处写 /*bVisible=*/true
+    const mainVisible = isMain
+      ? new Set([...(text.match(/MarkVisibleBuiltins[\s\S]*?Visible\s*=\s*\{([\s\S]*?)\};/)?.[1] ?? '').matchAll(new RegExp(LIT, 'g'))].map((x) => unescape(x[1])))
+      : new Set()
     for (const m of text.matchAll(ENTRY)) {
       const [, name, params, target, editorOnly, summary] = m
+      const rest = text.slice(m.index, text.indexOf('}', m.index + m[0].length) + 1)
+      const visible = mainVisible.has(unescape(name)) || rest.includes('/*bVisible=*/true')
       out.push({
         name: unescape(name),
         params: params ? params.split(',').map((x) => x.trim()).filter(Boolean) : [],
         ...(target === 'true' ? { target: true } : {}),
         ...(editorOnly === 'true' ? { editorOnly: true } : {}),
+        ...(visible ? { visible: true } : {}),
         module,
         summary: unescape(summary),
       })

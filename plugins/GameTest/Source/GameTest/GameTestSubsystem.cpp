@@ -448,7 +448,8 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	// 种子：gt.run seed > 运行配置 randomSeed > 按时间现生成（GameTestDeterminism，报告里记下来）
 	GameTestDeterminism::ApplySeed(InRun.Seed, RunConfig.RandomSeed, Request);
 	UE_LOG(LogGameTest, Display, TEXT("run '%s' 随机种子 %d（%s）"), *RunName, Request.RandomSeed.Get(0), Request.bSeedFixed ? TEXT("固定") : TEXT("按时间"));
-	Request.TimeScale = RunConfig.TimeScale;
+	// 时间缩放：脚本顶层 timeScale（2.15.0）> 运行配置 timeScale
+	Request.TimeScale = Script->TimeScale > 0.0f ? Script->TimeScale : RunConfig.TimeScale;
 	Request.UiLint = RunConfig.UiLint;
 
 	FString StartError;

@@ -7,6 +7,7 @@
 #include "Core/GameTestRunner.h"
 #include "Core/GameTestTypes.h"
 #include "Core/Script/GameTestDiag.h"
+#include "Observe/Checks/GameTestCond.h"
 
 #include "Dom/JsonObject.h"
 
@@ -175,6 +176,60 @@ TEST_CLASS_WITH_FLAGS(GameTestScriptFlowTest, "GameTest.Script",
 		ASSERT_THAT(AreEqual(1, CountById(Report, TEXT("big"), EGameTestStepStatus::Succeeded), DescribeReport(Report)));
 		ASSERT_THAT(AreEqual(0, CountById(Report, TEXT("small"), EGameTestStepStatus::Succeeded), DescribeReport(Report)));
 		ASSERT_THAT(IsTrue(Report.bSucceeded, DescribeReport(Report)));
+	}
+
+	/**
+	 * 读代码值的条件（expr / value / api）没写 settleMs 时不稳住（2.15.0）：if 走 else 不用再等 elseSettleMs 1 秒，
+	 * 一帧就走完；有界面判断的条件仍按运行配置的默认值稳住。
+	 */
+	TEST_METHOD(Run_ExprCondDoesNotSettleByDefault)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		FGameTestDiagSink Sink;
+		const TSharedRef<FGameTestScript> Script = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t",
+			"vars":{"n":0},
+			"steps":[{"id":"pick","action":"if","cond":{"expr":"$n > 1"},
+				"then":[{"id":"big","action":"mark","text":"big"}],
+				"else":[{"id":"small","action":"mark","text":"small"}]}]})"), Sink);
+		ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+		FGameTestRunner Runner;
+		FString Error;
+		const FGameTestReport& Report = RunToEnd(Runner, Script, Error);
+		ASSERT_THAT(AreEqual(1, CountById(Report, TEXT("small"), EGameTestStepStatus::Succeeded), DescribeReport(Report)));
+		for (const FGameTestStepRecord& Record : Report.Steps)
+		{
+			if (Record.Step.Id == TEXT("pick"))
+			{
+				ASSERT_THAT(IsTrue(Record.FinishedAt - Record.StartedAt < 0.5,
+					FString::Printf(TEXT("expr 条件不该等 elseSettleMs，实际用了 %.2f 秒"), Record.FinishedAt - Record.StartedAt)));
+			}
+		}
+
+		const TSharedPtr<FJsonObject> ExprCond = GameTestJson::ParseObjectFromText(TEXT(R"({"all":[{"expr":"$n > 1"},{"value":"$n","gt":0}]})"), Error);
+		const TSharedPtr<FJsonObject> UiCond = GameTestJson::ParseObjectFromText(TEXT(R"({"all":[{"expr":"$n > 1"},{"obj":{"class":"WBP_Shop"},"prop":"@:shown","value":true}]})"), Error);
+		ASSERT_THAT(IsTrue(ExprCond.IsValid() && UiCond.IsValid(), Error));
+		ASSERT_THAT(IsFalse(GameTestCond::SettlesByDefault(*ExprCond), TEXT("全是读代码值的条件不稳住")));
+		ASSERT_THAT(IsTrue(GameTestCond::SettlesByDefault(*UiCond), TEXT("有界面判断的条件要稳住")));
+	}
+
+	/** timeScale（2.15.0）：块上、脚本顶层能写，范围 0.1–20；叶子上写报错；console slomo 提示改用 timeScale。 */
+	TEST_METHOD(Parse_TimeScaleOnBlocksAndSlomoHint)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		FGameTestDiagSink Good;
+		const TSharedRef<FGameTestScript> Script = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","timeScale":2,"steps":[
+			{"id":"slow","action":"group","timeScale":0.5,"do":[{"action":"mark","text":"x"}]}]})"), Good);
+		ASSERT_THAT(IsFalse(Good.HasErrors(), DescribeDiags(Good)));
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(Script->TimeScale, 2.0f), TEXT("脚本顶层 timeScale 要读进来")));
+
+		FGameTestDiagSink Bad;
+		ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","steps":[
+			{"id":"a","action":"group","timeScale":50,"do":[{"action":"mark","text":"x"}]},
+			{"id":"b","action":"mark","text":"y","timeScale":0.5},
+			{"id":"c","action":"console","command":"slomo 0.5"}]})"), Bad);
+		ASSERT_THAT(IsTrue(HasCode(Bad, TEXT("bad_type")), DescribeDiags(Bad)));
+		ASSERT_THAT(IsTrue(HasCode(Bad, TEXT("unknown_field")), DescribeDiags(Bad)));
+		ASSERT_THAT(IsTrue(HasCode(Bad, TEXT("prefer_timescale")), DescribeDiags(Bad)));
 	}
 
 	/** loop times 跑够轮数，每轮的记录带 iter；break 带条件时提前出循环。 */

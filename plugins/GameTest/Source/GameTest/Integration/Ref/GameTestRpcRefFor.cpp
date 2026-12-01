@@ -159,6 +159,27 @@ bool GameTestRpcRef::ResolveRefs(const TSharedPtr<FJsonObject>& InArgs, TSharedP
 			Items.Add(MakeShared<FJsonValueObject>(Item));
 			continue;
 		}
+		// 来源字符串、$变量、{lua: 路径} 是直接给的对象（2.15.0）：命中就是它一个，不按类去找（以前落到 Collect 报「没写类」）
+		if (Direct != nullptr || Ref.Class.IsEmpty())
+		{
+			if (Direct == nullptr || !IsValid(Direct))
+			{
+				Item->SetStringField(TEXT("error"), FString::Printf(TEXT("「%s」此刻取不到对象"), *Ref.Name));
+				Items.Add(MakeShared<FJsonValueObject>(Item));
+				continue;
+			}
+			FGameTestRefCandidate One;
+			One.Object = Direct;
+			const TSharedPtr<FJsonObject> DirectJson = GameTestRefResolve::CandidateToJson(One, Ref.Ident, Flow);
+			DirectJson->SetBoolField(TEXT("match"), true);
+			Item->SetNumberField(TEXT("count"), 1);
+			Item->SetNumberField(TEXT("total"), 1);
+			TArray<TSharedPtr<FJsonValue>> DirectList;
+			DirectList.Add(MakeShared<FJsonValueObject>(DirectJson));
+			Item->SetArrayField(TEXT("candidates"), DirectList);
+			Items.Add(MakeShared<FJsonValueObject>(Item));
+			continue;
+		}
 		// show：每个候选额外要看的属性（面板的同类实例表「排除：因为哪条」）
 		TArray<FGameTestIdentItem> Show = Ref.Ident;
 		const TArray<TSharedPtr<FJsonValue>>* ShowProps = nullptr;

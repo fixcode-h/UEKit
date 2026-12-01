@@ -92,10 +92,30 @@ TSharedPtr<FJsonObject> FGameTestStepRecord::ToJson() const
 		Json->SetObjectField(TEXT("payload"), Payload);
 	}
 
-	Json->SetNumberField(TEXT("durationMs"), (FinishedAt - StartedAt) * 1000.0);
+	const double StepMs = (FinishedAt - StartedAt) * 1000.0;
+	Json->SetNumberField(TEXT("durationMs"), StepMs);
 	if (PausedMs >= 1.0)
 	{
 		Json->SetNumberField(TEXT("pausedMs"), FMath::RoundToDouble(PausedMs));
+	}
+	// 时间拆分（2.15.0）：只写不为 0 的项，全是 0 时整个不写（块、跳过的步骤、紧挨着起步的逻辑步骤）
+	if (!bBlock && (DelayMs >= 1.0 || UiGapMs >= 1.0 || SettleMs >= 1.0))
+	{
+		const TSharedPtr<FJsonObject> Timing = MakeShared<FJsonObject>();
+		if (DelayMs >= 1.0)
+		{
+			Timing->SetNumberField(TEXT("delayMs"), FMath::RoundToDouble(DelayMs));
+		}
+		if (UiGapMs >= 1.0)
+		{
+			Timing->SetNumberField(TEXT("uiGapMs"), FMath::RoundToDouble(UiGapMs));
+		}
+		if (SettleMs >= 1.0)
+		{
+			Timing->SetNumberField(TEXT("settleMs"), FMath::RoundToDouble(SettleMs));
+		}
+		Timing->SetNumberField(TEXT("runMs"), FMath::RoundToDouble(FMath::Max(0.0, StepMs - SettleMs - PausedMs)));
+		Json->SetObjectField(TEXT("timing"), Timing);
 	}
 	return Json;
 }

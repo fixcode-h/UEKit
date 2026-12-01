@@ -71,6 +71,8 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 所有步骤共用的字段：`id`、`title`（节点名称：很短的一句中文说这一步做什么，画布节点、运行记录、报告、对话卡片先显示它）、`note`（详细说明：为什么这样做、要注意什么）、`onFail`（`stop` 默认 / `continue` / `retry`）+ `retries`、`timeoutMs`、`skipIf`（统一条件 + 原有 `also` / `verify`）、`guards`（只在这一块里生效）、`expectNoErrors`（这一步 / 这一块执行期间日志里出现 Error、Ensure、Lua 报错就算失败，默认 false）、`disabled`（true 时跳过，报告记 `disabled`）、`hooks`（附带 GM，见 2.1）。
 
+块（`group`、`if`、`loop`、`call`……）还能写 `timeScale`（0.1–20，2.15.0）：进块把游戏时间缩放设成它、出块（做完、失败、被 `break` 穿过、停止）恢复成进块前的值，这一块的报告记录带 `payload.timeScale`。等短窗口想放慢、等冷却想加快时用，比 `console slomo` 可靠（作弊命令要玩家控制器认领，常常没执行，run 结束也不还原）。叶子上写报 `unknown_field`，要只管一步就用 `group` 包起来；脚本顶层写的管整次 run。
+
 | `action` | 字段 | 说明 |
 | --- | --- | --- |
 | `group` | `name`, `do`, `recorded?`（录制产生的段，面板默认折叠） | 步骤段 |
@@ -158,8 +160,9 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 ### 4.2 稳住和反面
 
-- `settleMs`（默认 300）：连续成立这么久才算成立。写在条件根上，对整棵树算。
-- `elseSettleMs`（默认 1000）：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
+- `settleMs`：连续成立这么久才算成立。写在条件根上，对整棵树算。
+- `elseSettleMs`：`if` 走 `else`、`loop while` 出循环、`until` 判「还不成立」时，要连续不成立这么久。
+- 不写时的默认值（2.15.0）：条件里有**界面判断**（对象属性、`:onScreen`、`:shown`……，或 `at`、`actorNear`、`alias`）时用运行配置的默认值（300 / 1000），界面数据可能晚一两帧才刷上来；**全是读代码值的判断**（`value`、`expr`、`api`）时是 0，马上下结论——值就是值，稳住只会让每个 `if`、`loop`、`wait` 白等。要稳住就自己写 `settleMs`。等离散的事件不要用 `wait until=cond` 轮询状态（瞬态会漏）。
 - 反面判断（`:exists` / `:shown` / `:onScreen` 为 false）只在它所在的对象已经找到时才算数（同 skipIf 规则）；对象层的 `@:exists` 为 false 在对象找不到时就是成立。
 - 读不到（对象不在、字段不存在）：这条判断不成立，报告里 `unresolved: 原因`。
 
@@ -171,7 +174,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 | `@sub.<类名>` | 子系统（GameInstance / World / LocalPlayer / Engine，按类名找，`U` 前缀可省） |
 | `@actor[tag=X]` / `@actor[class=BP_X]` / `@actor[name=大纲名]` | 世界里唯一命中的 Actor（多个时报错并列出） |
 | `@obj.<名字>` | `objects` 里的对象（按引用找） |
-| `@luaMod.<require 路径>` | Lua 模块表（`require` 过的；没加载不主动 require，读不到） |
+| `@luaMod.<require 路径>` | Lua 模块表（`require` 过的；没加载不主动 require，读不到）。2.15.0 起 `package.loaded` 的键是 `/a/b/c` 时写 `@luaMod.a.b.c` 也认；没加载时消息列出最像的已加载模块 |
 | `@luaG.<名字>` | Lua 全局变量 |
 | `@cvar.<名字>` | 控制台变量 |
 | `$var` | 变量里的对象 |
@@ -180,6 +183,8 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 路径：`.成员`、`[下标]`、`["Map 键"]`；UObject 走反射（`FProperty`，结构体、数组、Set、Map、对象引用、软引用不加载），Lua 表走 UnLua（按项目里的 UnLua 头选接口，二次开发版）。
 `.Fn()` / `.Fn(参数)`：只读函数（见第 3 节）。Lua 表上的方法写 `:Fn(参数)`（`@luaMod.Mgr.Inst:GetCount()`，把前面的表当 self 传；只认 Lua 来源，UObject 上写冒号报错）。多客户端时判断和步骤可带 `client`。
+
+这套路径语法在条件、表达式、步骤的 `obj` 字段、`objects` 的来源字符串、引用的 `{"lua": 路径}`（game-test-ref 1.2）里都一样（2.15.0 起 `obj` 字段也认带参数的调用和 `:Fn()`，以前报「':' 认不出」）。Lua 函数返回**对象式的表**（有元表或带函数，比如 `GetSubModule('X')` 拿到的子模块）时，UELink ≥ 2.26.0 给它一个引用，GameTest 把它当对象，链可以接着往下调：`@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses'):GetTestInterface()`；纯数据表照旧按值比较。
 
 ### 4.4 等不到时尽早失败（`failFast`）
 
@@ -268,6 +273,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 - `code`：一段 Lua。可以写成表达式（`a + 1`）或语句（最后 `return` 结果）；可以 `require` 项目已有模块。超过一两行的写成**字符串数组**（2.15.0，一行一个元素，按换行拼起来跑，报错行号就是数组下标 + 1）：`"code": ["local Bag = require('Game.Bag.BagModule')", "return Bag.GetCount(itemId)"]`。按行改代码时只换那一个元素，不用整份重写；面板编辑器照旧显示成多行，两种写法都认。`args` 的每一项在外层求值（可写 `$变量`、`= 表达式`）后成为代码里的同名局部变量。
 - 运行环境：每次一个新表当环境（读不到的名字回落到 `_G`），给代码的全局赋值不会留在游戏里；`gt.log(...)` 写输出、`gt.fail(消息)` 让这一步失败；`fn["库.名字"](...)` 调函数库里的函数。
+- **改游戏全局表**（2.15.0）：`_SP.__CGT = {}`、`function _SP.Helper() end` 这种给已有全局表的字段赋值，先从 `_G` 读到那张表再改，改的是游戏本身（会留在游戏里、影响后面的测试）。不禁止（调试开关确实要改），但写法检查对每处给 warning `lua_global_write`（第几行、哪个路径）；运行时比对这几张表前后的键，改了的记进 `payload.globalsTouched: [{k, op: add/set/del}]`，消息末尾也写一句。取门面别往全局表里注入辅助函数，用 `{"lua": 路径}` 引用 + `obj.call`，要复用的代码放函数库。只认直接写的路径，经局部变量间接改的（`local t = _SP; t.x = 1`）认不出。
 - 函数库：面板把函数存在文档根的 `AgentPanel/UE/gametest-lua.json`（一组 `库.名字` → 参数名 + 函数体，不许有类结构）。GameTest 不读这个文件：面板存盘、运行前把这一步用到的函数写进 `lib`（`{名字: {params: [参数名], body: "函数体"}}`；`lua` 节点用到 `fn[...]` 时也带）。`luafn` 的 `args` 按参数名给（对象），没给的参数是 nil。
 - 报错位置：节点里的代码叫 `GameTest:#<步骤 id>`，函数库叫 `GameTest:库.<名字>`，Lua 报错和日志里按这个找。
 - 返回：返回值在 Lua 里转成 JSON 再带回来（表转成数组 / 对象，函数、userdata 转成文字），`saveAs` 存它，`expect` 对它判断；输出在 `payload.output`。返回值太大（超过 UELink `lua.exec` 的上限）报 `lua_result_too_big`。
@@ -389,13 +395,14 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 
 - 每步 `id`、`path`；报告仍是按执行顺序的平铺列表：块结束时记一条 `block: true` 的记录，块里的步骤各记各的，面板按 `path` 前缀挂到块下面；循环里的记录带 `iter`（从 0）。没走的分支不记录，`disabled` 的步骤记 `disabled`，没轮到的记 `skipped`。
 - `payload.guards`、`payload.invoke`、`payload.object`、`payload.cond`（判断的每一项：`path`、`holds`、`actual`、`unresolved?`）、`payload.vars`（这一步引用的 `$变量` 和它写的变量——`set` 的 `var`、`saveAs`、循环的 `as`——在这一步结束时的值，`{名字: 值}`；块不列子步骤的；只有通过 / 失败的步骤有；取不到的不写；超过 300 字的值给截过的文字，一步合计约 2000 字，超出标 `_truncated: true`）。
+- `timing`（2.15.0，叶子步骤）：`delayMs` 步间隔、`uiGapMs` UI 操作间隔、`settleMs` 稳住、`runMs` 执行，为 0 的不写，见 game-test.md「每步时间拆开」。
 - 历史（`history.json`）按 id 记失败步骤。
 
 ## 12. 错误码（`gt.validate` 和运行失败的 `code`）
 
 `unknown_field`、`unknown_action`、`bad_type`、`dup_id`、`call_missing`、`call_cycle`、`call_depth`、`var_undefined`、`param_missing`、
 `expr_syntax`、`expr_type`、`expr_not_readonly`、`path_missing`、`unresolved`、`fn_missing`、`fn_not_callable`、`arg_missing`、`arg_type`、`arg_object`（对象参数来源不可重找）、
-`api_missing`、`api_renamed`、`gm_failed`、`lua_error` / `lua_result_too_big` / `luafn_missing`、`lua_disabled`、`guard_max`、`guard_stuck`、`schema_too_new`。
+`api_missing`、`api_renamed`、`gm_failed`、`lua_error` / `lua_result_too_big` / `luafn_missing`、`lua_global_write`（warning：Lua 节点改游戏全局表）、`lua_disabled`、`guard_max`、`guard_stuck`、`schema_too_new`。
 对象引用、属性路径、判断项的错误码（`ref_not_found`、`ref_ambiguous`、`part_missing`、`prop_missing`、`op_type`、`path_syntax`……）见 game-test-ref.md 第 10 节。旧写法报的错误码（`schema_old`、`path_old`、`selector_removed`、`cond_removed`……）说明按哪种新写法改，对照见 game-test-history.md。
 
 ## 13. 版本要求

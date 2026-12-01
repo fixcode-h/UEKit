@@ -204,7 +204,7 @@ public:
 		GameTestGASApi::Register();
 		GameTestActions::Register({ TEXT("ability.input"), TEXT("tag,phase,class"), false, false,
 			TEXT("对游戏世界里的目标发出一次技能输入标签：默认本地玩家 Pawn，可用 class 指定（沿继承链匹配、必须唯一）；缺省按下，phase=release 发松开"),
-			&HandleAbilityInput, TEXT("GameTestGAS") });
+			&HandleAbilityInput, TEXT("GameTestGAS"), /*bVisible=*/true });
 	}
 
 	virtual void ShutdownModule() override

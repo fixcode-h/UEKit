@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "GameTestCompat.h"
 #include "Operate/GameTestLuaChunk.h"
+#include "Operate/GameTestLuaGlobals.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -61,6 +62,71 @@ namespace GameTestHandlersLuaLocal
 		}
 		OutValue = FGameTestValue::FromJson(Wrapped[0]);
 		return true;
+	}
+
+	/** 外壳的第二个返回值（2.15.0）：改了的游戏全局表 `[{k, op}]`；没改时没有。 */
+	TArray<TSharedPtr<FJsonValue>> ReadTouched(const TSharedPtr<FJsonObject>& InOut)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Results = nullptr;
+		if (!InOut.IsValid() || !InOut->TryGetArrayField(TEXT("results"), Results) || Results == nullptr || Results->Num() < 2)
+		{
+			return TArray<TSharedPtr<FJsonValue>>();
+		}
+		const TSharedPtr<FJsonObject> Second = (*Results)[1].IsValid() ? (*Results)[1]->AsObject() : nullptr;
+		FString Text;
+		TArray<TSharedPtr<FJsonValue>> Items;
+		if (Second.IsValid() && Second->TryGetStringField(TEXT("v"), Text))
+		{
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+			FJsonSerializer::Deserialize(Reader, Items);
+		}
+		return Items;
+	}
+
+	/** 要比对的全局表：节点代码和函数库里静态找出的「名字.字段 =」写法被写的那张表（GameTestLuaGlobals）。 */
+	TArray<TArray<FString>> WatchTables(const FString& InCode, const TMap<FString, TSharedPtr<FJsonValue>>& InArgs, const TSharedPtr<FJsonObject>& InLib)
+	{
+		TArray<FString> ArgNames;
+		InArgs.GetKeys(ArgNames);
+		TArray<FGameTestLuaGlobalWrite> Writes = GameTestLuaGlobals::Scan(InCode, ArgNames);
+		if (InLib.IsValid())
+		{
+			for (const auto& Pair : InLib->Values)
+			{
+				const TSharedPtr<FJsonObject> Def = Pair.Value.IsValid() ? Pair.Value->AsObject() : nullptr;
+				FString Body;
+				if (!Def.IsValid() || !Def->TryGetStringField(TEXT("body"), Body))
+				{
+					continue;
+				}
+				TArray<FString> Params;
+				const TArray<TSharedPtr<FJsonValue>>* ParamList = nullptr;
+				if (Def->TryGetArrayField(TEXT("params"), ParamList) && ParamList != nullptr)
+				{
+					for (const TSharedPtr<FJsonValue>& P : *ParamList)
+					{
+						FString Name;
+						if (P.IsValid() && P->TryGetString(Name))
+						{
+							Params.Add(Name);
+						}
+					}
+				}
+				Writes.Append(GameTestLuaGlobals::Scan(Body, Params));
+			}
+		}
+		TArray<TArray<FString>> Tables;
+		TSet<FString> Seen;
+		for (const FGameTestLuaGlobalWrite& Write : Writes)
+		{
+			const FString Key = FString::Join(Write.Table, TEXT("."));
+			if (!Seen.Contains(Key) && Tables.Num() < 16)
+			{
+				Seen.Add(Key);
+				Tables.Add(Write.Table);
+			}
+		}
+		return Tables;
 	}
 
 	EGameTestStepStatus Run(FGameTestStepContext& InContext, bool bFn)
@@ -141,7 +207,7 @@ namespace GameTestHandlersLuaLocal
 
 		const TSharedRef<FJsonObject> Op = MakeShared<FJsonObject>();
 		Op->SetStringField(TEXT("world"), FAgentPanelBridge::WorldId(Flow.World));
-		Op->SetStringField(TEXT("code"), GameTestLuaChunk::BuildWrapper(Code, Chunk, Args, Lib));
+		Op->SetStringField(TEXT("code"), GameTestLuaChunk::BuildWrapper(Code, Chunk, Args, Lib, WatchTables(Code, Args, Lib)));
 		Op->SetNumberField(TEXT("timeoutMs"), TimeoutMs);
 		Op->SetNumberField(TEXT("depth"), 1);
 		TSharedPtr<FJsonObject> Out;
@@ -156,12 +222,33 @@ namespace GameTestHandlersLuaLocal
 		{
 			InContext.Payload->SetArrayField(TEXT("output"), *Output);
 		}
+		// 改了游戏全局表（2.15.0，O9）：不拦，记进报告、消息里点一句（测试会污染游戏状态）
+		const TArray<TSharedPtr<FJsonValue>> Touched = ReadTouched(Out);
+		if (Touched.Num() > 0)
+		{
+			InContext.Payload->SetArrayField(TEXT("globalsTouched"), Touched);
+		}
 		FGameTestValue Result;
 		if (!ReadResult(Out, Result, Error))
 		{
 			return Fail(InContext, TEXT("lua_result_too_big"), FString::Printf(TEXT("%s：%s"), *Name, *Error));
 		}
-		return GameTestHandlers::FinishScriptResult(InContext, Name, Result);
+		const EGameTestStepStatus Status = GameTestHandlers::FinishScriptResult(InContext, Name, Result);
+		if (Touched.Num() > 0)
+		{
+			TArray<FString> Keys;
+			for (const TSharedPtr<FJsonValue>& Item : Touched)
+			{
+				const TSharedPtr<FJsonObject> Entry = Item.IsValid() ? Item->AsObject() : nullptr;
+				FString Key;
+				if (Entry.IsValid() && Entry->TryGetStringField(TEXT("k"), Key) && Keys.Num() < 5)
+				{
+					Keys.Add(Key);
+				}
+			}
+			InContext.Message += FString::Printf(TEXT("（改了游戏全局表 %s%s，会留在游戏里）"), *FString::Join(Keys, TEXT("、")), Touched.Num() > Keys.Num() ? TEXT(" 等") : TEXT(""));
+		}
+		return Status;
 	}
 }
 

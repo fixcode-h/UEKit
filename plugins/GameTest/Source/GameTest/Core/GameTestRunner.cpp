@@ -63,6 +63,9 @@ bool FGameTestRunner::StartRun(const FGameTestRunRequest& InRequest, const FGame
 	SkipGate.Reset();
 	bVerifying = false;
 	LastUiStepEndedAt = -1.0;
+	LastLeafEndedAt = -1.0;
+	DelayNotBefore = 0.0;
+	UiGapNotBefore = 0.0;
 	PendingStepEvents.Reset();
 	Handles = InRuntimeState.Handles;
 	RootedObjects = InRuntimeState.RootedObjects;
@@ -297,7 +300,24 @@ bool FGameTestRunner::HoldForUiGap(double InNowSeconds)
 		return false;
 	}
 	NextStepNotBefore = FMath::Max(NextStepNotBefore, NotBefore);
+	UiGapNotBefore = FMath::Max(UiGapNotBefore, NotBefore);
 	return true;
+}
+
+void FGameTestRunner::StampWaitBeforeStart(double InNowSeconds)
+{
+	if (LastLeafEndedAt < 0.0)
+	{
+		return;
+	}
+	// 上一个叶子结束到这一步开始之间：先算步间隔占了多少，再算 UI 间隔在它之后又多等了多少。
+	// 推到的时刻早于上一个叶子结束（别的步骤留下的旧值）时自然算 0。中间块自己等（if 稳住）、断点停的时间不算进这两项。
+	const double IdleMs = FMath::Max(0.0, (InNowSeconds - LastLeafEndedAt) * 1000.0);
+	const double Delay = FMath::Clamp((DelayNotBefore - LastLeafEndedAt) * 1000.0, 0.0, IdleMs);
+	const double GapFrom = FMath::Max(LastLeafEndedAt, DelayNotBefore);
+	const double Gap = FMath::Clamp((UiGapNotBefore - GapFrom) * 1000.0, 0.0, IdleMs - Delay);
+	CurrentRecord.DelayMs = Delay;
+	CurrentRecord.UiGapMs = Gap;
 }
 
 void FGameTestRunner::StartCurrentStep(double InNowSeconds)
@@ -317,6 +337,7 @@ void FGameTestRunner::StartCurrentStep(double InNowSeconds)
 	CurrentRecord.StartedAt = InNowSeconds;
 	CurrentRecord.PausedAtStart = GameTestClock::PausedSeconds();
 	CurrentRecord.Iter = NextLeaf.Iter;
+	StampWaitBeforeStart(InNowSeconds);
 	PendingPredicate = nullptr;
 	PendingFailure.Reset();
 	SkipGate.Reset();
@@ -522,7 +543,13 @@ void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FS
 	}
 	SkipGate.Reset();
 	bVerifying = false;
-
+	// 等条件的动作留下的稳住时长收进时间拆分（2.15.0），不留在 payload 里
+	double SettledMs = 0.0;
+	if (CurrentRecord.Payload.IsValid() && CurrentRecord.Payload->TryGetNumberField(GameTestStepTiming::SettlePayloadKey(), SettledMs))
+	{
+		CurrentRecord.SettleMs = SettledMs;
+		CurrentRecord.Payload->RemoveField(GameTestStepTiming::SettlePayloadKey());
+	}
 
 	// run 期间攒下的事件（关掉的阻挡界面等）归到这一步：失败证据和报告里都看得到。
 	if (PendingStepEvents.Num() > 0)
@@ -601,9 +628,13 @@ void FGameTestRunner::CompleteCurrentStep(EGameTestStepStatus InStatus, const FS
 	}
 
 	// 成功才停：失败要么已经收尾（Stop），要么让人立刻看到现场（Continue），都不该再等。
-	if (Report.Steps.Last().Status == EGameTestStepStatus::Succeeded && StepDelayMs > 0)
+	// 只在看得见的动作之后停（2.15.0）：步间隔是为了让人看清界面变化，set、if、lua、events.* 这些逻辑步骤后面停只会拖慢
+	// 回合（碰杯测试一个回合 6–8 个逻辑步骤光等就 6–8 秒，短窗口因此错过）。
+	LastLeafEndedAt = InNowSeconds;
+	if (Report.Steps.Last().Status == EGameTestStepStatus::Succeeded && StepDelayMs > 0 && GameTestActions::IsVisible(Report.Steps.Last().Step.Action))
 	{
 		NextStepNotBefore = InNowSeconds + StepDelayMs / 1000.0;
+		DelayNotBefore = NextStepNotBefore;
 	}
 }
 

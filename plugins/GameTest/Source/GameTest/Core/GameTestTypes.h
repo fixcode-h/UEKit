@@ -119,9 +119,23 @@ struct GAMETEST_API FGameTestStepRecord
 	 * 但已经被后面那次重试取代，不算进整次 run 的失败数。
 	 */
 	bool bSuperseded = false;
+	/**
+	 * 每步时间拆开（2.15.0，报告 `timing`）：起步前因为步间隔、UI 操作间隔各等了多久，执行里稳住条件花了多久；
+	 * 剩下的是真正执行的时间。`durationMs` 只算执行（StartedAt 到 FinishedAt），等起步的那段不在里面。只有叶子步骤填。
+	 */
+	double DelayMs = 0.0;
+	double UiGapMs = 0.0;
+	double SettleMs = 0.0;
 
 	TSharedPtr<FJsonObject> ToJson() const;
 };
+
+/** 每步时间拆分的约定（2.15.0）。 */
+namespace GameTestStepTiming
+{
+	/** 等条件的动作把稳住花的毫秒写在 payload 的这个键下，执行器收进 FGameTestStepRecord::SettleMs 后从 payload 删掉。 */
+	inline const TCHAR* SettlePayloadKey() { return TEXT("_settleMs"); }
+}
 
 /** 一次 run（单步或整场景）的报告。 */
 struct GAMETEST_API FGameTestReport

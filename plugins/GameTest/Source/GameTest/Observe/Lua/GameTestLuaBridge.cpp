@@ -2,6 +2,7 @@
 
 #include "Observe/Lua/GameTestLuaBridge.h"
 
+#include "Observe/Lua/GameTestLuaModules.h"
 #include "Observe/Lua/GameTestLuaTable.h"
 
 #include "AgentPanelBridge.h"
@@ -15,6 +16,13 @@ namespace
 	constexpr int32 GMaxFields = 200;
 	/** Lua 函数调用的时限（毫秒）：脚本里调的应该是马上返回的函数，死循环由 UELink 的钩子中止。 */
 	constexpr int32 GCallTimeoutMs = 10000;
+
+	/** 起点所在的世界：没给世界时按替身记的世界。 */
+	UWorld* WorldOf(UWorld* InWorld, UObject* InSelf)
+	{
+		const UGameTestLuaTable* Table = Cast<UGameTestLuaTable>(InSelf);
+		return InWorld == nullptr && Table != nullptr ? Table->World.Get() : InWorld;
+	}
 
 	TSharedRef<FJsonObject> BaseArgs(UWorld* InWorld, UObject* InSelf)
 	{
@@ -34,6 +42,8 @@ namespace
 		{
 			Args->SetStringField(TEXT("path"), Table != nullptr ? Table->Info.Ref : InSelf->GetPathName());
 		}
+		// 对象式的纯 Lua 表要 ref，才能接着当对象用（UELink 2.26；旧版不认这个参数、回包没有 ref）
+		Args->SetBoolField(TEXT("refs"), true);
 		return Args;
 	}
 
@@ -139,6 +149,17 @@ TSharedPtr<FJsonValue> FGameTestLuaValue::ToPlain() const
 	return MakeShared<FJsonValueObject>(Object);
 }
 
+FString FGameTestLuaValue::Ref() const
+{
+	FString Ref;
+	FString Obj;
+	if (Desc.IsValid() && Desc->TryGetStringField(TEXT("ref"), Ref) && !(Desc->TryGetStringField(TEXT("obj"), Obj) && !Obj.IsEmpty()))
+	{
+		return Ref;
+	}
+	return FString();
+}
+
 FGameTestValue FGameTestLuaValue::ToValue() const
 {
 	FString ObjectPath;
@@ -148,6 +169,18 @@ FGameTestValue FGameTestLuaValue::ToValue() const
 		if (UObject* Object = FindObject<UObject>(nullptr, *ObjectPath))
 		{
 			return FGameTestValue::FromObject(Object);
+		}
+	}
+	const FString TableRef = Ref();
+	if (!TableRef.IsEmpty())
+	{
+		// 框架自己 new 的对象（GetSubModule('X') 的返回值）：包成替身，后面的 .字段 / :Fn() / obj.call 照对象走
+		FGameTestLuaInstance Info;
+		Info.Ref = TableRef;
+		Desc->TryGetStringField(TEXT("module"), Info.Module);
+		if (UGameTestLuaTable* Proxy = UGameTestLuaTable::Obtain(World.Get(), Info))
+		{
+			return FGameTestValue::FromObject(Proxy);
 		}
 	}
 	return FGameTestValue::FromJson(ToPlain());
@@ -175,6 +208,28 @@ bool GameTestLuaBridge::Read(UWorld* InWorld, UObject* InSelf, const TArray<TSha
 		return false;
 	}
 	OutValue = FromGetResult(Out);
+	OutValue.World = WorldOf(InWorld, InSelf);
+	return true;
+}
+
+bool GameTestLuaBridge::ReadPage(UWorld* InWorld, const TArray<TSharedPtr<FJsonValue>>& InKeys, int32 InOffset, int32 InLimit, FGameTestLuaValue& OutValue, FString& OutError)
+{
+	if (!IsAvailable())
+	{
+		OutError = TEXT("项目没有 UnLua（UELink 没编进 Lua 支持），读不了 Lua");
+		return false;
+	}
+	const TSharedRef<FJsonObject> Args = BaseArgs(InWorld, nullptr);
+	Args->SetArrayField(TEXT("keys"), InKeys);
+	Args->SetNumberField(TEXT("offset"), FMath::Max(0, InOffset));
+	Args->SetNumberField(TEXT("limit"), FMath::Clamp(InLimit, 1, 1000));
+	TSharedPtr<FJsonObject> Out;
+	if (!FAgentPanelBridge::Get().CallOp(TEXT("lua.get"), Args, Out, OutError))
+	{
+		return false;
+	}
+	OutValue = FromGetResult(Out);
+	OutValue.World = InWorld;
 	return true;
 }
 
@@ -195,31 +250,33 @@ bool GameTestLuaBridge::Write(UWorld* InWorld, UObject* InSelf, const TArray<TSh
 bool GameTestLuaBridge::ReadModule(UWorld* InWorld, const FString& InModule, const TArray<TSharedPtr<FJsonValue>>& InKeys, FGameTestLuaValue& OutValue, FString& OutError)
 {
 	bool bLoaded = false;
-	if (!IsModuleLoaded(InWorld, InModule, bLoaded, OutError))
+	FString Key;
+	if (!IsModuleLoaded(InWorld, InModule, bLoaded, OutError, &Key))
 	{
 		return false;
 	}
 	if (!bLoaded)
 	{
-		OutError = FString::Printf(TEXT("Lua 模块 %s 还没 require（GameTest 读值不主动加载模块）"), *InModule);
+		OutError = GameTestLuaModules::NotLoadedMessage(InWorld, InModule);
 		return false;
 	}
 	TArray<TSharedPtr<FJsonValue>> Keys = {
-		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(InModule) };
+		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(Key) };
 	Keys.Append(InKeys);
 	return Read(InWorld, nullptr, Keys, OutValue, OutError);
 }
 
-bool GameTestLuaBridge::IsModuleLoaded(UWorld* InWorld, const FString& InModule, bool& bOutLoaded, FString& OutError)
+bool GameTestLuaBridge::IsModuleLoaded(UWorld* InWorld, const FString& InModule, bool& bOutLoaded, FString& OutError, FString* OutKey)
 {
-	FGameTestLuaValue Value;
-	const TArray<TSharedPtr<FJsonValue>> Keys = {
-		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(InModule) };
-	if (!Read(InWorld, nullptr, Keys, Value, OutError))
+	FString Key;
+	if (!GameTestLuaModules::Resolve(InWorld, InModule, Key, bOutLoaded, OutError))
 	{
 		return false;
 	}
-	bOutLoaded = !Value.IsNil();
+	if (OutKey != nullptr)
+	{
+		*OutKey = bOutLoaded ? Key : InModule;
+	}
 	return true;
 }
 
@@ -234,16 +291,17 @@ bool GameTestLuaBridge::Call(UWorld* InWorld, UObject* InSelf, const FString& In
 	if (!InModule.IsEmpty())
 	{
 		bool bLoaded = false;
-		if (!IsModuleLoaded(InWorld, InModule, bLoaded, OutError))
+		FString Key;
+		if (!IsModuleLoaded(InWorld, InModule, bLoaded, OutError, &Key))
 		{
 			return false;
 		}
 		if (!bLoaded)
 		{
-			OutError = FString::Printf(TEXT("Lua 模块 %s 还没 require，先让游戏加载它（或在脚本里调用会 require 它的函数）"), *InModule);
+			OutError = GameTestLuaModules::NotLoadedMessage(InWorld, InModule);
 			return false;
 		}
-		Keys = { MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(InModule) };
+		Keys = { MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(Key) };
 	}
 	Keys.Append(InFunctionKeys);
 
@@ -259,6 +317,7 @@ bool GameTestLuaBridge::Call(UWorld* InWorld, UObject* InSelf, const FString& In
 		return false;
 	}
 	OutResults.Reset();
+	UWorld* const ResultWorld = WorldOf(InWorld, InModule.IsEmpty() ? InSelf : nullptr);
 	const TArray<TSharedPtr<FJsonValue>>* Results = nullptr;
 	if (Out.IsValid() && Out->TryGetArrayField(TEXT("results"), Results) && Results != nullptr)
 	{
@@ -267,6 +326,7 @@ bool GameTestLuaBridge::Call(UWorld* InWorld, UObject* InSelf, const FString& In
 			const TSharedPtr<FJsonObject> Desc = Result.IsValid() ? Result->AsObject() : nullptr;
 			FGameTestLuaValue Value;
 			Value.Desc = Desc;
+			Value.World = ResultWorld;
 			const TArray<TSharedPtr<FJsonValue>>* Fields = nullptr;
 			if (Desc.IsValid() && Desc->TryGetArrayField(TEXT("fields"), Fields) && Fields != nullptr)
 			{

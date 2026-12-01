@@ -562,6 +562,49 @@ namespace AgentPanelLuaImpl
 		}
 	}
 
+	void DescribeRef(FLuaCtx& C, int Idx, const TSharedPtr<FJsonObject>& F)
+	{
+		lua_State* L = C.L;
+		Idx = lua_absindex(L, Idx);
+		if (!lua_istable(L, Idx) || F->HasField(TEXT("obj")))
+		{
+			return;
+		}
+		FTop Guard(L);
+		bool bObjectLike = lua_getmetatable(L, Idx) != 0;
+		if (bObjectLike)
+		{
+			lua_pop(L, 1);
+		}
+		else
+		{
+			// 没元表的门面表（M.GetTestInterface() 返回的函数表）也算：只看前 64 项，大数据表不全走
+			int32 Seen = 0;
+			lua_pushnil(L);
+			while (lua_next(L, Idx) != 0)
+			{
+				const bool bFn = lua_isfunction(L, -1) != 0;
+				lua_pop(L, 1);
+				if (bFn || ++Seen >= 64)
+				{
+					bObjectLike = bFn;
+					lua_pop(L, 1);
+					break;
+				}
+			}
+		}
+		if (!bObjectLike)
+		{
+			return;
+		}
+		F->SetStringField(TEXT("ref"), LuaRefOf(L, Idx));
+		const FString Module = C.ModuleOf(Idx);
+		if (!Module.IsEmpty())
+		{
+			F->SetStringField(TEXT("module"), Module);
+		}
+	}
+
 	/** 键的显示：字符串原样，数字写成 [3]；kt 是键的类型，数字键另给 kn 方便面板拼路径 */
 	void DescribeKey(lua_State* L, int Idx, const TSharedPtr<FJsonObject>& F)
 	{
@@ -975,6 +1018,10 @@ void AgentPanelRegisterLuaOps(FAgentPanelBridge& B)
 		const int V = lua_gettop(L);
 		TSharedPtr<FJsonObject> D = MakeShared<FJsonObject>();
 		Describe(C, V, D);
+		if (Bool(A, TEXT("refs"), false))
+		{
+			DescribeRef(C, V, D);
+		}
 		Out->SetObjectField(TEXT("value"), D);
 		if (lua_istable(L, V))
 		{

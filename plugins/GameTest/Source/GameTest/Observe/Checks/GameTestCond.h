@@ -68,9 +68,15 @@ namespace GameTestCond
 	 */
 	GAMETEST_API FGameTestCondResult Evaluate(const FJsonObject& InCond, FGameTestFlowContext& InContext, const FGameTestValue* InSubject = nullptr);
 
-	/** 条件根上的 settleMs / elseSettleMs，没写用运行配置的默认值。 */
+	/**
+	 * 条件根上的 settleMs / elseSettleMs。没写时：有界面判断的用运行配置的默认值（300 / 1000），
+	 * 全是读代码值的判断（value / expr / api）是 0（2.15.0）。
+	 */
 	GAMETEST_API int32 SettleMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext);
 	GAMETEST_API int32 ElseSettleMs(const FJsonObject& InCond, const FGameTestFlowContext& InContext);
+
+	/** 没写 settleMs 时这棵条件要不要稳住（IGameTestCheck::SettlesByDefault，有一条要就要）。 */
+	GAMETEST_API bool SettlesByDefault(const FJsonObject& InCond);
 
 	/** 给人看的一句（「界面 WBP_Shop 在屏上 且 金币 >= 500」）。 */
 	GAMETEST_API FString Describe(const FJsonObject& InCond);
@@ -105,6 +111,9 @@ public:
 	void Start(const TSharedPtr<FJsonObject>& InCond, FGameTestFlowContext& InContext, bool bNeedNegativeSettle = true);
 
 	EVerdict Tick(FGameTestFlowContext& InContext, double InNowSeconds);
+
+	/** 这次成立已经持续了多久（毫秒，不成立时 0）：成立那一刻 Tick 返回 Holds 时就是稳住花的时间，报告 timing.settleMs 用。 */
+	double HeldMs(double InNowSeconds) const;
 
 	/** 最近一次判断（失败信息、报告、调试面板）。 */
 	const FGameTestCondResult& GetLast() const { return Last; }
