@@ -7,6 +7,7 @@
 
 class UObject;
 class UWorld;
+struct FGameTestLuaScan;
 
 /**
  * 引用的 `class`（docs/game-test-ref.md 第 1 节）：UE 类名 / 资源路径按 UE 继承匹配；`lua:模块名` 按 Lua 继承链匹配
@@ -26,6 +27,8 @@ struct GAMETEST_API FGameTestClassFilter
 	TArray<FGameTestLuaInstance> LuaTables;
 	/** LuaTables 的 luaref，Matches 认替身用。 */
 	TSet<FString> LuaRefs;
+	/** Lua 类一个实例都没找到时的原因和办法（2.15.0）：报 ref_not_found 时接在后面，别让人去猜「是不是世界选错了」。 */
+	FString LuaEmptyWhy;
 
 	bool IsLua() const { return !LuaModule.IsEmpty(); }
 
@@ -39,4 +42,7 @@ struct GAMETEST_API FGameTestClassFilter
 	bool Build(const FString& InClass, UWorld* InWorld, FString& OutError, FName& OutCode);
 
 	bool Matches(const UObject* InObject) const;
+
+private:
+	static FString EmptyWhy(const FString& InModule, const FGameTestLuaScan& InScan, const FString& InTableError);
 };

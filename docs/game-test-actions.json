@@ -398,7 +398,7 @@
         "saveAs"
       ],
       "module": "GameTest",
-      "summary": "按对象引用找到对象（找不到等到超时），存进变量 saveAs（这次运行里的弱引用），之后写 \"$变量\" 引用它"
+      "summary": "按对象引用找到对象（找不到等到超时），存进变量 saveAs（这次运行里的弱引用），之后写 \"$变量\" 引用它；按路径取 Lua 对象写 obj: {\"lua\": \"@luaG.路径:GetX()\"}"
     },
     {
       "name": "obj.wait",
@@ -438,7 +438,7 @@
         "each"
       ],
       "module": "GameTest",
-      "summary": "调函数：obj 是引用 / @来源 / @luaMod.模块，part 选对象里的控件或组件；省略 obj 时 function 写 类名.函数 调静态函数；args 按参数名给（Lua 按顺序给数组）；返回值存 saveAs，expect 是对返回值的统一条件；each: true 时引用命中几个就每个都调（返回值是数组，任一失败整步失败，已调的不回滚）"
+      "summary": "调函数：obj 是引用（含按路径取 Lua 对象 {\"lua\": \"@luaG.路径:GetX()\"}）/ @来源（可带 .Fn(参数)、:Fn(参数) 链式调用）/ @luaMod.模块，part 选对象里的控件或组件；省略 obj 时 function 写 类名.函数 调静态函数；args 按参数名给（Lua 按顺序给数组）；返回值存 saveAs，expect 是对返回值的统一条件；each: true 时引用命中几个就每个都调（返回值是数组，任一失败整步失败，已调的不回滚）"
     },
     {
       "name": "obj.close",
@@ -474,7 +474,7 @@
         "expect"
       ],
       "module": "GameTest",
-      "summary": "Lua 代码节点（2.9.0）：code 是写在节点里的 Lua（不落成文件），args 的每一项在代码里直接当变量用（值在外层求，可写 $变量、= 表达式），lib 是面板展开时写进的函数库（代码里 fn.名字(...) 调）；return 的值存 saveAs，expect 是对它的统一条件。在沙箱环境里跑：读得到全局，写全局不污染 _G。默认 2 秒超时（timeoutMs 最多 10000）"
+      "summary": "Lua 代码节点（2.9.0）：code 是写在节点里的 Lua（不落成文件），args 的每一项在代码里直接当变量用（值在外层求，可写 $变量、= 表达式），lib 是面板展开时写进的函数库（代码里 fn.名字(...) 调）；return 的值存 saveAs，expect 是对它的统一条件。在沙箱环境里跑：读得到全局，写全局变量不污染 _G；但给已有全局表的字段赋值（_SP.X = …）会改到游戏，写法检查给 warning，运行时记进 globalsTouched。默认 2 秒超时（timeoutMs 最多 10000）"
     },
     {
       "name": "luafn",

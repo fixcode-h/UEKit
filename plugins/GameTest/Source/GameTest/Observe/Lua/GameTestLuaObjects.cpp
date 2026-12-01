@@ -69,7 +69,8 @@ bool GameTestLuaObjects::ModuleChain(UWorld* InWorld, const FString& InModule, T
 {
 	OutChain.Reset();
 	bOutLoaded = false;
-	if (!GameTestLuaBridge::IsModuleLoaded(InWorld, InModule, bOutLoaded, OutError))
+	FString Key;
+	if (!GameTestLuaBridge::IsModuleLoaded(InWorld, InModule, bOutLoaded, OutError, &Key))
 	{
 		return false;
 	}
@@ -77,14 +78,15 @@ bool GameTestLuaObjects::ModuleChain(UWorld* InWorld, const FString& InModule, T
 	{
 		return true;
 	}
-	OutChain.Add(InModule);
+	// 第一项是 package.loaded 里实际的键（写的是 a.b.c、键是 /a/b/c 时用键，和别的对象的模块名对得上）
+	OutChain.Add(Key);
 	const TSharedRef<FJsonObject> Args = MakeShared<FJsonObject>();
 	if (InWorld != nullptr)
 	{
 		Args->SetStringField(TEXT("world"), FAgentPanelBridge::WorldId(InWorld));
 	}
 	const TArray<TSharedPtr<FJsonValue>> Keys = {
-		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(InModule) };
+		MakeShared<FJsonValueString>(TEXT("package")), MakeShared<FJsonValueString>(TEXT("loaded")), MakeShared<FJsonValueString>(Key) };
 	Args->SetArrayField(TEXT("keys"), Keys);
 	// 只要元表链，不要字段
 	Args->SetNumberField(TEXT("limit"), 1);
@@ -112,12 +114,16 @@ bool GameTestLuaObjects::ModuleChain(UWorld* InWorld, const FString& InModule, T
 	return true;
 }
 
-bool GameTestLuaObjects::ListTables(UWorld* InWorld, const FString& InModule, TArray<FGameTestLuaInstance>& OutTables, FString& OutError)
+bool GameTestLuaObjects::ListTables(UWorld* InWorld, const FString& InModule, TArray<FGameTestLuaInstance>& OutTables, FString& OutError, FGameTestLuaScan* OutScan)
 {
 	OutTables.Reset();
 	if (!FAgentPanelBridge::Get().HasOp(TEXT("lua.instances")))
 	{
 		return true;
+	}
+	if (OutScan != nullptr)
+	{
+		OutScan->bSupported = true;
 	}
 	const TSharedRef<FJsonObject> Args = MakeShared<FJsonObject>();
 	Args->SetStringField(TEXT("module"), InModule);
@@ -130,6 +136,13 @@ bool GameTestLuaObjects::ListTables(UWorld* InWorld, const FString& InModule, TA
 	if (!FAgentPanelBridge::Get().CallOp(TEXT("lua.instances"), Args, Out, OutError))
 	{
 		return false;
+	}
+	if (OutScan != nullptr && Out.IsValid())
+	{
+		double Visited = 0;
+		Out->TryGetNumberField(TEXT("visited"), Visited);
+		OutScan->Visited = (int32)Visited;
+		Out->TryGetBoolField(TEXT("truncated"), OutScan->bTruncated);
 	}
 	const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
 	if (!Out.IsValid() || !Out->TryGetArrayField(TEXT("items"), Items) || Items == nullptr)

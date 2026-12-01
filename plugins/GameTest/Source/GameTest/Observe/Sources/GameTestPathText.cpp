@@ -2,6 +2,8 @@
 
 #include "Observe/Sources/GameTestPathText.h"
 
+#include "Core/Expr/GameTestExpr.h"
+
 namespace GameTestPathText
 {
 bool Parse(const FString& InText, TArray<FGameTestPathSegment>& OutSegments, FString& OutError)
@@ -125,7 +127,14 @@ FGameTestValue ResolveSourceText(const FString& InText, FGameTestFlowContext& In
 	FString Error;
 	if (!ParseSource(InText, Source, Selector, Segments, Error))
 	{
-		return FGameTestValue::Unresolved(Error, TEXT("expr_syntax"));
+		// 2.15.0（O8）：`obj` 字段、objects 的来源和条件用同一套路径语法：带参数的调用、Lua 冒号调用
+		// （`@luaG.M:GetSubModule('X'):GetTestInterface()`）交给表达式解析器，同一份文字只解析一次（GameTestExprCache）
+		FString ExprError;
+		if (GameTestExprCache::Get(InText.TrimStartAndEnd(), ExprError).IsValid())
+		{
+			return GameTestExprCache::Eval(InText.TrimStartAndEnd(), InContext);
+		}
+		return FGameTestValue::Unresolved(FString::Printf(TEXT("%s（按表达式也解析不了：%s）"), *Error, *ExprError), TEXT("expr_syntax"));
 	}
 	return GameTestPath::ResolveSource(Source, Selector, Segments, InContext);
 }

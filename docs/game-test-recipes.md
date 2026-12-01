@@ -225,6 +225,21 @@
 
 - `gm.run` 的 `run`、`obj.do` 的 `run` 由面板存盘时展开，不手写。
 
+## 拿到 Lua 框架自己 new 的对象（子模块、门面、测试接口）
+
+`lua:模块` 按类找不到（元表不在 `package.loaded`）时，按游戏里取它的那条链写成 `{"lua": 路径}`，再 `obj.call` 调它的接口。不要往游戏全局表里注入辅助函数。
+
+```json
+"objects": { "ti": { "lua": "@luaG._SP.ModuleManager.CurrentModule:GetSubModule('ClinkGlasses'):GetTestInterface()" } },
+{ "id": "p6", "action": "obj.find", "obj": "ti", "saveAs": "ti", "title": "拿测试接口" },
+{ "id": "p7", "action": "obj.call", "obj": "$ti", "function": "Debug_GetState", "saveAs": "st", "title": "读玩法状态" },
+{ "id": "c1", "action": "assert", "cond": { "value": "$st.State", "equals": "PlayGame" } }
+```
+
+- 链上的 `:Fn('参数')` 和条件里的写法一样；需要 UELink ≥ 2.26.0（旧版报「先升级 UELink」）。
+- `obj.find` 存进变量后整次运行用同一个对象；不存就每次用到时现取。
+- 条件里直接写 `"$ti:Debug_GetState().State"` 也行，但要 `_settings.json` 开 `allowLuaInCond`。
+
 ## 写一小段 Lua（最后手段）
 
 GM 和对象调用都做不到时才写。代码存在脚本里，不建 .lua 文件。

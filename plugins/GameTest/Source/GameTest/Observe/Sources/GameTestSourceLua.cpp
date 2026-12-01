@@ -6,6 +6,7 @@
 
 #include "Core/Script/GameTestFlowContext.h"
 #include "Observe/Lua/GameTestLuaBridge.h"
+#include "Observe/Lua/GameTestLuaModules.h"
 #include "Observe/Sources/GameTestValueSource.h"
 
 #include "Dom/JsonValue.h"
@@ -73,6 +74,13 @@ namespace
 		{
 			return FGameTestValue::Unresolved(FString::Printf(TEXT("调 Lua 函数 %s 出错：%s"), *CallSegment.Name, *Error));
 		}
+		if (Results.Num() > 0 && OutConsumed < InRest.Num() && InRest[OutConsumed].Kind == FGameTestPathSegment::EKind::Call
+			&& Results[0].Type() == TEXT("table") && Results[0].Ref().IsEmpty() && !Results[0].Desc->HasField(TEXT("obj")))
+		{
+			// 链式调用（M:GetSubModule('X'):GetTestInterface()）要拿返回的表当对象：UELink 2.26 起才给引用
+			return FGameTestValue::Unresolved(FString::Printf(TEXT("%s 返回的 Lua 表不能接着调 %s：UELink 2.26.0 起才把带函数 / 元表的表当对象（先升级 UELink）；纯数据表没有函数可调"),
+				*CallSegment.Name, *InRest[OutConsumed].Name));
+		}
 		return Results.Num() > 0 ? Results[0].ToValue() : FGameTestValue::Null();
 	}
 
@@ -107,7 +115,8 @@ namespace
 				const FString Module = FString::Join(Parts, TEXT("."));
 				bool bLoaded = false;
 				FString Error;
-				if (!GameTestLuaBridge::IsModuleLoaded(InContext.World, Module, bLoaded, Error))
+				FString Key;
+				if (!GameTestLuaBridge::IsModuleLoaded(InContext.World, Module, bLoaded, Error, &Key))
 				{
 					return FGameTestValue::Unresolved(Error);
 				}
@@ -116,11 +125,17 @@ namespace
 					continue;
 				}
 				int32 Consumed = 0;
-				const FGameTestValue Value = ReadOrCall(Module, InRest, Take, Consumed, InContext);
+				const FGameTestValue Value = ReadOrCall(Key, InRest, Take, Consumed, InContext);
 				OutConsumed = Consumed;
 				return Value;
 			}
-			return FGameTestValue::Unresolved(TEXT("没有已加载的 Lua 模块对得上这个路径（模块还没 require？GameTest 读值不主动加载）"), TEXT("path_missing"));
+			// 说清楚试过哪几种写法、最像的已加载模块是哪几个（2.15.0），别只回「没加载」
+			TArray<FString> Parts;
+			for (int32 Index = 0; Index < Leading; ++Index)
+			{
+				Parts.Add(InRest[Index].Name);
+			}
+			return FGameTestValue::Unresolved(GameTestLuaModules::NotLoadedMessage(InContext.World, FString::Join(Parts, TEXT("."))), TEXT("path_missing"));
 		}
 	};
 

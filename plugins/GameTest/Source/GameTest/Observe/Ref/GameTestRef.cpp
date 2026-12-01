@@ -11,6 +11,7 @@
 #include "Observe/Compare/GameTestCompareRegistry.h"
 #include "Observe/Ref/GameTestClassFilter.h"
 #include "Observe/Ref/GameTestPropPath.h"
+#include "Observe/Ref/GameTestRefLua.h"
 #include "Observe/Ref/GameTestState.h"
 
 namespace GameTestRefImpl
@@ -471,6 +472,14 @@ EGameTestRefForm GameTestRefForm::Classify(const TSharedPtr<FJsonValue>& InValue
 		OutInline = *Object;
 		return EGameTestRefForm::Inline;
 	}
+	if (Object != nullptr && Object->IsValid() && GameTestRefLua::Is(**Object))
+	{
+		FString Path;
+		(*Object)->TryGetStringField(TEXT("lua"), Path);
+		OutText = GameTestRefLua::SourceText(Path);
+		OutInline = *Object;
+		return EGameTestRefForm::Lua;
+	}
 	// {"$obj": "名字"}（2.1.0 起，和参数里的写法一致）= 直接写名字；只有这一个键才算
 	FString ObjName;
 	if (Object != nullptr && Object->IsValid() && (*Object)->Values.Num() == 1 && (*Object)->TryGetStringField(TEXT("$obj"), ObjName) && IsName(ObjName.TrimStartAndEnd()))
@@ -508,7 +517,7 @@ bool FGameTestTarget::FromJson(const TSharedPtr<FJsonValue>& InValue, FGameTestT
 	FString Text;
 	TSharedPtr<FJsonObject> Inline;
 	const EGameTestRefForm Form = GameTestRefForm::Classify(InValue, Text, Inline);
-	if (Form == EGameTestRefForm::Named || Form == EGameTestRefForm::Var || Form == EGameTestRefForm::Inline)
+	if (Form == EGameTestRefForm::Named || Form == EGameTestRefForm::Var || Form == EGameTestRefForm::Inline || Form == EGameTestRefForm::Lua)
 	{
 		OutTarget.Obj = InValue;
 		return true;
@@ -546,6 +555,9 @@ FString FGameTestTarget::Describe() const
 		break;
 	case EGameTestRefForm::Var:
 		Head = TEXT("$") + Text;
+		break;
+	case EGameTestRefForm::Lua:
+		Head = Text;
 		break;
 	case EGameTestRefForm::Inline:
 	{
@@ -599,6 +611,9 @@ namespace GameTestRefCheck
 		case EGameTestRefForm::Inline:
 			RefObject(*Inline, InScope, InSink);
 			return;
+		case EGameTestRefForm::Lua:
+			GameTestRefLua::Check(*Inline, InSink);
+			return;
 		case EGameTestRefForm::Selector:
 			SelectorRemoved(Text, InSink);
 			return;
@@ -620,9 +635,10 @@ namespace GameTestRefCheck
 		}
 		else if (FGameTestClassFilter::ParseLua(Class, LuaModule))
 		{
-			if (LuaModule.IsEmpty() || LuaModule.Contains(TEXT(":")) || LuaModule.Contains(TEXT("/")))
+			// 2.15.0：模块名 a.b.c 和 /a/b/c（package.loaded 的键）两种写法都认，只拦冒号（多半是把调用写进了类名）
+			if (LuaModule.IsEmpty() || LuaModule.Contains(TEXT(":")))
 			{
-				InSink.Error(TEXT("ref_bad_class"), FString::Printf(TEXT("class 写成了「%s」：Lua 类写 lua:模块名（require 用的名字，例：lua:UI.ShopPanel）"), *Class));
+				InSink.Error(TEXT("ref_bad_class"), FString::Printf(TEXT("class 写成了「%s」：Lua 类写 lua:模块名（require 用的名字，例：lua:UI.ShopPanel 或 lua:/Module/UI/ShopPanel）；要沿调用链取对象写 {\"lua\": \"@luaG.…:GetX()\"}"), *Class));
 			}
 		}
 		else if (Class.Contains(TEXT(":")) || Class.Contains(TEXT(">")))
@@ -923,7 +939,12 @@ namespace GameTestRefCheck
 			const TSharedPtr<FJsonObject>* Object = nullptr;
 			if (!Pair.Value.IsValid() || !Pair.Value->TryGetObject(Object) || Object == nullptr || !Object->IsValid())
 			{
-				InSink.Error(TEXT("bad_type"), TEXT("objects 的值要写成引用对象 {\"class\", \"ident\"…} 或来源字符串（\"@pawn\"），不能写另一个名字"));
+				InSink.Error(TEXT("bad_type"), TEXT("objects 的值要写成引用对象 {\"class\", \"ident\"…}、按路径取的 Lua 对象 {\"lua\": \"@luaG.…\"} 或来源字符串（\"@pawn\"），不能写另一个名字"));
+				continue;
+			}
+			if (GameTestRefLua::Is(**Object))
+			{
+				GameTestRefLua::Check(**Object, InSink);
 				continue;
 			}
 			RefObject(**Object, InScope, InSink);
