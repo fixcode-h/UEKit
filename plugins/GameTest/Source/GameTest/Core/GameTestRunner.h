@@ -54,6 +54,38 @@ struct FGameTestStepBanner
 	/** 步骤的说明（note）；没写时是找控件用的规则；都没有为空。 */
 	FString Detail;
 	FGameTestTouch::EState State = FGameTestTouch::EState::Running;
+
+	// ---- 运行窗（2.17.0，用户选的 A 卡片式）用的明细 ----
+	/** 步骤名称（没写名称用动作名），不带「第 N 步」。 */
+	FString Title;
+	/** 「步骤 e_f」「第 3 步」「前置第 1 步」（FGameTestStep::Label）。 */
+	FString StepLabel;
+	/** 动作名（ui.click、key……）。 */
+	FString Action;
+	/** 找控件用的规则；没有为空。 */
+	FString Rule;
+	/** 步骤的 note；没写为空。 */
+	FString Note;
+	/** 在哪一段：0 预备、1 开始（主流程）、2 结束（收尾）。 */
+	int32 Phase = 1;
+	/** 三段各自做完几步、共几步（只数顶层，块算一步；见 FGameTestFlow::PhaseCounts）。开步时取，当前这一步不算做完。 */
+	int32 PhaseDone[3] = { 0, 0, 0 };
+	int32 PhaseTotal[3] = { 0, 0, 0 };
+	/** 在循环里时是第几轮（从 0 数）；不在循环里 -1。 */
+	int32 Iter = -1;
+	/** 起跑、这一步开始的时刻（GameTestClock::Now()）。 */
+	double RunStartedAt = 0.0;
+	double StepStartedAt = 0.0;
+	/** 这一步等待的上限时刻；不限时或还没开始等是 0（每帧刷新）。 */
+	double StepDeadline = 0.0;
+	/** 等待中的进度描述（动作的谓词每帧写，例「当前距离 812」）；不在等为空（每帧刷新）。 */
+	FString Waiting;
+	/** 上一步：名称、用时（毫秒，没有上一步时 -1）、通过没有。 */
+	FString PrevTitle;
+	double PrevMs = -1.0;
+	bool bPrevOk = true;
+	/** 这一步失败的原因；没失败为空。 */
+	FString Failure;
 };
 
 /**
@@ -258,6 +290,9 @@ public:
 	/** 正在执行（或刚执行完）的是哪一步。 */
 	const FGameTestStepBanner& GetBanner() const
 	{
+		// 等待的上限和进度是动作开始等之后才有、每帧在变的：读的时候现取，不在每个 return 分支里各写一遍
+		Banner.StepDeadline = bStepInFlight && StepDeadline < TNumericLimits<double>::Max() ? StepDeadline : 0.0;
+		Banner.Waiting = bStepInFlight && PendingProgress.IsValid() ? *PendingProgress : FString();
 		return Banner;
 	}
 
@@ -340,7 +375,9 @@ private:
 	FGameTestTouch Touch;
 	/** 正在跑的这一步碰过控件、成败还没定（CompleteCurrentStep 填上）。 */
 	bool bTouchPending = false;
-	FGameTestStepBanner Banner;
+	mutable FGameTestStepBanner Banner;
+	/** 开步时把这一步的明细写进 Banner（运行窗显示）。 */
+	void FillBanner(const FGameTestStep& InStep, double InNowSeconds);
 
 	TFunction<bool(double)> PendingPredicate;
 

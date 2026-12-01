@@ -598,10 +598,7 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, const FGameTestSte
 			RunWindow = MakeShared<FGameTestRunWindow>();
 		}
 		FGameTestRunWindow::FState WindowState;
-		WindowState.RunName = Paint.BannerRun;
-		WindowState.StepText = Paint.BannerStep;
-		WindowState.Detail = Paint.BannerDetail;
-		WindowState.Result = Paint.BannerState;
+		WindowState.Banner = InBanner;
 		WindowState.Scale = Scale;
 		RunWindow->Sync(WindowState);
 	}
