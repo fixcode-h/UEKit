@@ -1269,6 +1269,21 @@ void FGameTestFlow::Emit(const TCHAR* InPhase, const FGameTestNode* InNode, cons
 	{
 		Event->SetNumberField(TEXT("waitMs"), FMath::RoundToInt(InWaitMs));
 	}
+	// 子脚本里的步骤、GameTest 自动插的步骤（_pie.setup.0）在面板打开的脚本里找不到：进入时带上这一步的字段（2.15.2），
+	// 面板照它显示「等地图加载完成」「确保游戏在跑」这样的名字，不再只显示 l0、_pie.setup.0。
+	// 只带标量和对象（target、cond 这类）；数组多半是块里的子步骤，不带，免得一条推送把整段子脚本带上
+	if (InNode && InNode->Json.IsValid() && FCString::Strcmp(InPhase, TEXT("enter")) == 0 && (Calls.Num() > 0 || Path.StartsWith(TEXT("_"))))
+	{
+		const TSharedPtr<FJsonObject> Face = MakeShared<FJsonObject>();
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : InNode->Json->Values)
+		{
+			if (Field.Value.IsValid() && Field.Value->Type != EJson::Array && Field.Key != TEXT("guards"))
+			{
+				Face->SetField(Field.Key, Field.Value);
+			}
+		}
+		Event->SetObjectField(TEXT("step"), Face);
+	}
 	if (FCString::Strcmp(InPhase, TEXT("pause")) == 0)
 	{
 		Event->SetObjectField(TEXT("vars"), Context->SnapshotVars(4000));
