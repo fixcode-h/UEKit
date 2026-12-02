@@ -87,7 +87,7 @@
 | `ping` | — | 主模块 | 通道连通性检查：回显世界、PIE 与编辑器状态，不改变任何东西 |
 | `mark` | `text` | 主模块 | 只把一句说明写进报告，不做任何操作（给 AI 写自己的判断） |
 | `editor.ensure` | `assetsLoaded`, `noModal` | 主模块（仅编辑器） | 编辑器就绪门禁：等资产加载完、没有模态框，之后才允许动编辑器 |
-| `pie.ensure` | `map`, `window`, `fresh` | 主模块 | 确保游戏在跑。脚本 `pie` 是 `auto`（默认）时 GameTest 自动插在预备段最前面（报告里带 `auto: true`），一般不用手写：PIE 没跑就开；在跑且地图对得上就沿用；地图不对、`fresh=always`、或 `fresh=code`（默认）且 Lua 编译 / 导表比这次 PIE 新就停掉重开；编辑器开着模态框时失败（在预备段 = 前置不满足）；独立游戏进程里只等世界可玩。`payload.pie` = `reused` / `started` / `restarted` / `game`，重开时 `payload.why` 写原因，`payload.ms` 是耗时 |
+| `pie.ensure` | `map`, `window`, `fresh` | 主模块 | 确保游戏在跑。脚本 `pie` 是 `auto`（默认）时 GameTest 自动插在预备段最前面（报告里带 `auto: true`），一般不用手写：PIE 没跑就开；在跑且地图对得上就沿用；地图不对、`fresh=always`、或 `fresh=code`（默认）且 Lua 编译 / 导表比这次 PIE 新就停掉重开；给了 `map`（测试地图）时开之前先看编辑器开的是不是这张图，不是就在编辑器里打开它（2.18.0，当前关卡有没保存的改动时不打开、游戏照样用测试地图开，`payload.mapOpen` = `opened` / `override`、`payload.mapNote` 写原因），地图找不到或重名直接失败；游戏起来后激活一次（窗口到前台、焦点交给游戏视口，`payload.focus`）；`payload.mapSource` = `script` / `editor`（没关联测试地图，用编辑器当前关卡）；编辑器开着模态框时失败（在预备段 = 前置不满足）；独立游戏进程里只等世界可玩。`payload.pie` = `reused` / `started` / `restarted` / `game`，重开时 `payload.why` 写原因，`payload.ms` 是耗时 |
 | `pie.start` | `map`, `width`, `height`, `netMode`, `players`, `window` | 主模块（仅编辑器） | 启动 PIE：`window` = `viewport`（默认，开进选中的视口，即关卡编辑器当前活动的关卡视口；运行配置 `pieWindow` 可改默认）/ `new`（独立窗口 + `width`×`height`）；找不到看得见的关卡视口时退回独立窗口；netMode=listenServer 可开监听服务器会话（players 为玩家窗口总数，至少 1），并等到全部世界跑起来；PIE 已经在跑同一张地图（单人）时沿用当前会话，不报错 |
 | `pie.stop` | — | 主模块（仅编辑器） | 退出 PIE。请求只是入队，用 wait until=pieStopped 等它真的结束 |
 | `level.load` | `map`, `unsaved` | 主模块（仅编辑器） | 在编辑器里打开关卡（PIE 之前切换起始地图用它）。走 UELink 的 `editor.map`，不弹保存对话框：当前关卡有没保存的改动时 `unsaved` = `error`（默认，这一步失败并列出哪些没保存）/ `discard`（丢掉改动再打开），等加载完才算这一步结束；已经是这张图直接通过。游戏里切图（PIE / 游戏进程）用 `api` 调 `World.Open` |
@@ -113,7 +113,7 @@
 | `screenshot` | `name`, `annotate` | 主模块 | 截游戏窗口（含 UMG）落盘，返回相对路径与像素尺寸；annotate 画编号框并给出图例 |
 | `console` | `command`, `expectContains` | 主模块 | 执行一条控制台命令（等价于在控制台里敲它）；给 expectContains 时输出必须包含该子串，否则本步失败（用来让世界状态可被场景判定）。引擎不认领时再交给本地玩家（作弊命令、游戏的 exec 函数，结果 `via: "player"`）；还是没人认领时 `handled: false`、消息写「这条命令没执行」。改游戏时间不要用 `slomo`，用 `timeScale` |
 | `input.cursor` | `x`, `y` | 主模块 | 把光标移到视口内归一化坐标（0–1），用于驱动直读鼠标位置的游戏逻辑（如瞄准）；移动的是真实光标 |
-| `key` | `key`, `phase`, `holdMs` | 主模块 | 按键：键盘键或鼠标键（UE 的键名，如 W、SpaceBar、LeftMouseButton），走 Slate 输入入口，和真实按键同一条路；phase=tap（默认，按下隔一帧松开；给 `holdMs` 时按住这么多毫秒再松开，即长按）/ press / release（按住期间还要做别的操作时用）；press 按住的 Alt / Ctrl / Shift 会带进之后的点击、滚轮、按键事件；鼠标键在光标当前位置按（先 input.cursor）；给 `target` 时键盘事件发给这个控件（输入框里的回车、退格、方向键），否则发给游戏视口 |
+| `key` | `key`, `phase`, `holdMs` | 主模块 | 按键：键盘键或鼠标键（UE 的键名，如 W、SpaceBar、LeftMouseButton），走 Slate 输入入口，和真实按键同一条路；phase=tap（默认，按下隔一帧松开；给 `holdMs` 时按住这么多毫秒再松开，即长按）/ press / release（按住期间还要做别的操作时用）；press 按住的 Alt / Ctrl / Shift 会带进之后的点击、滚轮、按键事件；鼠标键在光标当前位置按（先 input.cursor）；给 `target` 时键盘事件发给这个控件（输入框里的回车、退格、方向键），否则发给游戏视口：这个游戏视口第一次收按键、或焦点不在游戏里时先激活游戏（窗口到前台、焦点以鼠标原因交给视口，相当于人在画面上点一下；2.18.0），焦点在游戏的 UMG 上时不抢 |
 | `move` | `to`, `toActor`, `toTag`, `yaw`, `pitch`, `radius`, `via`, `fallback`, `teleportCommand`, `drive`, `forwardKey`, `path`, `jumps`, `fly`, `client` | 主模块 | 让本地玩家的角色走到一个点，见下面「移动步骤」 |
 | `actor.get` | `class`, `tag`, `client`, `locallyControlled` | 主模块 | 在游戏世界里按 class 或 tag 找 actor（唯一命中），回报对象路径、位置、朝向与速度；多客户端会话可用 client（\"server\" 或 0 起序号）寻址世界、locallyControlled 区分本端与远端 |
 | `explore` | `in`, `clicks`, `seconds`, `intervalMs`, `seed`, `deny`, `defaultDeny`, `backKey`, `backWaitMs`, `depth`, `hitchMs`, `ignoreErrors`, `stopOnProblem`, `failOnProblem`, `saveAs` | 主模块 | 乱点冒烟：在界面里随机点此刻能点的控件，盯报错、卡死、返回键退不出，出问题给出复现步骤，见下面「乱点冒烟」 |
@@ -364,7 +364,7 @@
 | `{"map": "/Game/…", "window": "viewport", "fresh": "code", "readyWhen": {…}}` | 同 auto，带参数；对象里也可以写 `mode` |
 
 - **自动判断**：没写 `pie` 时，脚本里（任何一段、块里也算）出现 `pie.start` 或 `level.load` 视为 `manual`（旧脚本和录制的脚本照旧），只有 `editor.*`（和 `mark`）视为 `none`。被 `call` 的子脚本不展开看，库脚本自己开 PIE 的在主脚本写 `"pie": "manual"`。报告的 `pie` 写这次的计划和原因（`{mode, why, map, fresh, result, restartWhy?, ms?}`）。
-- **地图**：`pie.map` → 运行参数 `map`（`gt.run params`，或脚本 `params.map` 的默认值）→ 编辑器当前关卡。`map` 可以写包路径或短名。
+- **地图（测试地图）**：`pie.map` → 运行参数 `map`（`gt.run params`，或脚本 `params.map` 的默认值）→ 编辑器当前关卡。`map` 可以写包路径或短名。测试一般都该关联一张测试地图（面板脚本设置里的「测试地图」写的就是 `pie.map`）：跑之前编辑器开的不是这张图就先停游戏、在编辑器里打开它（2.18.0）；没关联时用编辑器当前开着的图，报告里写明。
 - **`fresh`**：PIE 已经在跑时什么情况下重开。`code`（默认）= 产物比这次 PIE 开始时间新就重开，产物时间有两个来源，谁先发现都算：① 面板编译 Lua、导表后（包括 Agent 直接跑绑成「Lua 编译」的项目工具）调 `gt.artifacts` 记下的时间；② 运行配置 `codeDirs` 里的目录（游戏真正读的产物，如 `Content/ScriptBytecode`）里最新文件的修改时间（2.15.0，项目自己的编译工具不通知 GameTest 时兜底）。`always` 每次重开；`never` 有就用。
 - **源码比产物新（`codeStale`，2.15.0）**：运行配置同时写了 `sourceDirs`（源码目录，如 `Content/Script`）和 `codeDirs` 时，每次开跑比较两边最新的文件：源码新超过 2 秒（改了还没编译）就在报告 `environment` 记一条 `codeStale`（`note` 写哪个文件、新多少秒），日志里一条警告；这次 run 失败的步骤分诊归到 `env`，`next` 提示「先编译 Lua 再重跑」。只提醒、不拦：有的改动确实不影响这份测试。
 - **`readyWhen`**：项目自己的就绪信号（统一条件，和 `wait until=cond` 的 `cond` 一样），没写只等全部世界可玩。

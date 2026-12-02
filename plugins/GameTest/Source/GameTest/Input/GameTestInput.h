@@ -43,6 +43,14 @@ public:
 	static bool SendKey(const FKey& InKey, bool bInDown, FString& OutMessage);
 
 	/**
+	 * 激活游戏（2.18.0，用户 2026-12-02：不先在游戏视口里点一下，按 F 没反应）：相当于人在游戏画面上点一下拿到焦点——
+	 * 游戏视口所在的窗口不在前台就拉到前台；焦点不在游戏界面上（或这个视口还没被激活过）时，先清掉焦点再以「鼠标」原因交给游戏视口，
+	 * 让视口走一遍 OnFocusReceived（游戏视口据此拿鼠标捕获、PlayerController 开始收输入）。焦点已经在游戏的 UMG 上时不抢，免得界面失焦关掉。
+	 * 不点画面，不会点到游戏里的按钮。每个游戏视口激活过一次后，焦点还在游戏里就什么都不做。OutNote 写做了什么（什么都没做时为空）。
+	 */
+	static bool ActivateGame(bool bInForce, FString& OutNote);
+
+	/**
 	 * 同 `SendKey`，但键盘事件发给 `InFocus`（先把用户 0 的焦点交给它）：回放「在输入框里按回车 / 退格」用。
 	 * `InFocus` 为空时和 `SendKey` 一样交给游戏视口。
 	 */

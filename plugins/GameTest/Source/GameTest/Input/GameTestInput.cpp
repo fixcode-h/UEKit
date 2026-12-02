@@ -6,6 +6,7 @@
 #include "Observe/GameTestSlate.h"
 #include "Observe/Overlay/GameTestClickMark.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -24,6 +25,9 @@ namespace
 	}
 
 	bool GIsSendingSynthetic = false;
+
+	/** 激活过的游戏视口（每次 PIE 是新的视口控件，换了就要重新激活一次）。 */
+	TWeakPtr<SViewport> GActivatedViewport;
 
 	/**
 	 * 虚拟光标（1.2.3 起默认开）：回放的光标位置只记在这里、带进发给 Slate 的事件，不调 SetCursorPos，
@@ -207,9 +211,11 @@ bool GameTestInput::SendKeyTo(const FKey& InKey, bool bInDown, const TSharedPtr<
 		{
 			App.SetUserFocus(0, InFocus, EFocusCause::SetDirectly);
 		}
-		else if (!GameTestSlate::IsInGameUi(App.GetUserFocusedWidget(0)))
+		else
 		{
-			App.SetAllUserFocusToGameViewport();
+			// 2.18.0：不只是把焦点挪过去，还要像人点一下游戏画面那样激活（窗口到前台、视口收到「鼠标」焦点），否则按键可能没反应
+			FString Ignored;
+			ActivateGame(/*bInForce=*/false, Ignored);
 		}
 
 		const FKeyEvent Event(InKey, Modifiers, /*InUserIndex=*/0, /*bInIsRepeat=*/false, /*InCharacterCode=*/0, /*InKeyCode=*/0);
@@ -224,6 +230,51 @@ bool GameTestInput::SendKeyTo(const FKey& InKey, bool bInDown, const TSharedPtr<
 	}
 
 	OutMessage = FString::Printf(TEXT("已%s %s"), bInDown ? TEXT("按下") : TEXT("松开"), *InKey.GetFName().ToString());
+	return true;
+}
+
+bool GameTestInput::ActivateGame(bool bInForce, FString& OutNote)
+{
+	OutNote.Reset();
+	if (!FSlateApplication::IsInitialized())
+	{
+		OutNote = TEXT("Slate 未初始化，没法激活游戏");
+		return false;
+	}
+	UGameViewportClient* ViewportClient = GEngine != nullptr ? GEngine->GameViewport : nullptr;
+	const TSharedPtr<SViewport> ViewportWidget = ViewportClient != nullptr ? ViewportClient->GetGameViewportWidget() : nullptr;
+	if (!ViewportWidget.IsValid())
+	{
+		OutNote = TEXT("没有游戏视口（游戏还没开）");
+		return false;
+	}
+
+	FSlateApplication& App = FSlateApplication::Get();
+	TArray<FString> Done;
+	const TSharedPtr<SWindow> Window = ViewportClient->GetWindow();
+	if (Window.IsValid() && App.GetActiveTopLevelWindow() != Window)
+	{
+		// 系统可能不让后台进程抢前台（Windows 的前台锁）：拉不回来也照样把焦点交给视口
+		Window->BringToFront(/*bForce=*/true);
+		Done.Add(TEXT("游戏窗口拉到前台"));
+	}
+
+	const TSharedPtr<SWidget> Focused = App.GetUserFocusedWidget(0);
+	const bool bOnViewport = Focused.IsValid() && Focused == StaticCastSharedPtr<SWidget>(ViewportWidget);
+	const bool bInGameUi = !bOnViewport && GameTestSlate::IsInGameUi(Focused);
+	const bool bFresh = GActivatedViewport.Pin() != ViewportWidget;
+	if (!bInGameUi && (bInForce || bFresh || !bOnViewport))
+	{
+		// 焦点本来就在视口上时 SetAllUserFocusToGameViewport 不会再触发 OnFocusReceived：先清掉，视口才会像被点了一下那样被激活
+		if (bOnViewport)
+		{
+			App.ClearUserFocus(0, EFocusCause::SetDirectly);
+		}
+		App.SetAllUserFocusToGameViewport(EFocusCause::Mouse);
+		Done.Add(TEXT("焦点交给游戏视口"));
+	}
+	GActivatedViewport = ViewportWidget;
+	OutNote = FString::Join(Done, TEXT("，"));
 	return true;
 }
 
