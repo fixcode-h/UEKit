@@ -6,7 +6,7 @@
 #include "Core/GameTestRunConfig.h"
 #include "Core/GameTestWorld.h"
 #include "Editor/GameTestEditorApi.h"
-#include "AgentPanelBridge.h"
+#include "Editor/GameTestEditorMap.h"
 
 #include "Dom/JsonObject.h"
 
@@ -140,26 +140,17 @@ namespace GameTestHandlers
 
 		// 2.9.0：走 UELink 的 editor.map（和关卡编辑器「打开关卡」同一个入口，压住加载中的对话框）。
 		// 以前直接 LoadMap：当前关卡有没保存的改动时弹「要不要保存」，没人点，游戏线程卡在对话框里，面板看着像断开了
-		FAgentPanelBridge& Bridge = FAgentPanelBridge::Get();
-		if (!Bridge.HasOp(TEXT("editor.map")))
+		if (!GameTestEditorMap::CanOpen())
 		{
 			// 旧 UELink（2.22 以前）没有 editor.map：照旧直接加载
 			return GameTestEditor::LoadLevel(Map, InContext.Message) ? StepSucceeded : StepFailed;
 		}
-		TSharedPtr<FJsonObject> Args = MakeShared<FJsonObject>();
-		Args->SetStringField(TEXT("action"), TEXT("open"));
-		Args->SetStringField(TEXT("map"), Map);
-		Args->SetStringField(TEXT("unsaved"), Unsaved == TEXT("discard") ? TEXT("discard") : TEXT("error"));
 		TSharedPtr<FJsonObject> Out;
 		FString Error;
-		if (!Bridge.CallOp(TEXT("editor.map"), Args, Out, Error))
+		if (!GameTestEditorMap::BeginOpen(Map, Unsaved == TEXT("discard"), Out, Error))
 		{
 			InContext.Message = Error;
 			return StepFailed;
-		}
-		if (!Out.IsValid())
-		{
-			Out = MakeShared<FJsonObject>();
 		}
 		FString Package = Map;
 		Out->TryGetStringField(TEXT("package"), Package);
@@ -182,42 +173,22 @@ namespace GameTestHandlers
 		const TSharedPtr<FString> Failure = InContext.PendingFailure;
 		const TSharedPtr<FJsonObject> Payload = InContext.Payload;
 		InContext.Message = FString::Printf(TEXT("正在打开 %s"), *Package);
-		InContext.PendingPredicate = [Failure, Payload, Package](double)
+		InContext.PendingPredicate = [Failure, Payload](double)
 		{
-			TSharedPtr<FJsonObject> Status = MakeShared<FJsonObject>();
-			Status->SetStringField(TEXT("action"), TEXT("status"));
-			TSharedPtr<FJsonObject> Now;
-			FString StatusError;
-			if (!FAgentPanelBridge::Get().CallOp(TEXT("editor.map"), Status, Now, StatusError))
-			{
-				*Failure = StatusError;
-				return true;
-			}
-			if (!Now.IsValid())
-			{
-				return false;
-			}
-			const TSharedPtr<FJsonObject>* Last = nullptr;
-			if (!Now->TryGetObjectField(TEXT("last"), Last) || Last == nullptr || !Last->IsValid())
-			{
-				return false;
-			}
-			bool bOk = false;
-			if (!(*Last)->TryGetBoolField(TEXT("ok"), bOk))
-			{
-				// 还没加载完
-				return false;
-			}
 			double Ms = 0.0;
-			if ((*Last)->TryGetNumberField(TEXT("ms"), Ms))
+			FString Why;
+			const EGameTestMapOpen State = GameTestEditorMap::Poll(Ms, Why);
+			if (State == EGameTestMapOpen::Loading)
+			{
+				return false;
+			}
+			if (Ms > 0.0)
 			{
 				Payload->SetNumberField(TEXT("loadMs"), Ms);
 			}
-			if (!bOk)
+			if (State == EGameTestMapOpen::Failed)
 			{
-				FString Why;
-				(*Last)->TryGetStringField(TEXT("error"), Why);
-				*Failure = Why.IsEmpty() ? FString::Printf(TEXT("没打开 %s"), *Package) : Why;
+				*Failure = Why;
 			}
 			return true;
 		};
