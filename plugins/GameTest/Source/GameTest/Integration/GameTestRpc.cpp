@@ -116,13 +116,16 @@ namespace
 
 		const TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
 		for (const TCHAR* Field : { TEXT("ok"), TEXT("finished"), TEXT("status"), TEXT("message"), TEXT("action"), TEXT("runId"),
-				 TEXT("name"), TEXT("scenario"), TEXT("succeeded"), TEXT("total"), TEXT("failed"), TEXT("planned"), TEXT("busy"), TEXT("outputDir") })
+				 TEXT("name"), TEXT("scenario"), TEXT("succeeded"), TEXT("total"), TEXT("failed"), TEXT("planned"), TEXT("busy"), TEXT("outputDir"),
+				 TEXT("outcome"), TEXT("phase"), TEXT("phases"), TEXT("at") })
 		{
 			if (const TSharedPtr<FJsonValue> Value = InJson->TryGetField(Field))
 			{
 				Out->SetField(Field, Value);
 			}
 		}
+		// 跑到哪段、每段几步（gt.job）也留着：长脚本的作业常超上限，摘要里没有 phases 时面板卡片只能拿记录数比计划步数，
+		// 显示成「第 107/51 步」（2.18.1）
 		// 批量的计数留在摘要里（每项的明细在文件里）：Agent 不读文件也知道批量过没过
 		const TSharedPtr<FJsonObject>* Batch = nullptr;
 		if (InJson->TryGetObjectField(TEXT("batch"), Batch) && Batch != nullptr)
