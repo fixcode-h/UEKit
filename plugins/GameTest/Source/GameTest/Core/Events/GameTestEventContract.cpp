@@ -79,7 +79,7 @@ bool GameTestEventContract::Find(const FString& InScenarioRoot, const FString& I
 	if (!Root->TryGetObjectField(InContract, Contract) || Contract == nullptr || !Contract->IsValid())
 	{
 		TArray<FString> Have;
-		Root->Values.GetKeys(Have);
+		Have = GameTestJson::Keys(*Root);
 		OutError = FString::Printf(TEXT("%s 里没有契约 %s（有：%s）"), FileName(), *InContract, Have.Num() > 0 ? *FString::Join(Have, TEXT("、")) : TEXT("空"));
 		return false;
 	}
@@ -98,7 +98,7 @@ TArray<FString> GameTestEventContract::EventNames(const TSharedPtr<FJsonObject>&
 	TArray<FString> Out;
 	if (InEvents.IsValid())
 	{
-		InEvents->Values.GetKeys(Out);
+		Out = GameTestJson::Keys(*InEvents);
 	}
 	return Out;
 }
@@ -111,7 +111,7 @@ TArray<FString> GameTestEventContract::FieldNames(const TSharedPtr<FJsonObject>&
 	if (InEvents.IsValid() && InEvents->TryGetObjectField(InEvent, Event) && Event != nullptr && Event->IsValid()
 		&& (*Event)->TryGetObjectField(TEXT("fields"), Fields) && Fields != nullptr && Fields->IsValid())
 	{
-		(*Fields)->Values.GetKeys(Out);
+		Out = GameTestJson::Keys(**Fields);
 	}
 	return Out;
 }

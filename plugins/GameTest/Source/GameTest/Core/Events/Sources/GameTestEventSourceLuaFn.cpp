@@ -6,6 +6,7 @@
 // 不写 .lua 文件、不往 _G 加东西：缓冲挂在 package.loaded.__GameTestEvents（GameTest 硬规则，用户 2026-11-28）。
 
 #include "AgentPanelBridge.h"
+#include "GameTestCompat.h"
 #include "Core/Events/GameTestEventWatch.h"
 #include "Core/Events/Sources/GameTestEventSource.h"
 #include "Core/Script/GameTestDiag.h"
@@ -401,7 +402,7 @@ return n
 						(*Call)->TryGetStringField(TEXT("name"), Name);
 						TMap<FString, FGameTestValue> Data;
 						Data.Add(TEXT("args"), FGameTestValue::FromJson((*Call)->TryGetField(TEXT("args"))));
-						GameTestEventWatch::Note(Pair.Key, Name, FGameTestValue::FromMap(MoveTemp(Data)));
+						GameTestEventWatch::Note(GAMETEST_JSON_KEY(Pair.Key), Name, FGameTestValue::FromMap(MoveTemp(Data)));
 					}
 				}
 				double Dropped = 0.0;
@@ -409,7 +410,7 @@ return n
 				{
 					TMap<FString, FGameTestValue> Data;
 					Data.Add(TEXT("count"), FGameTestValue::FromNumber(Dropped));
-					GameTestEventWatch::Note(Pair.Key, TEXT("$luaFnDropped"), FGameTestValue::FromMap(MoveTemp(Data)));
+					GameTestEventWatch::Note(GAMETEST_JSON_KEY(Pair.Key), TEXT("$luaFnDropped"), FGameTestValue::FromMap(MoveTemp(Data)));
 				}
 			}
 		}

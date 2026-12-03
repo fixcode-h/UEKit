@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Observe/GameTestInspect.h"
+#include "GameTestCompat.h"
 #include "Core/GameTestWorld.h"
 #include "Core/Script/GameTestFlowContext.h"
 #include "Observe/Ref/GameTestRefFor.h"
@@ -196,7 +197,7 @@ bool GameTestInspect::Inspect(const TOptional<FVector2D>& InNormalizedPoint, TSh
 		const TSharedRef<FJsonObject> Ref = GameTestRefFor::ToJson(Owner, Flow, 0);
 		for (const auto& Pair : Ref->Values)
 		{
-			OutResult->SetField(Pair.Key, Pair.Value);
+			OutResult->SetField(GAMETEST_JSON_KEY(Pair.Key), Pair.Value);
 		}
 		if (!Ref->HasField(TEXT("ref")))
 		{

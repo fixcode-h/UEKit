@@ -1,6 +1,6 @@
 {
   "plugin": "GameTest",
-  "version": "2.18.1",
+  "version": "2.18.2",
   "common": [
     "action",
     "target",

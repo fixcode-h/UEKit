@@ -10,6 +10,7 @@ import { collectMembers, findShadows } from './shadow-locals.mjs'
 import { findCompatMisses } from './compat-include.mjs'
 import { findPrintfIssues } from './printf-args.mjs'
 import { findRawStringIssues } from './raw-string.mjs'
+import { findJsonKeyIssues } from './json-keys.mjs'
 import { findMissingApiDefs } from './api-defs.mjs'
 import { findActionDocDrift } from './gt-actions.mjs'
 
@@ -161,6 +162,8 @@ for (const p of plugins) {
     }
     // 原始字符串内容里有 `)"` 会提前结束（见 raw-string.mjs）
     if (/\.(h|cpp|inl)$/.test(f)) for (const issue of findRawStringIssues(text)) fail(`${rel} ${issue}`)
+    // FJsonObject::Values 的键 5.8 起是 TSharedString（见 json-keys.mjs，5.9 实测编不过）
+    if (/\.(h|cpp|inl)$/.test(f)) for (const issue of findJsonKeyIssues(text)) fail(`${rel} ${issue}`)
     // CQTest 的测试类是 struct 定义，结尾少了分号时本文件报 C1004「意外的文件尾」，合并编译时还会连累下一个文件
     // （UE 5.4 上表现成 UMG 的 PanelSlot.h 语法错误，GameTest 1.3.0 就是这样）
     const testClasses = (text.match(/^TEST_CLASS\w*\s*\(/gm) ?? []).length
