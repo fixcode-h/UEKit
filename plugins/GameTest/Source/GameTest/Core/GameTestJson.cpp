@@ -2,6 +2,8 @@
 
 #include "Core/GameTestJson.h"
 
+#include "GameTestCompat.h"
+
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
@@ -164,6 +166,17 @@ const TArray<TSharedPtr<FJsonValue>>* GameTestJson::TryGetArray(const FJsonObjec
 		return Found;
 	}
 	return nullptr;
+}
+
+TArray<FString> GameTestJson::Keys(const FJsonObject& InObject)
+{
+	TArray<FString> Out;
+	Out.Reserve(InObject.Values.Num());
+	for (const auto& Pair : InObject.Values)
+	{
+		Out.Add(GAMETEST_JSON_KEY(Pair.Key));
+	}
+	return Out;
 }
 
 FString GameTestJson::ToCompactString(const TSharedPtr<FJsonObject>& InJson)

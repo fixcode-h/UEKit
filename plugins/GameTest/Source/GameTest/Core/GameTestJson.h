@@ -36,6 +36,9 @@ public:
 	static TSharedPtr<FJsonObject> TryGetObject(const FJsonObject& InObject, const TCHAR* InField);
 	static const TArray<TSharedPtr<FJsonValue>>* TryGetArray(const FJsonObject& InObject, const TCHAR* InField);
 
+	/** 对象的全部键。Values.GetKeys 在 5.8 起拿到的是 TSharedString，不能直接装进 TArray<FString>（5.9 实测 C2672），统一走这里。 */
+	static TArray<FString> Keys(const FJsonObject& InObject);
+
 	/** 单行字符串，进日志用。 */
 	static FString ToCompactString(const TSharedPtr<FJsonObject>& InJson);
 
