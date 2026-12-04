@@ -256,8 +256,8 @@ namespace GameTestPointerDetail
 			&& GameTestSlate::IsSelfOrAncestor(Viewport.Get(), InHandler);
 	}
 
-	/** 点击 / 拖动共用的按键核对：这次按下有没有人接、接的是不是目标。 */
-	bool CheckDownHandler(uint64 InSerialBefore, const TSharedPtr<SWidget>& InTarget, const FString& InPath, FJsonObject& OutPayload, FString& OutFailure)
+	/** 点击 / 拖动共用的按键核对：这次按下有没有人接（Down 是最近一次被接住的按下，没变就是没人接）、接的是不是目标。 */
+	bool JudgeDownHandler(const GameTestHandlerWatch::FHandled& InDown, uint64 InSerialBefore, const TCHAR* InDevice, const TSharedPtr<SWidget>& InTarget, const FString& InPath, FJsonObject& OutPayload, FString& OutFailure)
 	{
 		if (!GameTestHandlerWatch::IsSupported())
 		{
@@ -265,31 +265,187 @@ namespace GameTestPointerDetail
 			return true;
 		}
 
-		const GameTestHandlerWatch::FHandled Down = GameTestHandlerWatch::GetLast(GameTestHandlerWatch::EKind::MouseDown);
-		if (Down.Serial == InSerialBefore)
+		if (InDown.Serial == InSerialBefore)
 		{
 			// 没人接住按下：有的控件只在松开时响应，不算失败，如实写进结果。
 			OutPayload.SetBoolField(TEXT("handled"), false);
 			return true;
 		}
 
-		const TSharedPtr<SWidget> Handler = Down.Handler.Pin();
+		const TSharedPtr<SWidget> Handler = InDown.Handler.Pin();
 		OutPayload.SetBoolField(TEXT("handled"), true);
 		OutPayload.SetStringField(TEXT("handler"), GameTestSlate::Describe(Handler));
 		if (!IsRelatedHandler(Handler, InTarget))
 		{
-			OutFailure = FString::Printf(TEXT("点了 %s，但接住按下的是 %s（目标不响应鼠标，或被它抢走了）"),
-				*InPath, *GameTestSlate::Describe(Handler));
+			OutFailure = FString::Printf(TEXT("点了 %s，但接住按下的是 %s（目标不响应%s，或被它抢走了）"),
+				*InPath, *GameTestSlate::Describe(Handler), InDevice);
 			return false;
 		}
 		return true;
 	}
 
 	/**
+	 * 按下用的「手」：鼠标键，或一根手指（click / drag 的 via=touch，2.19.0）。
+	 * 触屏游戏里只实现了触摸委托（OnTouchStarted / Moved / Ended）的界面接不住鼠标事件，事件会一路落到游戏视口，
+	 * 所以这类界面要用触摸测。点击和拖动的按下 → 移动 → 松开都经它发，两种手的差别只收在这里。
+	 */
+	struct FPress
+	{
+		bool bTouch = false;
+		FKey Button;
+		/** 按下前两类「被接住的按下」的序号：触摸没人接时 Slate 会再当鼠标按下问一遍，两种都要比。 */
+		uint64 MouseBefore = 0;
+		uint64 TouchBefore = 0;
+
+		/** 按下前的准备：鼠标先移过去让悬停生效（按钮松开时要还悬停在上面才算点击）；手指不用。 */
+		void Hover(const FVector2D& InScreen, FString& OutMessage) const
+		{
+			if (!bTouch)
+			{
+				GameTestInput::MovePointerTo(InScreen, OutMessage);
+			}
+		}
+
+		void Down(const FVector2D& InScreen, FString& OutMessage)
+		{
+			MouseBefore = GameTestHandlerWatch::GetLast(GameTestHandlerWatch::EKind::MouseDown).Serial;
+			TouchBefore = GameTestHandlerWatch::GetLast(GameTestHandlerWatch::EKind::TouchDown).Serial;
+			if (bTouch)
+			{
+				GameTestInput::SendTouch(GameTestInput::ETouchPhase::Start, InScreen, OutMessage);
+			}
+			else
+			{
+				GameTestInput::SendKey(Button, /*bInDown=*/true, OutMessage);
+			}
+		}
+
+		void Move(const FVector2D& InScreen, FString& OutMessage) const
+		{
+			if (bTouch)
+			{
+				GameTestInput::SendTouch(GameTestInput::ETouchPhase::Move, InScreen, OutMessage);
+			}
+			else
+			{
+				GameTestInput::MovePointerTo(InScreen, OutMessage);
+			}
+		}
+
+		void Up(const FVector2D& InScreen, FString& OutMessage) const
+		{
+			if (bTouch)
+			{
+				GameTestInput::SendTouch(GameTestInput::ETouchPhase::End, InScreen, OutMessage);
+			}
+			else
+			{
+				GameTestInput::SendKey(Button, /*bInDown=*/false, OutMessage);
+			}
+		}
+
+		/** 步骤超时或被取消时松开（按下了还没松开的那一下）。 */
+		void Release() const
+		{
+			if (bTouch)
+			{
+				GameTestInput::ReleaseTouch();
+			}
+			else
+			{
+				FString Ignored;
+				GameTestInput::SendKey(Button, /*bInDown=*/false, Ignored);
+			}
+		}
+
+		/** 刚才那次按下被谁接住：手指先看触摸接住的，没人接再看有没有被当成鼠标按下接住。 */
+		bool CheckDown(const TSharedPtr<SWidget>& InTarget, const FString& InPath, FJsonObject& OutPayload, FString& OutFailure) const
+		{
+			if (bTouch)
+			{
+				OutPayload.SetStringField(TEXT("via"), TEXT("touch"));
+				const GameTestHandlerWatch::FHandled Touch = GameTestHandlerWatch::GetLast(GameTestHandlerWatch::EKind::TouchDown);
+				if (Touch.Serial != TouchBefore)
+				{
+					return JudgeDownHandler(Touch, TouchBefore, TEXT("触摸"), InTarget, InPath, OutPayload, OutFailure);
+				}
+			}
+			const GameTestHandlerWatch::FHandled Mouse = GameTestHandlerWatch::GetLast(GameTestHandlerWatch::EKind::MouseDown);
+			const bool bOk = JudgeDownHandler(Mouse, MouseBefore, bTouch ? TEXT("触摸") : TEXT("鼠标"), InTarget, InPath, OutPayload, OutFailure);
+			if (!bOk && !bTouch)
+			{
+				// 鼠标按下被游戏视口这类外层接走，常见原因是目标只实现了触摸委托（触屏摇杆、触控面板）：直接告诉 Agent 换触摸试
+				OutFailure += TEXT("；目标如果是只认触摸的界面（摇杆、触控面板），改写 via: \"touch\" 用手指再试");
+			}
+			return bOk;
+		}
+
+		/** 日志里写的「用什么按的」。 */
+		FString Name() const
+		{
+			return bTouch ? FString(TEXT("触摸")) : Button.GetFName().ToString();
+		}
+	};
+
+	/**
+	 * 读 click（真实指针）/ drag 用哪只「手」：步骤的 via > 场景 / 运行配置的 clickVia。
+	 * touch 用手指；其余（pointer、没写、clickVia=code）用鼠标键 button。
+	 */
+	bool ReadPress(const FJsonObject& InParams, const FString& InRunVia, FPress& OutPress, FString& OutError)
+	{
+		FString Via;
+		GameTestJson::TryGetString(InParams, TEXT("via"), Via);
+		if (!Via.IsEmpty() && !Via.Equals(TEXT("pointer"), ESearchCase::IgnoreCase) && !Via.Equals(TEXT("touch"), ESearchCase::IgnoreCase))
+		{
+			OutError = FString::Printf(TEXT("via 只能是 pointer（鼠标，默认）或 touch（触摸，触屏界面只认触摸委托时用），收到 '%s'"), *Via);
+			return false;
+		}
+		const FString& Effective = Via.IsEmpty() ? InRunVia : Via;
+		OutPress.bTouch = Effective.Equals(TEXT("touch"), ESearchCase::IgnoreCase);
+		if (OutPress.bTouch)
+		{
+			OutPress.Button = EKeys::Invalid;
+			return true;
+		}
+		return ReadButton(InParams, OutPress.Button, OutError);
+	}
+
+	/** 按住、拖动这类时长的上限：一分钟够摇杆推一段路了，再长多半是写错了单位。 */
+	constexpr int32 MaxPressMs = 60000;
+
+	/** 读可选的毫秒数（holdMs、durationMs）：没写是 0；写了要是 0–60000 的整数。 */
+	bool ReadPressMs(const FJsonObject& InParams, const TCHAR* InField, const TCHAR* InMeaning, int32& OutMs, FString& OutError)
+	{
+		OutMs = 0;
+		if (!InParams.HasField(InField))
+		{
+			return true;
+		}
+		if (!GameTestJson::TryGetInt(InParams, InField, OutMs) || OutMs < 0 || OutMs > MaxPressMs)
+		{
+			OutError = FString::Printf(TEXT("%s 要写 0–%d 的整数（毫秒，%s）"), InField, MaxPressMs, InMeaning);
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * 按住、拖动要花的时间算进步骤的默认超时：超时从步骤开始算，等控件可操作已经用掉一些，
+	 * 再按住 3 秒很容易超过运行配置的 UI 等待上限，步骤就被判超时了。不限时（-1）不用加。
+	 */
+	void ExtendTimeoutForPress(FGameTestStepContext& InContext, int32 InPressMs)
+	{
+		if (InContext.DefaultTimeoutMs > 0 && InPressMs > 0)
+		{
+			InContext.DefaultTimeoutMs += InPressMs;
+		}
+	}
+
+	/**
 	 * 每次真实指针点击写一行 LogGameTest：点了谁、屏幕坐标、带着哪些按住的键、按下被谁接住。
 	 * 「录的时候点开了、回放没点开」这类问题，光看步骤成功没法查，要能在日志里看到点击到底送到了哪。
 	 */
-	void LogClick(const FJsonObject& InPayload, const FActionable& InTarget, const FKey& InButton, const FString& InFailure)
+	void LogClick(const FJsonObject& InPayload, const FActionable& InTarget, const FString& InPressName, const FString& InFailure)
 	{
 		FString Handler = TEXT("（没人接住按下）");
 		bool bHandled = false;
@@ -306,7 +462,7 @@ namespace GameTestPointerDetail
 		FString Picked;
 		InPayload.TryGetStringField(TEXT("picked"), Picked);
 		UE_LOG(LogGameTest, Display, TEXT("点击 %s：%s 在屏幕 (%.0f, %.0f)，按住的键：%s；按下：%s%s%s"),
-			*InTarget.Path, *InButton.GetFName().ToString(), InTarget.Screen.X, InTarget.Screen.Y,
+			*InTarget.Path, *InPressName, InTarget.Screen.X, InTarget.Screen.Y,
 			HeldKeys.IsEmpty() ? TEXT("无") : *HeldKeys, *Handler,
 			Picked.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("；%s"), *Picked),
 			InFailure.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("；失败：%s"), *InFailure));
@@ -329,8 +485,10 @@ namespace GameTestPointerDetail
 		const FJsonObject& Params = *InContext.Step->Params;
 		bool bOk = true;
 		const FVector2D At = ReadAt(Params, InContext.Message, bOk);
-		FKey Button;
-		if (!bOk || !ReadButton(Params, Button, InContext.Message))
+		FPress Press;
+		int32 HoldMs = 0;
+		if (!bOk || !ReadPress(Params, InContext.ClickVia, Press, InContext.Message)
+			|| !ReadPressMs(Params, TEXT("holdMs"), TEXT("按住多久再松开，即长按；0 或不写是点一下"), HoldMs, InContext.Message))
 		{
 			return GameTestHandlers::StepFailed;
 		}
@@ -347,13 +505,16 @@ namespace GameTestPointerDetail
 			FWaitState Wait;
 			FActionable Target;
 			uint64 MarkFrame = 0;
-			uint64 SerialBefore = 0;
+			/** 按下的时刻（长按按 holdMs 数时间）。 */
+			double DownAt = 0.0;
+			FPress Press;
 			bool bDownOk = true;
 			FString DownFailure;
-			/** 鼠标键按下了还没松开：步骤中途超时或取消时由收尾松开。 */
+			/** 鼠标键或手指按下了还没松开：步骤中途超时或取消时由收尾松开。 */
 			bool bHeld = false;
 		};
 		const TSharedRef<FState> State = MakeShared<FState>();
+		State->Press = Press;
 		const FString Target = InContext.Step->Target;
 		const TSharedPtr<FJsonObject> StepParams = InContext.Step->Params;
 		TMap<FString, TWeakObjectPtr<UWidget>>* Handles = InContext.Handles;
@@ -364,20 +525,24 @@ namespace GameTestPointerDetail
 		const TSharedPtr<FString> Failure = InContext.PendingFailure;
 
 		InContext.DefaultTimeoutMs = InContext.UiWaitDefault();
-		InContext.Message = FString::Printf(TEXT("点击 %s"), *GameTestHandlers::DescribeTarget(Target));
+		ExtendTimeoutForPress(InContext, HoldMs);
+		InContext.Message = FString::Printf(TEXT("%s%s %s"), HoldMs > 0 ? TEXT("长按") : TEXT("点击"), Press.bTouch ? TEXT("（触摸）") : TEXT(""), *GameTestHandlers::DescribeTarget(Target));
+		if (HoldMs > 0)
+		{
+			InContext.Message += FString::Printf(TEXT("，按住 %.1f 秒"), HoldMs / 1000.0);
+		}
 		// 按下后超时或被取消：执行器不再调谓词，这里把键松开，后面的步骤不会在「按住」下跑。
-		InContext.PendingCleanup = [State, Button]()
+		InContext.PendingCleanup = [State]()
 		{
 			if (State->bHeld)
 			{
-				FString Ignored;
-				GameTestInput::SendKey(Button, /*bInDown=*/false, Ignored);
+				State->Press.Release();
 				State->bHeld = false;
 			}
 		};
 		// 这一步自己写了 via=pointer 是在测遮挡本身，挡住就照旧等到超时；从场景、运行配置继承来的才允许改用代码点击。
 		const bool bExplicitPointer = Params.HasField(TEXT("via"));
-		InContext.PendingPredicate = [State, Target, StepParams, Handles, Payload, Progress, Failure, At, Button, bExplicitPointer](double)
+		InContext.PendingPredicate = [State, Target, StepParams, Handles, Payload, Progress, Failure, At, bExplicitPointer, HoldMs](double)
 		{
 			FString Message;
 			switch (State->Stage)
@@ -405,7 +570,7 @@ namespace GameTestPointerDetail
 					}
 					return false;
 				}
-				GameTestInput::MovePointerTo(State->Target.Screen, Message);
+				State->Press.Hover(State->Target.Screen, Message);
 				State->Stage = EStage::Down;
 				State->MarkFrame = GFrameCounter;
 				return false;
@@ -416,7 +581,6 @@ namespace GameTestPointerDetail
 				{
 					return false;
 				}
-				State->SerialBefore = GameTestHandlerWatch::GetLast(GameTestHandlerWatch::EKind::MouseDown).Serial;
 				{
 					// 按下前记下回放按住的键（Alt 之类）：点击的效果常常取决于它，结果和日志里都要看得到。
 					const FString HeldKeys = GameTestInput::DescribeHeldKeys();
@@ -425,9 +589,10 @@ namespace GameTestPointerDetail
 						Payload->SetStringField(TEXT("heldKeys"), HeldKeys);
 					}
 				}
-				GameTestInput::SendKey(Button, /*bInDown=*/true, Message);
+				State->Press.Down(State->Target.Screen, Message);
+				State->DownAt = GameTestClock::Now();
 				State->bHeld = true;
-				State->bDownOk = CheckDownHandler(State->SerialBefore, State->Target.Slate, State->Target.Path, *Payload, State->DownFailure);
+				State->bDownOk = State->Press.CheckDown(State->Target.Slate, State->Target.Path, *Payload, State->DownFailure);
 				State->Stage = EStage::Up;
 				State->MarkFrame = GFrameCounter;
 				return false;
@@ -438,18 +603,28 @@ namespace GameTestPointerDetail
 				{
 					return false;
 				}
+				// 长按：按下接对了才按满时间；没接对马上松开，不白等
+				if (State->bDownOk && HoldMs > 0 && GameTestClock::Now() - State->DownAt < HoldMs / 1000.0)
+				{
+					*Progress = FString::Printf(TEXT("按住中（%.1f / %.1f 秒）"), GameTestClock::Now() - State->DownAt, HoldMs / 1000.0);
+					return false;
+				}
 				// 按下没接对也要松开：不留按住的键。
-				GameTestInput::SendKey(Button, /*bInDown=*/false, Message);
+				State->Press.Up(State->Target.Screen, Message);
 				State->bHeld = false;
 				Payload->SetStringField(TEXT("path"), State->Target.Path);
 				WriteTargetNotes(*Payload, State->Target);
 				Payload->SetNumberField(TEXT("screenX"), State->Target.Screen.X);
 				Payload->SetNumberField(TEXT("screenY"), State->Target.Screen.Y);
+				if (HoldMs > 0)
+				{
+					Payload->SetNumberField(TEXT("heldMs"), FMath::RoundToInt((GameTestClock::Now() - State->DownAt) * 1000.0));
+				}
 				if (!State->bDownOk)
 				{
 					*Failure = State->DownFailure;
 				}
-				LogClick(*Payload, State->Target, Button, State->bDownOk ? FString() : State->DownFailure);
+				LogClick(*Payload, State->Target, State->Press.Name(), State->bDownOk ? FString() : State->DownFailure);
 				return true;
 			}
 		};
@@ -521,8 +696,12 @@ namespace GameTestPointerDetail
 		const FJsonObject& Params = *InContext.Step->Params;
 		bool bOk = true;
 		const FVector2D At = ReadAt(Params, InContext.Message, bOk);
-		FKey Button;
-		if (!bOk || !ReadButton(Params, Button, InContext.Message))
+		FPress Press;
+		int32 DurationMs = 0;
+		int32 HoldMs = 0;
+		if (!bOk || !ReadPress(Params, InContext.ClickVia, Press, InContext.Message)
+			|| !ReadPressMs(Params, TEXT("durationMs"), TEXT("从按下到移到终点花多久；不写是 8 帧移完"), DurationMs, InContext.Message)
+			|| !ReadPressMs(Params, TEXT("holdMs"), TEXT("移到终点后按住多久再松开，推摇杆走一段路用"), HoldMs, InContext.Message))
 		{
 			return GameTestHandlers::StepFailed;
 		}
@@ -565,7 +744,7 @@ namespace GameTestPointerDetail
 		/** 拖动分几帧移过去：一下跳到终点，有的控件识别不出拖动。 */
 		constexpr int32 MoveFrames = 8;
 
-		enum class EStage : uint8 { Wait, Down, Move, Up };
+		enum class EStage : uint8 { Wait, Down, Move, Hold, Up };
 		struct FState
 		{
 			EStage Stage = EStage::Wait;
@@ -574,12 +753,19 @@ namespace GameTestPointerDetail
 			FVector2D End = FVector2D::ZeroVector;
 			int32 MoveIndex = 0;
 			uint64 MarkFrame = 0;
+			/** 开始移动、移到终点的时刻（按 durationMs、holdMs 数时间）。 */
+			double MoveAt = 0.0;
+			double ArriveAt = 0.0;
+			/** 移到终点了：松开在终点；按下没接对、没移动时松开在起点。 */
+			bool bArrived = false;
+			FPress Press;
 			bool bDownOk = true;
 			FString DownFailure;
-			/** 鼠标键按下了还没松开：步骤中途超时或取消时由收尾松开。 */
+			/** 鼠标键或手指按下了还没松开：步骤中途超时或取消时由收尾松开。 */
 			bool bHeld = false;
 		};
 		const TSharedRef<FState> State = MakeShared<FState>();
+		State->Press = Press;
 		const FString Target = InContext.Step->Target;
 		const TSharedPtr<FJsonObject> StepParams = InContext.Step->Params;
 		TMap<FString, TWeakObjectPtr<UWidget>>* Handles = InContext.Handles;
@@ -590,20 +776,28 @@ namespace GameTestPointerDetail
 		const TSharedPtr<FString> Failure = InContext.PendingFailure;
 
 		InContext.DefaultTimeoutMs = InContext.UiWaitDefault();
+		ExtendTimeoutForPress(InContext, DurationMs + HoldMs);
 		InContext.Message = ToTarget.IsEmpty()
-			? FString::Printf(TEXT("从 %s 拖动 (%.2f, %.2f)"), *GameTestHandlers::DescribeTarget(Target), By.X, By.Y)
-			: FString::Printf(TEXT("把 %s 拖到 %s"), *GameTestHandlers::DescribeTarget(Target), *GameTestHandlers::DescribeTarget(ToTarget));
+			? FString::Printf(TEXT("从 %s %s (%.2f, %.2f)"), *GameTestHandlers::DescribeTarget(Target), Press.bTouch ? TEXT("触摸拖动") : TEXT("拖动"), By.X, By.Y)
+			: FString::Printf(TEXT("把 %s %s到 %s"), *GameTestHandlers::DescribeTarget(Target), Press.bTouch ? TEXT("触摸拖") : TEXT("拖"), *GameTestHandlers::DescribeTarget(ToTarget));
+		if (DurationMs > 0)
+		{
+			InContext.Message += FString::Printf(TEXT("，用 %.1f 秒拖过去"), DurationMs / 1000.0);
+		}
+		if (HoldMs > 0)
+		{
+			InContext.Message += FString::Printf(TEXT("，到了按住 %.1f 秒"), HoldMs / 1000.0);
+		}
 		// 按下后超时或被取消：执行器不再调谓词，这里把键松开，后面的步骤不会在「按住」下跑。
-		InContext.PendingCleanup = [State, Button]()
+		InContext.PendingCleanup = [State]()
 		{
 			if (State->bHeld)
 			{
-				FString Ignored;
-				GameTestInput::SendKey(Button, /*bInDown=*/false, Ignored);
+				State->Press.Release();
 				State->bHeld = false;
 			}
 		};
-		InContext.PendingPredicate = [State, Target, StepParams, Handles, Payload, Progress, Failure, At, Button, ToTarget, ToAt, By](double)
+		InContext.PendingPredicate = [State, Target, StepParams, Handles, Payload, Progress, Failure, At, ToTarget, ToAt, By, DurationMs, HoldMs](double)
 		{
 			FString Message;
 			switch (State->Stage)
@@ -613,7 +807,7 @@ namespace GameTestPointerDetail
 				{
 					return false;
 				}
-				GameTestInput::MovePointerTo(State->Target.Screen, Message);
+				State->Press.Hover(State->Target.Screen, Message);
 				State->Stage = EStage::Down;
 				State->MarkFrame = GFrameCounter;
 				return false;
@@ -646,28 +840,50 @@ namespace GameTestPointerDetail
 					State->End = State->Target.Screen + FVector2D(By.X * ViewSize.X, By.Y * ViewSize.Y);
 				}
 
-				const uint64 SerialBefore = GameTestHandlerWatch::GetLast(GameTestHandlerWatch::EKind::MouseDown).Serial;
-				GameTestInput::SendKey(Button, /*bInDown=*/true, Message);
+				State->Press.Down(State->Target.Screen, Message);
 				State->bHeld = true;
-				State->bDownOk = CheckDownHandler(SerialBefore, State->Target.Slate, State->Target.Path, *Payload, State->DownFailure);
+				State->bDownOk = State->Press.CheckDown(State->Target.Slate, State->Target.Path, *Payload, State->DownFailure);
 				State->Stage = State->bDownOk ? EStage::Move : EStage::Up;
 				State->MarkFrame = GFrameCounter;
+				State->MoveAt = GameTestClock::Now();
 				return false;
 			}
 
 			case EStage::Move:
+			{
 				if (GFrameCounter <= State->MarkFrame)
 				{
 					return false;
 				}
+				// 没写 durationMs 按帧数移（老行为，8 帧）；写了按时间移，每帧移到该到的位置，帧率高低都是这么久
 				++State->MoveIndex;
-				GameTestInput::MovePointerTo(
-					FMath::Lerp(State->Target.Screen, State->End, static_cast<double>(State->MoveIndex) / MoveFrames), Message);
+				const double Alpha = DurationMs > 0
+					? FMath::Clamp((GameTestClock::Now() - State->MoveAt) / (DurationMs / 1000.0), 0.0, 1.0)
+					: FMath::Clamp(static_cast<double>(State->MoveIndex) / MoveFrames, 0.0, 1.0);
+				State->Press.Move(FMath::Lerp(State->Target.Screen, State->End, Alpha), Message);
 				State->MarkFrame = GFrameCounter;
-				if (State->MoveIndex >= MoveFrames)
+				if (Alpha >= 1.0)
 				{
-					State->Stage = EStage::Up;
+					State->bArrived = true;
+					State->ArriveAt = GameTestClock::Now();
+					State->Stage = HoldMs > 0 ? EStage::Hold : EStage::Up;
 				}
+				else if (DurationMs > 0)
+				{
+					*Progress = FString::Printf(TEXT("拖动中（%.0f%%）"), Alpha * 100.0);
+				}
+				return false;
+			}
+
+			case EStage::Hold:
+				// 停在终点按住不放（摇杆推着走）：手指不动时真机也不发移动事件，这里只等时间到
+				if (GameTestClock::Now() - State->ArriveAt < HoldMs / 1000.0)
+				{
+					*Progress = FString::Printf(TEXT("按住中（%.1f / %.1f 秒）"), GameTestClock::Now() - State->ArriveAt, HoldMs / 1000.0);
+					return false;
+				}
+				State->Stage = EStage::Up;
+				State->MarkFrame = GFrameCounter;
 				return false;
 
 			case EStage::Up:
@@ -676,7 +892,12 @@ namespace GameTestPointerDetail
 				{
 					return false;
 				}
-				GameTestInput::SendKey(Button, /*bInDown=*/false, Message);
+				// 按下没接对时没有移动，松开在起点；移完了松开在终点
+				if (HoldMs > 0 && State->bArrived)
+				{
+					Payload->SetNumberField(TEXT("heldMs"), FMath::RoundToInt((GameTestClock::Now() - State->ArriveAt) * 1000.0));
+				}
+				State->Press.Up(State->bArrived ? State->End : State->Target.Screen, Message);
 				State->bHeld = false;
 				Payload->SetStringField(TEXT("path"), State->Target.Path);
 				WriteTargetNotes(*Payload, State->Target);

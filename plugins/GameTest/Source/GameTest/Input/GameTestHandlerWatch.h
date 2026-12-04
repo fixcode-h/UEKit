@@ -31,6 +31,8 @@ public:
 		KeyDown,
 		KeyUp,
 		KeyChar,
+		/** 触摸按下（2.19.0，合成触摸核对接住的控件用；录制器不认它） */
+		TouchDown,
 		Num,
 	};
 

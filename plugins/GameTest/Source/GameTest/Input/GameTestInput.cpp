@@ -36,6 +36,15 @@ namespace
 	bool GUseVirtualCursor = true;
 	TOptional<FVector2D> GVirtualCursorPos;
 
+	/** 合成触摸用的手指序号：Touch1。游戏的触摸逻辑大多只认第一根手指。 */
+	constexpr uint32 GTouchPointerIndex = 0;
+
+	/** 合成触摸按下了还没松开时记着最后的位置（移动事件的「上一个位置」、收尾松开用）。 */
+	TOptional<FVector2D> GTouchPos;
+
+	/** 这根手指按下后还没移动过：第一次移动要标 IsFirstMove，控件的 OnTouchFirstMove 才会被调。 */
+	bool GTouchFirstMove = false;
+
 	/** 鼠标事件该用的位置：虚拟光标摆过就用它，否则用真实光标。 */
 	FVector2D CursorForEvents(const FSlateApplication& InApp)
 	{
@@ -332,6 +341,83 @@ bool GameTestInput::SendVirtualClick(const FVector2D& InScreenPosition, FString&
 	return true;
 }
 
+bool GameTestInput::SendTouch(ETouchPhase InPhase, const FVector2D& InScreenPosition, FString& OutMessage)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		OutMessage = TEXT("Slate 未初始化，发不了触摸事件");
+		return false;
+	}
+	if (InPhase != ETouchPhase::Start && !GTouchPos.IsSet())
+	{
+		OutMessage = TEXT("还没有按下的触摸（先 Start 再 Move / End）");
+		return false;
+	}
+
+	// 上一根合成手指没松开（上一步被取消之类）：先在原处松开，Slate 那边不会留着一根按住的手指。
+	// 要在下面的 FSyntheticScope 之前：它里面会再开一个作用域，嵌套的话里层结束时会提前把「正在发合成输入」清掉。
+	if (InPhase == ETouchPhase::Start && GTouchPos.IsSet())
+	{
+		ReleaseTouch();
+	}
+
+	FSlateApplication& App = FSlateApplication::Get();
+	const FSyntheticScope Scope;
+	const FModifierKeysState Modifiers = MergedModifiers(App);
+	const FVector2D Last = GTouchPos.IsSet() ? GTouchPos.GetValue() : InScreenPosition;
+
+	switch (InPhase)
+	{
+	case ETouchPhase::Start:
+	{
+		// 用户号 0、手指 Touch1、力度 1；和平台层（FSlateApplication::OnTouchStarted）发的触摸事件同一种构造
+		const FPointerEvent Event(static_cast<uint32>(0), GTouchPointerIndex, InScreenPosition, InScreenPosition, 1.0f, /*bPressLeftMouseButton=*/true,
+			/*bInIsForceChanged=*/false, /*bInIsFirstMove=*/false, Modifiers);
+		GTouchPos = InScreenPosition;
+		GTouchFirstMove = true;
+		GameTestClickMark::Note(InScreenPosition, GameTestClickMark::EKind::Touch);
+		App.ProcessTouchStartedEvent(nullptr, Event);
+		OutMessage = FString::Printf(TEXT("触摸按下屏幕 (%.0f, %.0f)"), InScreenPosition.X, InScreenPosition.Y);
+		break;
+	}
+	case ETouchPhase::Move:
+	{
+		const FPointerEvent Event(static_cast<uint32>(0), GTouchPointerIndex, InScreenPosition, Last, 1.0f, /*bPressLeftMouseButton=*/true,
+			/*bInIsForceChanged=*/false, /*bInIsFirstMove=*/GTouchFirstMove, Modifiers);
+		GTouchPos = InScreenPosition;
+		GTouchFirstMove = false;
+		App.ProcessTouchMovedEvent(Event);
+		OutMessage = FString::Printf(TEXT("触摸移到屏幕 (%.0f, %.0f)"), InScreenPosition.X, InScreenPosition.Y);
+		break;
+	}
+	case ETouchPhase::End:
+	default:
+	{
+		const FPointerEvent Event(static_cast<uint32>(0), GTouchPointerIndex, InScreenPosition, Last, 0.0f, /*bPressLeftMouseButton=*/true,
+			/*bInIsForceChanged=*/false, /*bInIsFirstMove=*/false, Modifiers);
+		GTouchPos.Reset();
+		GTouchFirstMove = false;
+		App.ProcessTouchEndedEvent(Event);
+		OutMessage = FString::Printf(TEXT("触摸在屏幕 (%.0f, %.0f) 松开"), InScreenPosition.X, InScreenPosition.Y);
+		break;
+	}
+	}
+	return true;
+}
+
+void GameTestInput::ReleaseTouch()
+{
+	if (!GTouchPos.IsSet())
+	{
+		return;
+	}
+	const FVector2D Last = GTouchPos.GetValue();
+	FString Ignored;
+	SendTouch(ETouchPhase::End, Last, Ignored);
+	// Slate 没初始化时 SendTouch 不清状态：这里兜底清掉，下次不会以为还按着
+	GTouchPos.Reset();
+}
+
 bool GameTestInput::SendWheel(float InDelta, FString& OutMessage)
 {
 	if (!FSlateApplication::IsInitialized())
@@ -409,6 +495,7 @@ bool GameTestInput::IsVirtualCursor()
 
 void GameTestInput::ReleaseHeldKeys()
 {
+	ReleaseTouch();
 	const TArray<FKey> Held = GetHeldKeys().Array();
 	for (const FKey& Key : Held)
 	{

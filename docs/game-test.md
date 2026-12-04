@@ -64,7 +64,7 @@
 - `pie`（可选）要不要 GameTest 自己管 PIE：不写 / `"auto"` 在预备段最前面插「确保游戏在跑」，`"manual"` 脚本自己写 `pie.start`，`"none"` 不要游戏世界；也可以写对象 `{mode?, map, window, fresh, readyWhen}`，见「自动管 PIE」。
 - `stepDelayMs`（可选）覆盖项目设置里的步间隔（默认 1000ms，方便看清每一步；录制的场景写 0）。只在**看得见的动作**成功之后停：`click`、`drag`、`wheel`、`type`、`select`、`scroll`、`set`（控件赋值）、`key`、`input.*`、`move`、`explore`、`widget.add` / `widget.remove`、`obj.close`、`stack.*`、`ability.input`、`pie.*`、`level.load`、`editor.open` / `editor.select` / `editor.click`（`gt.actions` 里带 `visible: true` 的）；`set` 变量、`if`、`loop`、`lua`、`obj.call`、`assert`、`wait`、`events.*`、`mark` 这些逻辑步骤之后不停（2.15.0）。
 - `timeScale`（可选，0.1–20）这次 run 的游戏时间缩放，盖过运行配置的 `timeScale`；只想放慢 / 加快一段时写在块上（game-test-script.md 第 2 节）。
-- `clickVia`（可选）这个场景里 `click` 没写 `via` 时的点击方式：`code`（默认，不动鼠标）或 `pointer`（真实鼠标），覆盖运行配置。
+- `clickVia`（可选）这个场景里 `click` 没写 `via` 时的点击方式：`code`（默认，不动鼠标）、`pointer`（真实鼠标）或 `touch`（触摸，这时 `drag` 没写 `via` 也用触摸），覆盖运行配置。
 - `skipIf`（可选）`false` 时这个场景忽略所有跳过条件（每一步都照做），写对象时覆盖运行配置的同名段，见「已达成就跳过」。
 - `uiWaitTimeoutMs`（可选）这个场景里 UI 动作等界面的上限（毫秒，0 = 不限），覆盖运行配置和项目设置，见「UI 动作怎么执行」。
 - `schemaVersion`：只认 5。`click` / `type` 默认走真实输入（真实指针、真实按键）。其他版本的文件报 `schema_old`；写比插件支持的更高的版本也会被拒绝。
@@ -103,8 +103,8 @@
 | `luafn` | `fn`, `args`, `lib`, `saveAs`, `expect` | 主模块 | 脚本函数节点：调面板函数库里的函数 fn，args 按参数名给，lib 由面板展开时写进；返回值存 saveAs，expect 是对它的统一条件 |
 | `snapshot` | `geometry`, `props` | 主模块 | 控件树快照：AI 的主要观察手段；给 target 就只取那棵子树，props=true 带出类自己的属性 |
 | `wait` | `until`, `seconds`, `actor`, `tag`, `point`, `radius`, `cond`, `failFast` | 主模块 | 跨帧等待谓词成立：pieReady/pieStopped/seconds/actorNear（actorNear 用 actor 或 tag + point + radius）/cond（条件，见 game-test-script.md 第 4 节；等对象出现 / 消失写 `{obj, prop: "@:exists", op: "is", value: true/false}` 或用 `obj.wait`） |
-| `click` | `via`, `at`, `button` | 主模块（要 target） | 点击控件：先等控件可操作（见下面「UI 动作怎么执行」）。`via` 取 `code`（默认）或 `pointer`，没写时按场景 / 运行配置的 `clickVia`。`code` 不动鼠标：从目标往上（不出所在 WBP）找最近的按钮 / 复选框 / 菜单锚点，调它的委托（按钮依次广播 OnPressed → OnClicked → OnReleased，蓝图和 Lua 绑在哪个上都收得到）；目标是 WBP（列表条目、入口图标）时点它里面唯一可见的那个按钮；都找不到时在控件位置发一组虚拟鼠标事件（移动、按下、松开，同一帧发完，不移系统光标）。结果里 `via` 写实际用的（`code` / `virtualPointer`），`clicked` 写被调的控件。`pointer` 是真实鼠标：还要点击点没被挡住，把光标移过去按下松开，核对接住按下的是不是目标。`at=[x,y]` 控件内位置（0–1，默认中心），`button`（只对 `pointer`）默认 `LeftMouseButton` |
-| `drag` | `at`, `toTarget`, `toAt`, `by`, `button` | 主模块（要 target） | 拖动：从控件内 `at` 处按下，分几帧移到 `toTarget` 控件的 `toAt` 处（或按视口归一化位移 `by=[dx,dy]`，可以是负数）再松开；`toTarget` 和 `by` 二选一。起点和 click 一样先等可操作 |
+| `click` | `via`, `at`, `button`, `holdMs` | 主模块（要 target） | 点击控件：先等控件可操作（见下面「UI 动作怎么执行」）。`via` 取 `code`（默认）、`pointer` 或 `touch`，没写时按场景 / 运行配置的 `clickVia`。`code` 不动鼠标：从目标往上（不出所在 WBP）找最近的按钮 / 复选框 / 菜单锚点，调它的委托（按钮依次广播 OnPressed → OnClicked → OnReleased，蓝图和 Lua 绑在哪个上都收得到）；目标是 WBP（列表条目、入口图标）时点它里面唯一可见的那个按钮；都找不到时在控件位置发一组虚拟鼠标事件（移动、按下、松开，同一帧发完，不移系统光标）。结果里 `via` 写实际用的（`code` / `virtualPointer`），`clicked` 写被调的控件。`pointer` 是真实鼠标：还要点击点没被挡住，把光标移过去按下松开，核对接住按下的是不是目标。`touch`（2.19.0）和 `pointer` 一样要点击点没被挡住，但按下松开的是一根手指（触摸事件，见「触摸」）。`at=[x,y]` 控件内位置（0–1，默认中心），`button`（只对 `pointer`）默认 `LeftMouseButton`。`holdMs`（只对 `pointer` / `touch`，2.19.0）按住这么多毫秒再松开，即长按（长按菜单、蓄力按钮），结果里 `heldMs` 写实际按了多久 |
+| `drag` | `via`, `at`, `toTarget`, `toAt`, `by`, `button`, `durationMs`, `holdMs` | 主模块（要 target） | 拖动：从控件内 `at` 处按下，分几帧移到 `toTarget` 控件的 `toAt` 处（或按视口归一化位移 `by=[dx,dy]`，可以是负数）再松开；`toTarget` 和 `by` 二选一。起点和 click 一样先等可操作。`via` 取 `pointer`（默认，鼠标键 `button`）或 `touch`（一根手指，2.19.0，见「触摸」）；没写时场景 / 运行配置的 `clickVia` 是 `touch` 就用触摸。`durationMs`（2.19.0）是从起点移到终点花多久（毫秒，不写是 8 帧移完），按时间匀速移，帧率高低都一样，滑动列表、甩动这类看速度的写它；`holdMs`（2.19.0）是移到终点后按住多久再松开：推虚拟摇杆走一段路时 `by` 定方向和幅度、`holdMs` 定走多久，结果里 `heldMs` 写实际按了多久。两者都是 0–60000，会加进这一步的默认超时 |
 | `wheel` | `delta`, `at` | 主模块 | 滚轮：给 target 时先等控件可操作、把光标移到控件上再滚；不给时在光标当前位置滚。`delta` 必填，正数向上、负数向下 |
 | `type` | `text`, `commit`, `via`, `append` | 主模块（要 target） | 在输入框里打字：默认真实按键——把键盘焦点给控件，先全选（`append=true` 时不全选、接着原文字打），逐字发字符，`commit=true` 时再按回车；`via` 取 `keys`（默认）或 `code`，`code` 直接写文本并广播 OnTextChanged / OnTextCommitted（commit=true 才广播提交） |
 | `select` | `index`, `property`, `equals`, `add` | 主模块（要 target） | 列表族（ListView / TileView / TreeView）选中条目：按索引、或按数据项属性匹配（属性名大小写不敏感）；TreeView 的匹配范围是根条目 |
@@ -405,7 +405,16 @@
 
 `uiStepGapMs`（毫秒，0–60000，没写按 1000）是**相邻两个 UI 操作之间至少隔多久**：UI 操作指写了 `target` 的 `click`、`drag`、`wheel`、`type`、`select`、`scroll`、`set`、`key`，从上一个 UI 操作结束（成功或失败）算到下一个开始，中间的 `wait`、`assert` 等步骤用掉的时间也算进去，不够再补。和录制时的手速无关（录的场景 `stepDelayMs` 是 0），也和 `stepDelayMs` 叠加取较晚的那个。`0` 表示不隔。
 
-`clickVia`是 `click` 没写 `via` 时的点击方式，`code`（默认）或 `pointer`，场景顶层的 `clickVia` 优先。
+`clickVia`是 `click` 没写 `via` 时的点击方式，`code`（默认）、`pointer` 或 `touch`（`drag` 没写 `via` 时也跟着用触摸，触屏项目整体设它），场景顶层的 `clickVia` 优先。
+
+### 触摸
+
+（2.19.0）`click` / `drag` 写 `via: "touch"`（或场景 / 运行配置的 `clickVia: "touch"`）时，按下、移动、松开发的是**触摸事件**（`FSlateApplication::ProcessTouchStartedEvent` / `Moved` / `Ended`，和真机手指同一条路），不是鼠标事件：
+
+- 先问命中控件的 `OnTouchStarted` / `OnTouchMoved` / `OnTouchEnded`（UMG 的 `NativeOnTouch*`），没人接再当鼠标按下问一遍（Slate 自己的回退），都没人接就落到游戏视口，进 PlayerController 的 `InputTouch`、`BindTouch` 和 Enhanced Input 的触摸键。
+- **什么时候要用**：触屏游戏的摇杆、触控面板这类界面常常只实现了触摸委托。鼠标的 `drag` / `click` 只进 `OnMouseButtonDown` 那一组，它们接不住，事件冒泡落到 `SViewport`，看起来就是「拖了没反应」。项目开了「用鼠标模拟触摸」（Use Mouse for Touch）时鼠标也会被转成触摸，但那会改全项目的输入行为，用 `touch` 不用动项目设置。
+- 只模拟一根手指（`Touch1`），不移系统光标，不需要虚拟光标。结果里 `via` 写 `touch`，`handler` 写接住触摸按下的控件（接的不是目标或它里面的控件就判失败，同 `pointer`）。步骤超时或取消时按着的手指会在原处松开。
+- 多指手势（双指缩放、旋转）不支持。
 
 `pieWindow`是 `pie.start` 没写 `window` 时 PIE 开在哪：`viewport`（默认，选中的视口）或 `new`（独立窗口）。
 
@@ -647,7 +656,7 @@ GameTest 插件目录的 `SelfTest/` 里带了一组自测场景，用户升级 
 
 - 云端编不了 C++：没在本地用 UE 完整编译验证过的版本，CHANGELOG 那一节开头会写明。
 - `input.cursor` 和录制回放里点在游戏画面上的操作会移动真实光标，回放时别动鼠标。
-- 点击方式（`clickVia`）不是 `pointer` 的 run 用**虚拟光标**：`input.cursor`、`drag`、`wheel`、鼠标键的 `key` 都把位置带进发给 Slate 的事件，不移系统光标，回放时可以照常用鼠标。代价：游戏里直接读系统光标位置的逻辑（`APlayerController::GetMousePosition` 瞄准）看不到虚拟光标；多帧的拖动期间如果人动了鼠标，Slate 按真实光标合成的移动可能打断拖动。需要真实光标时把 `clickVia` 设成 `pointer`，这时 `click` / `drag` / `wheel` 会移动真实光标
+- 点击方式（`clickVia`）不是 `pointer` 的 run 用**虚拟光标**：`input.cursor`、`drag`、`wheel`、鼠标键的 `key` 都把位置带进发给 Slate 的事件，不移系统光标，回放时可以照常用鼠标。代价：游戏里直接读系统光标位置的逻辑（`APlayerController::GetMousePosition` 瞄准）看不到虚拟光标；多帧的拖动期间如果人动了鼠标，Slate 按真实光标合成的移动可能打断拖动。需要真实光标时把 `clickVia` 设成 `pointer`，这时 `click` / `drag` / `wheel` 会移动真实光标；`touch` 的点击和拖动不用光标
 - 点在游戏画面上（不是界面）时，项目设置成「点击时捕获鼠标」的游戏视口会锁住鼠标，这是游戏视口自己的行为，虚拟光标也绕不开：回放时别动鼠标，游戏窗口要在前台。
 - Shipping 不可用：GameTest 不进 Shipping，录制和 `gt.inspect` 用的 Slate 调试事件、控件元数据在 Shipping 里也没有。
 - 没编 Slate 调试的进程（`gt.record.status` / `gt.inspect` 的 `handlerSource` 是 `hitPath`）：拿不到处理者，点击按光标下最深的控件推断（可能不如 `slateDebugging` 准），**录不到打字**；回放的 `click` 也核对不了接住按下的是不是目标。

@@ -278,7 +278,7 @@ struct GAMETEST_API FGameTestRunRequest
 	 */
 	int32 UiWaitTimeoutMs = 0;
 
-	/** click 没写 via 时用的点击方式：code（默认，调控件委托，不动鼠标）或 pointer（真实鼠标）。来源同上。 */
+	/** click 没写 via 时用的点击方式：code（默认，调控件委托，不动鼠标）、pointer（真实鼠标）或 touch（触摸，drag 没写 via 时也用手指）。来源同上。 */
 	FString ClickVia = TEXT("code");
 
 	/** move 步骤的默认设置：场景顶层的 `move` 盖在运行配置的 `move` 上，再由步骤字段覆盖。没有时为空。 */

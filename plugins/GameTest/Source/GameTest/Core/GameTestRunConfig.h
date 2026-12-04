@@ -40,7 +40,7 @@ struct GAMETEST_API FGameTestRunConfig
 	 * 和录制时的手速无关：录制的场景 stepDelayMs 写 0，真人点得快时回放会快到界面还没反应过来。
 	 */
 	int32 UiStepGapMs = -1;
-	/** click 没写 via 时的点击方式：code / pointer；空表示默认（code）。 */
+	/** click 没写 via 时的点击方式：code / pointer / touch（touch 时 drag 也用手指）；空表示默认（code）。 */
 	FString ClickVia;
 	/** pie.start 没写 window 时开在哪：viewport（选中的视口）/ new（独立窗口）；空表示默认（viewport）。2.5.0 */
 	FString PieWindow;

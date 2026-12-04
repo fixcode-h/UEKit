@@ -68,6 +68,30 @@ public:
 	 */
 	static bool SendVirtualClick(const FVector2D& InScreenPosition, FString& OutMessage);
 
+	/** 合成触摸的阶段。 */
+	enum class ETouchPhase : uint8
+	{
+		Start,
+		Move,
+		End,
+	};
+
+	/**
+	 * 合成一个手指的触摸（2.19.0）：走 Slate 的触摸入口 `FSlateApplication::ProcessTouchStartedEvent` /
+	 * `ProcessTouchMovedEvent` / `ProcessTouchEndedEvent`，和真机手指一样先问命中控件的 OnTouchStarted / Moved / Ended，
+	 * 没人接再落到游戏视口（PlayerController 的 InputTouch、Enhanced Input 的触摸键）。
+	 *
+	 * **为什么要有**：鼠标事件只进 OnMouseButtonDown 这一组，触屏游戏只实现了触摸委托的界面（摇杆、触控面板）接不住，
+	 * 事件一路冒泡落到 SViewport；除非项目开了「用鼠标模拟触摸」，否则鼠标的 drag / click 测不了这类界面。
+	 *
+	 * 只模拟一根手指（触摸序号 0，即 Touch1）。不移系统光标。Move / End 前必须先 Start；按下没松开的手指由
+	 * `ReleaseTouch` 松开（步骤超时、run 收尾时调），不留按住的触摸。
+	 */
+	static bool SendTouch(ETouchPhase InPhase, const FVector2D& InScreenPosition, FString& OutMessage);
+
+	/** 有按下没松开的合成触摸就在最后的位置松开（步骤超时、取消、run 收尾时调）。 */
+	static void ReleaseTouch();
+
 	/** 在光标当前位置滚一次滚轮（正数向上）。 */
 	static bool SendWheel(float InDelta, FString& OutMessage);
 

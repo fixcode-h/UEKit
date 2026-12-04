@@ -21,6 +21,8 @@ namespace GameTestClickMark
 		Virtual,
 		/** 调控件的点击委托（不经鼠标）：点在控件上的哪一点只是示意 */
 		Code,
+		/** 合成触摸（手指按下，2.19.0）：触屏游戏只认触摸委托的界面用它 */
+		Touch,
 	};
 
 	struct FMark
