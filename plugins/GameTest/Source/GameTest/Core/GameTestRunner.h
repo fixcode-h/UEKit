@@ -163,7 +163,7 @@ struct FGameTestStepContext
 	/** 本次 run 的 UI 等待上限（毫秒，0 = 不限），见 FGameTestRunRequest::UiWaitTimeoutMs。 */
 	int32 UiWaitTimeoutMs = 0;
 
-	/** 本次 run 里 click 没写 via 时的点击方式（code / pointer），见 FGameTestRunRequest::ClickVia。 */
+	/** 本次 run 里 click / drag 没写 via 时的点击方式（code / pointer / touch），见 FGameTestRunRequest::ClickVia。 */
 	FString ClickVia;
 
 	/** 本次 run 的 move 默认设置（运行设置和场景的 move 段合起来），move 步骤的字段盖在上面；没有时为空。 */

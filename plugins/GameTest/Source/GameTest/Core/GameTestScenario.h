@@ -52,7 +52,7 @@ struct GAMETEST_API FGameTestScenarioRun
 	int32 StepDelayMs = -1;
 	/** 场景自己的 UI 等待上限（毫秒，0 = 不限）；-1 表示按项目运行配置和设置。 */
 	int32 UiWaitTimeoutMs = -1;
-	/** 场景自己的点击方式（code / pointer）；空表示按运行配置。 */
+	/** 场景自己的点击方式（code / pointer / touch）；空表示按运行配置。 */
 	FString ClickVia;
 	/** 场景顶层的 `move`（move 步骤的默认设置，盖在运行配置的 move 段上）；没写时为空。 */
 	TSharedPtr<FJsonObject> Move;

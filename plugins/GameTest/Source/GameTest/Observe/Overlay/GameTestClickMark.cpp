@@ -28,6 +28,8 @@ const TCHAR* GameTestClickMark::KindText(EKind InKind)
 		return TEXT("真实鼠标");
 	case EKind::Code:
 		return TEXT("代码点击");
+	case EKind::Touch:
+		return TEXT("触摸");
 	default:
 		return TEXT("虚拟鼠标");
 	}

@@ -40,6 +40,9 @@ namespace GameTestHandlerWatchDetail
 		case ESlateDebuggingInputEvent::KeyChar:
 			OutKind = GameTestHandlerWatch::EKind::KeyChar;
 			return true;
+		case ESlateDebuggingInputEvent::TouchStart:
+			OutKind = GameTestHandlerWatch::EKind::TouchDown;
+			return true;
 		default:
 			return false;
 		}

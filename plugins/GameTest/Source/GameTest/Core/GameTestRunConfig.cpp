@@ -233,9 +233,9 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 	}
 
 	if (GameTestJson::TryGetString(InJson, TEXT("clickVia"), OutConfig.ClickVia) && !OutConfig.ClickVia.IsEmpty()
-		&& OutConfig.ClickVia != TEXT("code") && OutConfig.ClickVia != TEXT("pointer"))
+		&& OutConfig.ClickVia != TEXT("code") && OutConfig.ClickVia != TEXT("pointer") && OutConfig.ClickVia != TEXT("touch"))
 	{
-		OutError = TEXT("clickVia 只能是 code（调控件的点击委托，不动鼠标）或 pointer（真实鼠标）");
+		OutError = TEXT("clickVia 只能是 code（调控件的点击委托，不动鼠标）、pointer（真实鼠标）或 touch（触摸，click 和 drag 都用手指）");
 		return false;
 	}
 

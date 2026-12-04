@@ -70,14 +70,15 @@ namespace GameTestHandlers
 	{
 		// 点击方式：步骤的 via > 场景 / 运行配置的 clickVia（执行器注入到 ClickVia）> 默认 code。
 		// code 调对象的委托（按钮的 OnPressed / OnClicked / OnReleased），找不到按钮这类控件时用虚拟鼠标，不动系统光标；
-		// pointer 是真实鼠标（移光标、按下松开、核对接住的控件），要验证遮挡、悬停时才用。
+		// pointer 是真实鼠标（移光标、按下松开、核对接住的控件），要验证遮挡、悬停时才用；touch 是一根手指，触屏界面只认触摸时用。
 		FString Via;
 		GameTestJson::TryGetString(*InContext.Step->Params, TEXT("via"), Via);
 		if (Via.IsEmpty())
 		{
 			Via = InContext.ClickVia.IsEmpty() ? TEXT("code") : InContext.ClickVia;
 		}
-		if (Via.Equals(TEXT("pointer"), ESearchCase::IgnoreCase))
+		// touch（2.19.0）和 pointer 走同一套真实指针流程，只是按下的是一根手指：触屏界面只实现了触摸委托时用。
+		if (Via.Equals(TEXT("pointer"), ESearchCase::IgnoreCase) || Via.Equals(TEXT("touch"), ESearchCase::IgnoreCase))
 		{
 			return HandleClickPointer(InContext);
 		}
@@ -85,7 +86,7 @@ namespace GameTestHandlers
 		{
 			return HandleClickCode(InContext);
 		}
-		InContext.Message = FString::Printf(TEXT("via 只能是 code（默认，调控件的点击委托，不动鼠标）或 pointer（真实鼠标），收到 '%s'"), *Via);
+		InContext.Message = FString::Printf(TEXT("via 只能是 code（默认，调控件的点击委托，不动鼠标）、pointer（真实鼠标）或 touch（触摸），收到 '%s'"), *Via);
 		return StepFailed;
 	}
 
