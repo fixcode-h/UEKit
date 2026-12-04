@@ -57,12 +57,16 @@
 { "id": "s5", "action": "drag", "via": "touch", "target": { "obj": "hud", "part": "Joystick" },
   "by": [0, -0.08], "holdMs": 3000, "title": "摇杆往前推 3 秒" },
 { "id": "s6", "action": "click", "via": "touch", "target": { "obj": "hud", "part": "BtnCharge" },
-  "holdMs": 1500, "title": "长按蓄力" }
+  "holdMs": 1500, "title": "长按蓄力" },
+{ "id": "s7", "action": "drag", "via": "touch", "target": { "obj": "hud", "part": "Btn_Clink" },
+  "by": [-0.12, 0], "pressMs": 300, "durationMs": 250, "holdMs": 100, "title": "长按按钮再拖到左边轨道" },
+{ "id": "s8", "action": "wait", "until": "cond", "cond": { "obj": "game", "prop": "@#Gesture", "op": "ne", "value": "None" }, "title": "等出杯被收到" }
 ```
 
 - 整个项目都是触屏操作时，运行配置写 `"clickVia": "touch"`，`click` 和 `drag` 不写 `via` 也用触摸。
 - 结果里 `handler` 是接住触摸按下的控件，不是目标就会失败；只支持一根手指。
-- 摇杆：`by` 定方向和幅度，`holdMs` 定推多久；要看滑动速度的写 `durationMs`（从起点移到终点花多久）。
+- 摇杆：`by` 定方向和幅度，`holdMs` 定推多久；要看滑动速度的写 `durationMs`（从起点移到终点花多久）；要先长按才能拖的按钮写 `pressMs`。
+- 从按钮上按下（`target` 写按钮），不要写整屏的触控层：触控层的中心不一定在按钮上。按下被游戏视口接住不算失败（触摸交给游戏自己的触摸输入），拖完一定跟一步等效果的断言。
 
 ## 不定时弹出的界面（引导、公告、断线重连）
 
