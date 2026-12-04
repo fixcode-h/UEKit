@@ -53,11 +53,16 @@
 
 ```json
 { "id": "s4", "action": "drag", "via": "touch", "target": { "obj": "hud", "part": "TouchPanel" },
-  "at": [0.5, 0.5], "by": [0.15, 0], "title": "手指往右划" }
+  "at": [0.5, 0.5], "by": [0.15, 0], "title": "手指往右划" },
+{ "id": "s5", "action": "drag", "via": "touch", "target": { "obj": "hud", "part": "Joystick" },
+  "by": [0, -0.08], "holdMs": 3000, "title": "摇杆往前推 3 秒" },
+{ "id": "s6", "action": "click", "via": "touch", "target": { "obj": "hud", "part": "BtnCharge" },
+  "holdMs": 1500, "title": "长按蓄力" }
 ```
 
 - 整个项目都是触屏操作时，运行配置写 `"clickVia": "touch"`，`click` 和 `drag` 不写 `via` 也用触摸。
 - 结果里 `handler` 是接住触摸按下的控件，不是目标就会失败；只支持一根手指。
+- 摇杆：`by` 定方向和幅度，`holdMs` 定推多久；要看滑动速度的写 `durationMs`（从起点移到终点花多久）。
 
 ## 不定时弹出的界面（引导、公告、断线重连）
 
