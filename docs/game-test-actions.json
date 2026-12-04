@@ -1,6 +1,6 @@
 {
   "plugin": "GameTest",
-  "version": "2.19.0",
+  "version": "2.19.1",
   "common": [
     "action",
     "target",
@@ -151,13 +151,14 @@
         "toAt",
         "by",
         "button",
+        "pressMs",
         "durationMs",
         "holdMs"
       ],
       "target": true,
       "visible": true,
       "module": "GameTest",
-      "summary": "拖动：从控件内 at 处按下，分几帧移到 toTarget 控件的 toAt 处（或按视口归一化位移 by=[dx,dy]）再松开；起点同 click 一样先等可操作。via=pointer（默认）用鼠标键 button；via=touch 用一根手指发触摸事件（触屏的摇杆、触控面板只实现了触摸委托，鼠标拖不动、事件落到游戏视口时用）；没写 via 时场景 / 运行配置的 clickVia 是 touch 就用触摸。durationMs 是从起点移到终点花多久（毫秒，不写是 8 帧移完；滑动列表、甩动看速度时写）；holdMs 是移到终点后按住多久再松开（推摇杆走一段路：by 定方向和幅度，holdMs 定走多久）"
+      "summary": "拖动：从控件内 at 处按下，分几帧移到 toTarget 控件的 toAt 处（或按视口归一化位移 by=[dx,dy]）再松开；起点同 click 一样先等可操作。via=pointer（默认）用鼠标键 button；via=touch 用一根手指发触摸事件（触屏的摇杆、触控面板只实现了触摸委托，鼠标拖不动、事件落到游戏视口时用）；没写 via 时场景 / 运行配置的 clickVia 是 touch 就用触摸。durationMs 是从起点移到终点花多久（毫秒，不写是 8 帧移完；滑动列表、甩动看速度时写）；holdMs 是移到终点后按住多久再松开（推摇杆走一段路：by 定方向和幅度，holdMs 定走多久）；pressMs 是按下后先在起点按住多久再开始移动（先长按再拖）。起点不要求没被挡住；触摸被游戏视口接住不算失败（游戏从视口收触摸），效果靠后面的断言判断"
     },
     {
       "name": "wheel",

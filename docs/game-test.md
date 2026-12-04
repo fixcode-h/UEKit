@@ -104,7 +104,7 @@
 | `snapshot` | `geometry`, `props` | 主模块 | 控件树快照：AI 的主要观察手段；给 target 就只取那棵子树，props=true 带出类自己的属性 |
 | `wait` | `until`, `seconds`, `actor`, `tag`, `point`, `radius`, `cond`, `failFast` | 主模块 | 跨帧等待谓词成立：pieReady/pieStopped/seconds/actorNear（actorNear 用 actor 或 tag + point + radius）/cond（条件，见 game-test-script.md 第 4 节；等对象出现 / 消失写 `{obj, prop: "@:exists", op: "is", value: true/false}` 或用 `obj.wait`） |
 | `click` | `via`, `at`, `button`, `holdMs` | 主模块（要 target） | 点击控件：先等控件可操作（见下面「UI 动作怎么执行」）。`via` 取 `code`（默认）、`pointer` 或 `touch`，没写时按场景 / 运行配置的 `clickVia`。`code` 不动鼠标：从目标往上（不出所在 WBP）找最近的按钮 / 复选框 / 菜单锚点，调它的委托（按钮依次广播 OnPressed → OnClicked → OnReleased，蓝图和 Lua 绑在哪个上都收得到）；目标是 WBP（列表条目、入口图标）时点它里面唯一可见的那个按钮；都找不到时在控件位置发一组虚拟鼠标事件（移动、按下、松开，同一帧发完，不移系统光标）。结果里 `via` 写实际用的（`code` / `virtualPointer`），`clicked` 写被调的控件。`pointer` 是真实鼠标：还要点击点没被挡住，把光标移过去按下松开，核对接住按下的是不是目标。`touch`（2.19.0）和 `pointer` 一样要点击点没被挡住，但按下松开的是一根手指（触摸事件，见「触摸」）。`at=[x,y]` 控件内位置（0–1，默认中心），`button`（只对 `pointer`）默认 `LeftMouseButton`。`holdMs`（只对 `pointer` / `touch`，2.19.0）按住这么多毫秒再松开，即长按（长按菜单、蓄力按钮），结果里 `heldMs` 写实际按了多久 |
-| `drag` | `via`, `at`, `toTarget`, `toAt`, `by`, `button`, `durationMs`, `holdMs` | 主模块（要 target） | 拖动：从控件内 `at` 处按下，分几帧移到 `toTarget` 控件的 `toAt` 处（或按视口归一化位移 `by=[dx,dy]`，可以是负数）再松开；`toTarget` 和 `by` 二选一。起点和 click 一样先等可操作。`via` 取 `pointer`（默认，鼠标键 `button`）或 `touch`（一根手指，2.19.0，见「触摸」）；没写时场景 / 运行配置的 `clickVia` 是 `touch` 就用触摸。`durationMs`（2.19.0）是从起点移到终点花多久（毫秒，不写是 8 帧移完），按时间匀速移，帧率高低都一样，滑动列表、甩动这类看速度的写它；`holdMs`（2.19.0）是移到终点后按住多久再松开：推虚拟摇杆走一段路时 `by` 定方向和幅度、`holdMs` 定走多久，结果里 `heldMs` 写实际按了多久。两者都是 0–60000，会加进这一步的默认超时 |
+| `drag` | `via`, `at`, `toTarget`, `toAt`, `by`, `button`, `pressMs`, `durationMs`, `holdMs` | 主模块（要 target） | 拖动：从控件内 `at` 处按下，分几帧移到 `toTarget` 控件的 `toAt` 处（或按视口归一化位移 `by=[dx,dy]`，可以是负数）再松开；`toTarget` 和 `by` 二选一。起点和 click 一样先等可操作。`via` 取 `pointer`（默认，鼠标键 `button`）或 `touch`（一根手指，2.19.0，见「触摸」）；没写时场景 / 运行配置的 `clickVia` 是 `touch` 就用触摸。`durationMs`（2.19.0）是从起点移到终点花多久（毫秒，不写是 8 帧移完），按时间匀速移，帧率高低都一样，滑动列表、甩动这类看速度的写它；`holdMs`（2.19.0）是移到终点后按住多久再松开：推虚拟摇杆走一段路时 `by` 定方向和幅度、`holdMs` 定走多久，结果里 `heldMs` 写实际按了多久。`pressMs`（2.19.1）是按下后先在起点按住多久再开始移动，即「先长按再拖」（长按一会儿才进入拖动的按钮）。三者都是 0–60000，会加进这一步的默认超时。按下后接住的不是目标也照常拖完再判失败（以前当场松开、没拖） |
 | `wheel` | `delta`, `at` | 主模块 | 滚轮：给 target 时先等控件可操作、把光标移到控件上再滚；不给时在光标当前位置滚。`delta` 必填，正数向上、负数向下 |
 | `type` | `text`, `commit`, `via`, `append` | 主模块（要 target） | 在输入框里打字：默认真实按键——把键盘焦点给控件，先全选（`append=true` 时不全选、接着原文字打），逐字发字符，`commit=true` 时再按回车；`via` 取 `keys`（默认）或 `code`，`code` 直接写文本并广播 OnTextChanged / OnTextCommitted（commit=true 才广播提交） |
 | `select` | `index`, `property`, `equals`, `add` | 主模块（要 target） | 列表族（ListView / TileView / TreeView）选中条目：按索引、或按数据项属性匹配（属性名大小写不敏感）；TreeView 的匹配范围是根条目 |
@@ -155,7 +155,7 @@
 | 启用：自己和所有祖先都可用 | 「找到了…，但禁用中」 |
 | 尺寸 > 0：已经布局 | 「尺寸为 0（还没布局）」 |
 | 稳定：连续 2 帧位置不变（入场动画、滑入结束） | 「还在动（位置没稳定）」 |
-| 没被挡：在点击点做命中测试，命中的是目标 | 「点击点被某某挡住」 |
+| 没被挡：在点击点做命中测试，命中的是目标（`drag` 不查这一项，2.19.1：拖动柄、摇杆常盖在透明触控层下面，真手指也是按在最上层，谁接住看结果里的 `handler`） | 「点击点被某某挡住」 |
 
 **录制的步骤：按录制线索消歧**：选择器命中同一个 WBP 的几个实例（「在 N 个屏里都命中」）、步骤又带着录制的 `hint` 时，「解析到」这一项按线索挑：先只留真在屏上的（在游戏视口里、整条父链可见、有尺寸，对象池里藏着的不算），剩一个就是它；还剩多个时按文字挑（三档，见下面「文字怎么比」）；再剩多个按 `hint.rect` 挑位置和大小最近的。最近的偏差超过 0.08（视口归一化）或最近两个差不到 0.02 时不挑；录制和回放的屏幕宽高比差超过 3%（`hint.vp` 记着录制时的视口像素）时只比中心、偏差放宽到 0.15，接着等，超时报「按录制线索也挑不出：…」。挑中时步骤结果里的 `picked` 写怎么挑的。没有 `hint` 的手写步骤照旧报歧义。
 
@@ -413,7 +413,7 @@
 
 - 先问命中控件的 `OnTouchStarted` / `OnTouchMoved` / `OnTouchEnded`（UMG 的 `NativeOnTouch*`），没人接再当鼠标按下问一遍（Slate 自己的回退），都没人接就落到游戏视口，进 PlayerController 的 `InputTouch`、`BindTouch` 和 Enhanced Input 的触摸键。
 - **什么时候要用**：触屏游戏的摇杆、触控面板这类界面常常只实现了触摸委托。鼠标的 `drag` / `click` 只进 `OnMouseButtonDown` 那一组，它们接不住，事件冒泡落到 `SViewport`，看起来就是「拖了没反应」。项目开了「用鼠标模拟触摸」（Use Mouse for Touch）时鼠标也会被转成触摸，但那会改全项目的输入行为，用 `touch` 不用动项目设置。
-- 只模拟一根手指（`Touch1`），不移系统光标，不需要虚拟光标。结果里 `via` 写 `touch`，`handler` 写接住触摸按下的控件（接的不是目标或它里面的控件就判失败，同 `pointer`）。步骤超时或取消时按着的手指会在原处松开。
+- 只模拟一根手指（`Touch1`），不移系统光标，不需要虚拟光标。结果里 `via` 写 `touch`，`handler` 写接住触摸按下的控件（接的不是目标或它里面的控件就判失败，同 `pointer`）。**被游戏视口（`SViewport`）接住不算失败**（2.19.1）：很多项目的触控面板、摇杆不靠控件自己的触摸委托，而是从视口 → PlayerController 的触摸输入（`InputTouch`、`BindTouch`、项目自己的触摸管理器）收手指；这时结果里有 `handlerNote`，触摸到底有没有生效靠后面的断言判断（例如等界面状态、等模块收到选择）。步骤超时或取消时按着的手指会在原处松开。
 - 多指手势（双指缩放、旋转）不支持。
 
 `pieWindow`是 `pie.start` 没写 `window` 时 PIE 开在哪：`viewport`（默认，选中的视口）或 `new`（独立窗口）。
