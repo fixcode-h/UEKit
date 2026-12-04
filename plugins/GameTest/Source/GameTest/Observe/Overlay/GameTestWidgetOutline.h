@@ -16,8 +16,8 @@ struct FGeometry;
 namespace GameTestWidgetOutline
 {
 	/**
-	 * 控件此刻在覆盖层本地坐标里的矩形。控件的几何是绝对坐标：两个角都过 AbsoluteToLocal，
-	 * 同时消掉窗口平移和 DPI 缩放。控件没在画（没构建、已移除）或矩形不到 1 个单位时返回 false。
+	 * 控件此刻在覆盖层本地坐标里的矩形。取控件上一次绘制的几何（和覆盖层同一个绘制空间），四个角都过渲染变换，
+	 * 再过 AbsoluteToLocal 消掉窗口平移和 DPI 缩放；旋转过的控件取外接矩形。控件没在画（没构建、已移除）或矩形不到 1 个单位时返回 false。
 	 */
 	GAMETEST_API bool LocalRect(const UWidget* InWidget, const FGeometry& InOverlayGeometry, FVector2D& OutMin, FVector2D& OutMax);
 

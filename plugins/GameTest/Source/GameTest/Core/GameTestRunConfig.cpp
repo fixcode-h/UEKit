@@ -135,7 +135,7 @@ const TArray<FString>& GameTestRunConfig::KnownFields()
 	static const TArray<FString> Fields = {
 		TEXT("uiWaitTimeoutMs"), TEXT("uiStepGapMs"), TEXT("clickVia"), TEXT("pieWindow"), TEXT("randomSeed"), TEXT("timeScale"), TEXT("uiLint"), TEXT("move"), TEXT("skipIf"), TEXT("setup"),
 		TEXT("identRules"), TEXT("closeRules"), TEXT("refDefaults"), TEXT("allowDestroy"), TEXT("guards"), TEXT("allowLuaInvoke"), TEXT("allowLuaInCond"), TEXT("maxCallDepth"), TEXT("condEveryMs"), TEXT("blockers"),
-		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("overlayScale"), TEXT("stepWindow"), TEXT("rerunOnFail"), TEXT("replay"),
+		TEXT("pie"), TEXT("scriptErrors"), TEXT("focus"), TEXT("overlay"), TEXT("overlayScale"), TEXT("overlayLineWidth"), TEXT("stepWindow"), TEXT("rerunOnFail"), TEXT("replay"),
 		TEXT("codeDirs"), TEXT("sourceDirs"),
 	};
 	return Fields;
@@ -366,6 +366,17 @@ bool GameTestRunConfig::FromJson(const FJsonObject& InJson, FGameTestRunConfig& 
 		OutConfig.OverlayScale = static_cast<float>(OverlayScaleNumber);
 	}
 
+	if (InJson.HasField(TEXT("overlayLineWidth")))
+	{
+		double LineWidthNumber = 1.0;
+		if (!InJson.TryGetNumberField(TEXT("overlayLineWidth"), LineWidthNumber) || LineWidthNumber < 0.5 || LineWidthNumber > 6.0)
+		{
+			OutError = TEXT("overlayLineWidth 是画面上控件框的线宽（屏幕像素），要写 0.5 到 6 之间的数（默认 1，例如 2 粗一倍）");
+			return false;
+		}
+		OutConfig.OverlayLineWidth = static_cast<float>(LineWidthNumber);
+	}
+
 	if (InJson.HasField(TEXT("stepWindow")) && !InJson.TryGetBoolField(TEXT("stepWindow"), OutConfig.bStepWindow))
 	{
 		OutError = TEXT("stepWindow 要写 true（当前步骤显示在视口外的悬浮运行窗里，带暂停、单步、停止按钮，默认）或 false（画在视口中上方）");
@@ -507,6 +518,11 @@ TSharedPtr<FJsonObject> GameTestRunConfig::ToJson(const FGameTestRunConfig& InCo
 	{
 		// 默认 1，文件里只留改过的
 		Json->SetNumberField(TEXT("overlayScale"), InConfig.OverlayScale);
+	}
+	if (!FMath::IsNearlyEqual(InConfig.OverlayLineWidth, 1.0f))
+	{
+		// 默认 1，文件里只留改过的
+		Json->SetNumberField(TEXT("overlayLineWidth"), InConfig.OverlayLineWidth);
 	}
 	if (!InConfig.bStepWindow)
 	{
