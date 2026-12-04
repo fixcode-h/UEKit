@@ -33,8 +33,6 @@ namespace GameTestRunOverlayImpl
 	constexpr double FadeSeconds = 0.6;
 	/** 盖在游戏自己的 UMG 之上（UMG 的 zOrder 通常是个位数）；面板的 gt.highlight 是 1001，在它上面。 */
 	constexpr int32 OverlayZOrder = 1000;
-	/** 规则太长时截断：标签只是给人对一眼，完整的在报告里。 */
-	constexpr int32 MaxRuleChars = 90;
 	/** 横幅说明行先按字数粗截（免得量很长的字），再按横幅宽度精确截断。 */
 	constexpr int32 MaxDetailChars = 200;
 	/** 横幅最宽占视口多少：说明太长时在这个宽度上截断加「…」，不再被视口边缘裁掉。 */
@@ -60,6 +58,8 @@ namespace GameTestRunOverlayImpl
 		double Now = 0.0;
 		/** 运行配置 overlayScale：标注整体放大倍数（字、边距、准星一起）。 */
 		float UserScale = 1.0f;
+		/** 运行配置 overlayLineWidth：控件框的线宽，屏幕像素。 */
+		double LineWidth = 1.0;
 		/** 步骤横幅在运行窗里显示（运行配置 stepWindow，默认）：视口里不再画横幅。 */
 		bool bBannerInWindow = false;
 
@@ -73,9 +73,6 @@ namespace GameTestRunOverlayImpl
 		FVector2D BoxMax = FVector2D::ZeroVector;
 		bool bBoxHasRect = false;
 		FGameTestTouch::EState State = FGameTestTouch::EState::Running;
-		FString StepText;
-		FString WidgetText;
-		FString RuleText;
 		double BoxUntil = 0.0;
 
 		/** 视口中上方的「正在执行」横幅。 */
@@ -311,38 +308,13 @@ namespace GameTestRunOverlayImpl
 			}
 
 			const float Alpha = FadeAlpha(InData.BoxUntil, InData.Now);
-			const double K = DrawScale(InGeometry, InData.UserScale);
 			const FLinearColor Color = InData.State == FGameTestTouch::EState::Succeeded ? SuccessColor
 				: InData.State == FGameTestTouch::EState::Failed ? FailureColor : RunningColor;
 
-			// 框里铺一层很淡的底色：小控件只描边时不好找
-			FSlateDrawElement::MakeBox(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(Max - Min, FSlateLayoutTransform(Min)), WhiteBrush(), ESlateDrawEffect::None, WithAlpha(Color, 0.12f * Alpha));
-			GameTestWidgetOutline::Draw(OutDrawElements, InLayerId, InGeometry, Min, Max, WithAlpha(Color, Alpha), static_cast<float>(3.0 * K));
-
-			TArray<FLabelLine> Lines;
-			const FVector2D Local = FVector2D(InGeometry.GetLocalSize());
-			const double MaxText = Local.X * BannerMaxWidthRatio - (10.0 * 2.0 + 4.0) * K;
-			const FSlateFontInfo StepFont = OverlayFont(true, 13.0, K);
-			const FSlateFontInfo InfoFont = OverlayFont(false, 12.0, K);
-			Lines.Add({ FitText(InData.StepText, StepFont, MaxText), StepFont, LabelTextColor });
-			if (!InData.WidgetText.IsEmpty())
-			{
-				Lines.Add({ FitText(InData.WidgetText, InfoFont, MaxText), InfoFont, LabelTextColor });
-			}
-			if (!InData.RuleText.IsEmpty())
-			{
-				Lines.Add({ FitText(InData.RuleText, InfoFont, MaxText), InfoFont, LabelDimColor });
-			}
-			// 默认放在框的正上方；上面放不下放下面，左右不出视口
-			const FVector2D Size = LabelSize(Lines, K);
-			FVector2D At(Min.X, Min.Y - Size.Y - 3.0 * K);
-			if (At.Y < 0.0)
-			{
-				At.Y = Max.Y + 3.0 * K;
-			}
-			At.Y = FMath::Clamp(At.Y, 0.0, FMath::Max(0.0, Local.Y - Size.Y));
-			At.X = FMath::Clamp(At.X, 0.0, FMath::Max(0.0, Local.X - Size.X));
-			DrawLabel(OutDrawElements, InLayerId + 1, InGeometry, Lines, At, Color, Alpha, K);
+			// 2.20.0 起只描框（用户 2026-12-04）：去掉框上的文字标签和框内底色，挡画面；步骤、控件、规则在运行窗和报告里看。
+			// 线宽按屏幕像素（运行配置 overlayLineWidth，默认 1）：除以几何缩放，小 PIE 视口里不会变得更细，也不跟 overlayScale 放大。
+			const double GeometryScale = FMath::Max(0.01, static_cast<double>(InGeometry.GetAccumulatedLayoutTransform().GetScale()));
+			GameTestWidgetOutline::Draw(OutDrawElements, InLayerId, InGeometry, Min, Max, WithAlpha(Color, Alpha), static_cast<float>(InData.LineWidth / GeometryScale));
 		}
 
 		static void PaintClick(const FPaint& InData, const FGeometry& InGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId)
@@ -383,14 +355,6 @@ namespace GameTestRunOverlayImpl
 
 		TSharedPtr<FPaint> Paint;
 	};
-
-	/** WBP 的类名去掉 _C，给人看。 */
-	FString FriendlyClassName(const UObject& InObject)
-	{
-		FString Name = InObject.GetClass()->GetName();
-		Name.RemoveFromEnd(TEXT("_C"));
-		return Name;
-	}
 
 	/** 点在不在游戏视口里：编辑器动作也会发虚拟点击，点在别的窗口上的不往游戏画面上画。 */
 	bool IsInViewport(UGameViewportClient& InViewport, const FVector2D& InScreen)
@@ -520,22 +484,15 @@ void FGameTestRunOverlay::Tick(const FGameTestTouch& InTouch, const FGameTestSte
 	FPaint& Paint = *Holder->Paint;
 	Paint.Now = InNowSeconds;
 	Paint.UserScale = Scale;
+	Paint.LineWidth = LineWidth;
 	if (bNewTouch)
 	{
-		UWidget* Widget = InTouch.Widget.Get();
 		Paint.bBox = true;
 		Paint.TouchSerial = InTouch.Serial;
 		Paint.Widget = InTouch.Widget;
 		Paint.BoxMin = InTouch.Min;
 		Paint.BoxMax = InTouch.Max;
 		Paint.bBoxHasRect = InTouch.bHasRect;
-		Paint.StepText = InTouch.StepText;
-		Paint.WidgetText = Widget != nullptr ? FString::Printf(TEXT("%s（%s）"), *Widget->GetName(), *FriendlyClassName(*Widget)) : FString();
-		Paint.RuleText = InTouch.Rule.IsEmpty() ? FString() : FString::Printf(TEXT("规则：%s"), *InTouch.Rule.Left(MaxRuleChars));
-		if (InTouch.Rule.Len() > MaxRuleChars)
-		{
-			Paint.RuleText += TEXT("…");
-		}
 		Paint.BoxUntil = InNowSeconds + BoxLingerSeconds;
 	}
 	if (Paint.bBox && InTouch.Serial == Paint.TouchSerial)

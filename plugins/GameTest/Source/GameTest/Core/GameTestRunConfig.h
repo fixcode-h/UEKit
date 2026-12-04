@@ -101,6 +101,8 @@ struct GAMETEST_API FGameTestRunConfig
 	 * 标注已经按屏幕像素画（不再被小视口的 DPI 缩小），大屏、远距离看还嫌小时调大。
 	 */
 	float OverlayScale = 1.0f;
+	/** 画面上控件框的线宽（2.20.0，屏幕像素，0.5–6，默认 1）：只管框，不跟 overlayScale 放大。 */
+	float OverlayLineWidth = 1.0f;
 	/**
 	 * 当前步骤显示在视口外的悬浮运行窗里（2.14.0，默认开）：场景名、第几步、说明，带暂停 / 继续、单步、停止按钮。
 	 * false 时画回视口中上方的横幅（2.12.0 的样子）。只给人看，不进截图、不影响结果。
