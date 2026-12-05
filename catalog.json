@@ -9,8 +9,8 @@
         "displayName": "UELink",
         "description": "让本机工具连上 UE 进程：控制台、GM、对象属性、DataTable、资源和蓝图读写、日志、性能、Lua；UEKit 的扩展插件也通过它和面板通信。只监听 127.0.0.1，Shipping 不加载。",
         "kind": "base",
-        "version": "2.26.0",
-        "versionCode": 57,
+        "version": "2.27.0",
+        "versionCode": 58,
         "protocol": 2,
         "engineMin": "5.4",
         "engineTested": [
@@ -55,13 +55,13 @@
           "ue_editor",
           "ue_perf"
         ],
-        "tag": "UELink-v2.26.0",
-        "asset": "UELink-2.26.0-src.zip",
-        "url": "https://github.com/fixcode-h/UEKit/releases/download/UELink-v2.26.0/UELink-2.26.0-src.zip",
-        "sha256": "59f6c130c5176ce1320b96af07e570bb8eedfe3a8bbb3207a94295170cfe890d",
-        "size": 373378,
+        "tag": "UELink-v2.27.0",
+        "asset": "UELink-2.27.0-src.zip",
+        "url": "https://github.com/fixcode-h/UEKit/releases/download/UELink-v2.27.0/UELink-2.27.0-src.zip",
+        "sha256": "bbbd407c61388bcea21519443e74b6f3cedcde6610ec8faf74842fd25d390c2c",
+        "size": 379371,
         "homepage": "https://github.com/fixcode-h/UEKit/tree/main/plugins/UELink",
-        "notes": "> 云端编不了 UE，这一版还没在本地用 UE 完整编译验证过（UE 5.4 / 5.8 都没编过），编译有问题请反馈。\n\n### 新功能\n- **Lua 调用返回的对象能接着用** — `lua.get` / `lua.call` 带 `refs: true` 时，返回值是 Lua 框架自己 new 的对象（有元表或带函数的表）就附上引用编号，GameTest 能顺着 `GetSubModule('X'):GetTestInterface()` 这样的链拿到对象再调它的函数；纯数据表照旧按值给"
+        "notes": "> 云端编不了 UE，这一版还没在本地用 UE 完整编译验证过（UE 5.4 / 5.8 都没编过），编译有问题请反馈。\n\n### 新功能\n- **按指定文件重载 Lua** — `lua.reload` 可带 `sources`（模块 → 文件），按这个 .lua 或 luac 文件加载，给 Agent 面板挂的「重载取脚本」工具用（项目要先编 luac 的，由工具编好再交过来）\n\n### 修复\n- **Lua 重载说成功、游戏还在跑旧代码** — 没接项目热重载时的 require 兜底以前只把新函数拷回模块表，项目的类框架把方法拷进子类或实例、回调和 local 缓存里存着旧函数的都换不到。现在重载后在整个 Lua 堆里把旧函数的引用都换成新函数，回包带上换了几个函数（`functions`）、其中和原来不一样的有几个（`changed`，为 0 说明加载回来的还是旧代码，luac 项目多半是没先编译）、改了几处引用（`patched`）、加载的是哪份文件（`source`）\n- **刚改完的文件 `changed: true` 说「没有改过的模块」** — 不知道加载时间的模块以前按「第一次列出它」的时间算，改完文件才第一次查就永远不算改过；现在按第一次碰到这个 Lua 环境的时间算，PIE 重开也分开记"
       },
       "prerelease": null,
       "displayName": "UELink",
@@ -190,5 +190,5 @@
       "kind": "extension"
     }
   ],
-  "updatedAt": "2026-12-04T11:46:43.839Z"
+  "updatedAt": "2026-12-05T07:59:47.421Z"
 }
