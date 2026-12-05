@@ -575,8 +575,32 @@ namespace AgentPanelLuaDev
 		return Mods;
 	}
 
-	/** require 兜底：清掉 package.loaded[Name] 再 require；新旧都是表时把新函数拷回旧表、换掉堆里的旧函数引用、旧表放回去 */
-	bool RequireReload(lua_State* L, const FString& Name, FString& Error, FReloadPatch& Patch)
+	/** File 是相对项目目录或绝对路径；读不到返回 false。.lua 源码和 luac 字节码都认（luaL_loadbufferx 模式 "bt"），跳过 UTF-8 BOM */
+	bool LoadModuleFile(lua_State* L, const FString& File, FString& Error)
+	{
+		const FString Full = FPaths::IsRelative(File) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / File) : File;
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *Full))
+		{
+			Error = FString::Printf(TEXT("读不到要加载的文件 %s：检查重载工具输出的路径"), *Full);
+			return false;
+		}
+		const int32 Skip = Bytes.Num() >= 3 && Bytes[0] == 0xEF && Bytes[1] == 0xBB && Bytes[2] == 0xBF ? 3 : 0;
+		FTCHARToUTF8 Chunk(*(TEXT("@") + Full));
+		if (luaL_loadbufferx(L, reinterpret_cast<const char*>(Bytes.GetData()) + Skip, Bytes.Num() - Skip, Chunk.Get(), "bt") != LUA_OK)
+		{
+			// luac 版本或编译选项和游戏里的 Lua 不一致、加了密的 luac 都会在这里报
+			Error = TEXT("加载不了 ") + Full + TEXT("：") + PopError(L) + TEXT("（luac 要和游戏里的 Lua 版本、编译选项一致，加密的要工具先解出来）");
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * 重载一个模块：File 为空时清掉 package.loaded[Name] 再 require（兜底）；给了 File（2.27，面板挂的取脚本工具准备的 .lua / .luac）
+	 * 就加载这个文件、照 require 的约定拿模块表。新旧都是表时把新函数拷回旧表、换掉堆里的旧函数引用、旧表放回去
+	 */
+	bool ReloadModule(lua_State* L, const FString& Name, const FString& File, FString& Error, FReloadPatch& Patch)
 	{
 		FTop Guard(L);
 		lua_pushcfunction(L, TracebackFn);
@@ -588,7 +612,16 @@ namespace AgentPanelLuaDev
 		const int Old = lua_gettop(L);
 		lua_pushnil(L);
 		lua_setfield(L, Loaded, N.Get());
-		lua_getglobal(L, "require");
+		if (File.IsEmpty())
+		{
+			lua_getglobal(L, "require");
+		}
+		else if (!LoadModuleFile(L, File, Error))
+		{
+			lua_pushvalue(L, Old);
+			lua_setfield(L, Loaded, N.Get());
+			return false;
+		}
 		lua_pushlstring(L, N.Get(), N.Length());
 		lua_Hook OldHook = lua_gethook(L);
 		const int OldMask = lua_gethookmask(L);
@@ -604,6 +637,22 @@ namespace AgentPanelLuaDev
 			lua_pushvalue(L, Old);
 			lua_setfield(L, Loaded, N.Get());
 			return false;
+		}
+		if (!File.IsEmpty())
+		{
+			// 照 require 的约定：文件返回了值就是模块；没返回时看它自己有没有写 package.loaded，都没有记成 true
+			if (lua_isnil(L, -1))
+			{
+				lua_pop(L, 1);
+				lua_getfield(L, Loaded, N.Get());
+				if (lua_isnil(L, -1))
+				{
+					lua_pop(L, 1);
+					lua_pushboolean(L, 1);
+				}
+			}
+			lua_pushvalue(L, -1);
+			lua_setfield(L, Loaded, N.Get());
 		}
 		const int New = lua_gettop(L);
 		if (lua_istable(L, Old) && lua_istable(L, New) && lua_topointer(L, Old) != lua_topointer(L, New))
@@ -1092,6 +1141,21 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 		{
 			Names.AddUnique(Str(A, TEXT("module")));
 		}
+		// 2.27：面板挂的取脚本工具准备好的文件（模块名 → .lua / .luac 路径），这些模块按文件加载，不走 require 也不走 SetReloader
+		TMap<FString, FString> Sources;
+		const TSharedPtr<FJsonObject>* SrcObj = nullptr;
+		if (A->TryGetObjectField(TEXT("sources"), SrcObj) && SrcObj != nullptr && SrcObj->IsValid())
+		{
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*SrcObj)->Values)
+			{
+				FString Path;
+				if (Pair.Value.IsValid() && Pair.Value->TryGetString(Path) && !Path.TrimStartAndEnd().IsEmpty())
+				{
+					Sources.Add(Pair.Key, Path.TrimStartAndEnd());
+					Names.AddUnique(Pair.Key);
+				}
+			}
+		}
 		if (Bool(A, TEXT("changed"), false))
 		{
 			for (const FModuleInfo& M : CollectModules(C, ScriptRoot(A), FString()))
@@ -1115,16 +1179,27 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 		{
 			FString E;
 			FReloadPatch Patch;
-			const bool bOk = bReloader ? LuaReloader()(C.L, Name, E) : RequireReload(C.L, Name, E, Patch);
+			const FString* Src = Sources.Find(Name);
+			const bool bUseReloader = bReloader && Src == nullptr;
+			const bool bOk = bUseReloader ? LuaReloader()(C.L, Name, E) : ReloadModule(C.L, Name, Src ? *Src : FString(), E, Patch);
 			TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
 			O->SetStringField(TEXT("module"), Name);
 			O->SetBoolField(TEXT("ok"), bOk);
-			O->SetStringField(TEXT("mode"), bReloader ? TEXT("reloader") : TEXT("require"));
-			if (bOk && !bReloader)
+			O->SetStringField(TEXT("mode"), bUseReloader ? TEXT("reloader") : Src ? TEXT("file") : TEXT("require"));
+			if (Src)
 			{
-				// 换了几个函数、堆里改了几处引用：Agent 据此判断新代码有没有真的接上（functions 为 0 说明文件和已加载的一样）
+				O->SetStringField(TEXT("file"), *Src);
+			}
+			if (bOk && !bUseReloader)
+			{
+				// 换了几个函数、其中几个代码位置变了、堆里改了几处引用、从哪份文件加载的：Agent 据此判断新代码有没有真的接上（changed 为 0 说明加载回来的和原来一模一样）
 				O->SetNumberField(TEXT("functions"), Patch.Functions);
+				O->SetNumberField(TEXT("changed"), Patch.Changed);
 				O->SetNumberField(TEXT("patched"), Patch.Patched);
+				if (!Patch.Source.IsEmpty())
+				{
+					O->SetStringField(TEXT("source"), Patch.Source);
+				}
 				if (Patch.bTruncated)
 				{
 					O->SetBoolField(TEXT("truncated"), true);
@@ -1146,9 +1221,9 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 		}
 		Out->SetArrayField(TEXT("items"), Items);
 		Out->SetNumberField(TEXT("failed"), Failed);
-		if (!bReloader)
+		if (!bReloader || Sources.Num() > 0)
 		{
-			FString Note = TEXT("用 require 兜底重载：新函数已拷回旧模块表，Lua 堆里指向旧函数的引用（类表、子类和实例上拷的、回调表里存的、local 缓存的）都换成了新函数（patched 是换了几处）；模块顶部 local 存的状态重新初始化了。项目把方法包了一层（闭包、代理）时这里换不到，到面板 Lua 编译设置里挂项目自己的重载工具");
+			FString Note = TEXT("用 require 兜底或按给的文件重载：新函数已拷回旧模块表，Lua 堆里指向旧函数的引用（类表、子类和实例上拷的、回调表里存的、local 缓存的）都换成了新函数（patched 是换了几处）；changed 是和已加载的不一样的函数数（比字节码），为 0 说明加载回来的和原来一模一样（luac 项目要先编译，source 看加载的是哪份）；模块顶部 local 存的状态重新初始化了。项目把方法包了一层（闭包、代理）时这里换不到，到面板 Lua 编译设置里挂项目自己的重载工具");
 			if (bTruncated)
 			{
 				Note += TEXT("。Lua 堆太大没走完，可能还有旧引用没换：在设置里调大「走堆上限」");

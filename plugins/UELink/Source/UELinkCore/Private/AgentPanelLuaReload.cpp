@@ -13,6 +13,50 @@ namespace AgentPanelLuaImpl
 {
 	namespace
 	{
+		int ReloadDumpWriter(lua_State* L, const void* P, size_t Size, void* Ud)
+		{
+			TArray<uint8>* Out = static_cast<TArray<uint8>*>(Ud);
+			if (Out != nullptr && P != nullptr && Size > 0)
+			{
+				Out->Append(static_cast<const uint8*>(P), static_cast<int32>(Size));
+			}
+			return 0;
+		}
+
+		/** 函数的字节码（去掉调试信息；函数头里的起止行还在）；C 函数或导不出时为空 */
+		TArray<uint8> ReloadDump(lua_State* L, int Idx)
+		{
+			TArray<uint8> Out;
+			if (lua_iscfunction(L, Idx))
+			{
+				return Out;
+			}
+			lua_pushvalue(L, Idx);
+			lua_dump(L, ReloadDumpWriter, &Out, 1);
+			lua_pop(L, 1);
+			return Out;
+		}
+
+		/** 两个 Lua 函数不一样（比去掉调试信息的字节码：函数体或起止行变了都算；一模一样说明加载的还是旧代码） */
+		bool ReloadCodeDiffers(lua_State* L, int A, int B)
+		{
+			const TArray<uint8> DA = ReloadDump(L, A);
+			const TArray<uint8> DB = ReloadDump(L, B);
+			return DA.Num() == 0 || DB.Num() == 0 || DA != DB;
+		}
+
+		/** 函数的来源（chunkname 去掉开头的 @） */
+		FString ReloadFnSource(lua_State* L, int Idx)
+		{
+			lua_Debug Ar;
+			lua_pushvalue(L, Idx);
+			if (!lua_getinfo(L, ">S", &Ar) || !Ar.source)
+			{
+				return FString();
+			}
+			return UTF8_TO_TCHAR(Ar.source[0] == '@' || Ar.source[0] == '=' ? Ar.source + 1 : Ar.source);
+		}
+
 		/** 新旧表里同一个键的函数配对（Map 是栈上的「旧函数 → 新函数」表），新函数和旧表没有的键拷回旧表；子表最多再往下两层 */
 		void ReloadPairTables(lua_State* L, int Old, int New, int Map, int32 Depth, TSet<const void*>& Seen, FReloadPatch& P)
 		{
@@ -37,6 +81,14 @@ namespace AgentPanelLuaImpl
 						lua_pushvalue(L, V);
 						lua_rawset(L, Map);
 						++P.Functions;
+						if (ReloadCodeDiffers(L, O, V))
+						{
+							++P.Changed;
+						}
+					}
+					if (P.Source.IsEmpty() && !lua_iscfunction(L, V))
+					{
+						P.Source = ReloadFnSource(L, V);
 					}
 					lua_pushvalue(L, K);
 					lua_pushvalue(L, V);
