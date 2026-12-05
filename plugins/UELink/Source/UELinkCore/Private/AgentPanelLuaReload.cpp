@@ -54,7 +54,9 @@ namespace AgentPanelLuaImpl
 			{
 				return FString();
 			}
-			return UTF8_TO_TCHAR(Ar.source[0] == '@' || Ar.source[0] == '=' ? Ar.source + 1 : Ar.source);
+			// UTF8_TO_TCHAR 是宏、会把实参直接套进强转，先算好指针再传，不把条件表达式塞进去
+			const ANSICHAR* Src = (Ar.source[0] == '@' || Ar.source[0] == '=') ? Ar.source + 1 : Ar.source;
+			return UTF8_TO_TCHAR(Src);
 		}
 
 		/** 新旧表里同一个键的函数配对（Map 是栈上的「旧函数 → 新函数」表），新函数和旧表没有的键拷回旧表；子表最多再往下两层 */
