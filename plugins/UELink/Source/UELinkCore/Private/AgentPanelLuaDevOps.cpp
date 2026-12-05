@@ -1,6 +1,6 @@
 // 2.4：Lua 改完能验、运行时看对象（设计稿「UE 插件优化与扩展」二 P0、四.1）。
 // - lua.check：在单独新建的 lua_State 里只编译不执行，不开游戏也能查语法
-// - lua.reload：项目的 SetReloader 优先；没接时清 package.loaded 再 require，把新函数拷回旧模块表（已绑定的对象也用上新函数）
+// - lua.reload：项目的 SetReloader 优先；没接时清 package.loaded 再 require，把新函数拷回旧模块表，再把 Lua 堆里的旧函数引用换掉（AgentPanelLuaReload.cpp）
 // - lua.modules：package.loaded 里的模块、对应文件、绑定对象数、文件改过没重载
 // - lua.errors：Lua 报错按「消息 + 出错位置」归并；项目调 CaptureError 时带局部变量，否则从日志里认
 // - lua.inspect：字段、自己的和继承来的函数（带参数名）、元表链、upvalue
@@ -375,17 +375,30 @@ namespace AgentPanelLuaDev
 
 	// ---------- 模块 ----------
 
-	/** 模块名 → 桥接重载它的时间（bReloaded）或第一次看到它的时间 */
+	/** 模块名 → 桥接重载它的时间（bReloaded）或猜的加载时间 */
 	struct FLoadMark
 	{
 		FDateTime At;
 		bool bReloaded = false;
 	};
 
-	TMap<FString, FLoadMark>& LoadMarks()
+	/** 一个 lua_State 的：第一次碰到它的时间、各模块的加载时间（PIE 重开是新的 lua_State，旧的记录不混进来） */
+	struct FStateMarks
 	{
-		static TMap<FString, FLoadMark> Marks;
-		return Marks;
+		FDateTime Seen;
+		TMap<FString, FLoadMark> Marks;
+	};
+
+	TMap<const lua_State*, FStateMarks>& StateMarks()
+	{
+		static TMap<const lua_State*, FStateMarks> Map;
+		return Map;
+	}
+
+	TMap<FString, FLoadMark>& LoadMarks(lua_State* L)
+	{
+		NoteLuaState(L);
+		return StateMarks().FindOrAdd(L).Marks;
 	}
 
 	bool IsStdModule(const FString& Name)
@@ -493,10 +506,13 @@ namespace AgentPanelLuaDev
 					M.Name = Name;
 					M.Table = lua_topointer(L, -1);
 					M.File = ModuleFile(L, lua_gettop(L), Name, Root);
-					FLoadMark& Mark = LoadMarks().FindOrAdd(Name);
+					FLoadMark& Mark = LoadMarks(L).FindOrAdd(Name);
 					if (Mark.At.GetTicks() == 0)
 					{
-						Mark.At = Now;
+						// 不知道什么时候加载的：按第一次碰到这个 Lua 环境的时间算（偏早，宁可多算一个「改过没重载」）。
+						// 以前按第一次列出它的时间算，Agent 改完文件才第一次 changed=true，就回「没有改过的」，以为已经生效了
+						const FStateMarks* SM = StateMarks().Find(L);
+						Mark.At = SM ? SM->Seen : Now;
 					}
 					M.LoadedAt = Mark.At;
 					M.bGuess = !Mark.bReloaded;
@@ -559,8 +575,8 @@ namespace AgentPanelLuaDev
 		return Mods;
 	}
 
-	/** require 兜底：清掉 package.loaded[Name] 再 require；新旧都是表时把新函数拷回旧表、旧表放回去 */
-	bool RequireReload(lua_State* L, const FString& Name, FString& Error)
+	/** require 兜底：清掉 package.loaded[Name] 再 require；新旧都是表时把新函数拷回旧表、换掉堆里的旧函数引用、旧表放回去 */
+	bool RequireReload(lua_State* L, const FString& Name, FString& Error, FReloadPatch& Patch)
 	{
 		FTop Guard(L);
 		lua_pushcfunction(L, TracebackFn);
@@ -592,29 +608,8 @@ namespace AgentPanelLuaDev
 		const int New = lua_gettop(L);
 		if (lua_istable(L, Old) && lua_istable(L, New) && lua_topointer(L, Old) != lua_topointer(L, New))
 		{
-			lua_pushnil(L);
-			while (lua_next(L, New))
-			{
-				const bool bFn = lua_isfunction(L, -1);
-				bool bMissing = false;
-				if (!bFn)
-				{
-					lua_pushvalue(L, -2);
-					lua_rawget(L, Old);
-					bMissing = lua_isnil(L, -1);
-					lua_pop(L, 1);
-				}
-				if (bFn || bMissing)
-				{
-					lua_pushvalue(L, -2);
-					lua_insert(L, -2);
-					lua_rawset(L, Old);
-				}
-				else
-				{
-					lua_pop(L, 1);
-				}
-			}
+			// 新函数拷回旧表，再把堆里所有指向旧函数的引用换掉（类框架拷进子类 / 实例的、回调表里存的、local 缓存的）
+			Patch = PatchReloadedModule(L, Old, New);
 			lua_pushvalue(L, Old);
 			lua_setfield(L, Loaded, N.Get());
 		}
@@ -846,6 +841,19 @@ namespace AgentPanelLuaDev
 			lua_rawset(L, G);
 		}
 	};
+}
+
+void AgentPanelLuaImpl::NoteLuaState(lua_State* L)
+{
+	if (L == nullptr)
+	{
+		return;
+	}
+	TMap<const lua_State*, AgentPanelLuaDev::FStateMarks>& Map = AgentPanelLuaDev::StateMarks();
+	if (!Map.Contains(L))
+	{
+		Map.Add(L).Seen = FDateTime::UtcNow();
+	}
 }
 
 namespace AgentPanelLuaChain
@@ -1096,20 +1104,33 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 		}
 		if (Names.Num() == 0)
 		{
-			Error = Bool(A, TEXT("changed"), false) ? TEXT("没有改过还没重载的模块") : TEXT("要给 modules（模块名列表）或 changed: true");
+			Error = Bool(A, TEXT("changed"), false) ? TEXT("没有改过还没重载的模块（文件修改时间都早于加载时间；刚改过的文件要生效，用 modules 指名重载）") : TEXT("要给 modules（模块名列表）或 changed: true");
 			return false;
 		}
 		const bool bReloader = (bool)LuaReloader();
 		TArray<TSharedPtr<FJsonValue>> Items;
 		int32 Failed = 0;
+		bool bTruncated = false;
 		for (const FString& Name : Names)
 		{
 			FString E;
-			const bool bOk = bReloader ? LuaReloader()(C.L, Name, E) : RequireReload(C.L, Name, E);
+			FReloadPatch Patch;
+			const bool bOk = bReloader ? LuaReloader()(C.L, Name, E) : RequireReload(C.L, Name, E, Patch);
 			TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
 			O->SetStringField(TEXT("module"), Name);
 			O->SetBoolField(TEXT("ok"), bOk);
 			O->SetStringField(TEXT("mode"), bReloader ? TEXT("reloader") : TEXT("require"));
+			if (bOk && !bReloader)
+			{
+				// 换了几个函数、堆里改了几处引用：Agent 据此判断新代码有没有真的接上（functions 为 0 说明文件和已加载的一样）
+				O->SetNumberField(TEXT("functions"), Patch.Functions);
+				O->SetNumberField(TEXT("patched"), Patch.Patched);
+				if (Patch.bTruncated)
+				{
+					O->SetBoolField(TEXT("truncated"), true);
+				}
+				bTruncated |= Patch.bTruncated;
+			}
 			if (!bOk)
 			{
 				++Failed;
@@ -1117,7 +1138,7 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 			}
 			else
 			{
-				FLoadMark& Mark = LoadMarks().FindOrAdd(Name);
+				FLoadMark& Mark = LoadMarks(C.L).FindOrAdd(Name);
 				Mark.At = FDateTime::UtcNow();
 				Mark.bReloaded = true;
 			}
@@ -1127,7 +1148,12 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 		Out->SetNumberField(TEXT("failed"), Failed);
 		if (!bReloader)
 		{
-			Out->SetStringField(TEXT("note"), TEXT("用 require 兜底重载：新函数已拷回旧模块表，已绑定的对象会用上；模块顶部 local 存的状态重新初始化了。项目有自己的热重载时用 FAgentPanelLua::SetReloader 接上"));
+			FString Note = TEXT("用 require 兜底重载：新函数已拷回旧模块表，Lua 堆里指向旧函数的引用（类表、子类和实例上拷的、回调表里存的、local 缓存的）都换成了新函数（patched 是换了几处）；模块顶部 local 存的状态重新初始化了。项目把方法包了一层（闭包、代理）时这里换不到，到面板 Lua 编译设置里挂项目自己的重载工具");
+			if (bTruncated)
+			{
+				Note += TEXT("。Lua 堆太大没走完，可能还有旧引用没换：在设置里调大「走堆上限」");
+			}
+			Out->SetStringField(TEXT("note"), Note);
 		}
 		return true;
 	});

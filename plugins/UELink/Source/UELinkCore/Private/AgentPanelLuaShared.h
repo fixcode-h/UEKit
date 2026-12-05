@@ -51,6 +51,11 @@ namespace AgentPanelLuaImpl
 	TMap<lua_State*, FString>& MapKeys();
 	/** 把 UnLua 的对象表（UObject 指针 → 实例表）压栈；没有时什么也不压，返回 false */
 	bool PushObjectMap(lua_State* L);
+	/**
+	 * 记下第一次碰到这个 lua_State 的时间（2.27，AgentPanelLuaDevOps.cpp）：lua.modules 不知道模块是什么时候加载的，
+	 * 以前按「第一次列出它的时间」猜，改完文件才第一次列就永远算不上「改过没重载」；现在按这个时间猜，宁可多重载一次
+	 */
+	void NoteLuaState(lua_State* L);
 
 	/** 一次请求里用到的 Lua 上下文：对象表、值→对象、模块表→模块名的反查（按需建一次） */
 	struct FLuaCtx
@@ -81,6 +86,7 @@ namespace AgentPanelLuaImpl
 			{
 				return false;
 			}
+			NoteLuaState(L);
 			if (PushObjectMap(L))
 			{
 				Map = lua_gettop(L);
@@ -305,6 +311,23 @@ namespace AgentPanelLuaImpl
 	FString KeySeg(lua_State* L, int K);
 	/** 表的 __mode（弱表）；不是弱表为空 */
 	FString WeakMode(lua_State* L, int T);
+
+	// 热重载补丁（2.27，AgentPanelLuaReload.cpp）
+	struct FReloadPatch
+	{
+		/** 新旧模块里配上对的函数数（同一个键旧的、新的都是 Lua 函数且不是同一个） */
+		int32 Functions = 0;
+		/** 堆里换掉的旧函数引用数（类表、子类拷的、实例上存的、回调表里存的、upvalue） */
+		int32 Patched = 0;
+		/** 堆太大没走完 */
+		bool bTruncated = false;
+	};
+	/**
+	 * Old、New 是栈上的旧 / 新模块表：新表的函数拷回旧表（子表照办，最多 3 层），数据字段只补旧表没有的；
+	 * 再从注册表出发走一遍 Lua 堆，把所有指向旧函数的引用换成新函数。以前只拷回模块表，类框架把方法拷进子类或实例、
+	 * 回调表里存着旧函数的，重载后照样跑旧代码（2026-12-05 用户报 reload 不生效）
+	 */
+	FReloadPatch PatchReloadedModule(lua_State* L, int Old, int New);
 
 	/** 从 _G 和注册表出发广度优先走一遍 Lua 堆，记下每个表 / 函数第一次是从哪条路走到的 */
 	struct FHeapWalk
