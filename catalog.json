@@ -9,8 +9,8 @@
         "displayName": "UELink",
         "description": "让本机工具连上 UE 进程：控制台、GM、对象属性、DataTable、资源和蓝图读写、日志、性能、Lua；UEKit 的扩展插件也通过它和面板通信。只监听 127.0.0.1，Shipping 不加载。",
         "kind": "base",
-        "version": "2.27.1",
-        "versionCode": 59,
+        "version": "2.27.2",
+        "versionCode": 60,
         "protocol": 2,
         "engineMin": "5.4",
         "engineTested": [
@@ -55,13 +55,13 @@
           "ue_editor",
           "ue_perf"
         ],
-        "tag": "UELink-v2.27.1",
-        "asset": "UELink-2.27.1-src.zip",
-        "url": "https://github.com/fixcode-h/UEKit/releases/download/UELink-v2.27.1/UELink-2.27.1-src.zip",
-        "sha256": "0e3e65f1049e756a279400c8ddb4fdebd6a19b9e0642620fa5f36c82f39c41bc",
-        "size": 379477,
+        "tag": "UELink-v2.27.2",
+        "asset": "UELink-2.27.2-src.zip",
+        "url": "https://github.com/fixcode-h/UEKit/releases/download/UELink-v2.27.2/UELink-2.27.2-src.zip",
+        "sha256": "622df172e1c8808ee702fb59c8a4aed254826f92c2745bc9cfcf576eb894b3d8",
+        "size": 380464,
         "homepage": "https://github.com/fixcode-h/UEKit/tree/main/plugins/UELink",
-        "notes": "> 云端编不了 UE，这一版还没在本地用 UE 完整编译验证过，编译有问题请反馈。\n\n### 修复\n- **2.27.0 编译失败** — `AgentPanelLuaReload.cpp` 报 C2446（`UTF8_TO_TCHAR` 宏套进条件表达式），已改成先取指针再转换"
+        "notes": "> 云端编不了 UE，这一版还没在本地用 UE 完整编译验证过，编译有问题请反馈。\n\n### 修复\n- **看资源改动时编辑器崩溃** — 在 Agent 面板里比较资源的两个版本（例如资源页「版本管理」里看签出资源和库里那版的差异）时，UE 5.8 编辑器可能在加载那一版的临时副本时崩掉。现在按普通方式加载副本（仍然不在加载时编译蓝图）；加载前先确认文件确实是 UE 资源，空文件、版本库里被清掉的旧版本这类读不了的直接报原因；关卡不再在编辑器里加载副本；同时只读一版，不叠着加载"
       },
       "prerelease": null,
       "displayName": "UELink",
@@ -190,5 +190,5 @@
       "kind": "extension"
     }
   ],
-  "updatedAt": "2026-12-05T08:29:40.694Z"
+  "updatedAt": "2026-12-07T04:21:53.702Z"
 }
