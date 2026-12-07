@@ -13,6 +13,7 @@
 #include "Engine/DataTable.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PackageTools.h"
@@ -183,6 +184,37 @@ namespace
 		}
 	}
 
+	/** UE 包文件开头的标记（引擎的 PACKAGE_FILE_TAG），自己写一份，不依赖它在哪个头里 */
+	constexpr uint32 GPackageFileTag = 0x9E2A83C1u;
+
+	/** 正在加载一版临时副本：LoadPackage 期间引擎可能又转动了 HTTP 服务，第二个请求再进来加载就会叠在一起，直接拒掉 */
+	bool GLoadingTempAsset = false;
+
+	/** 交给 LoadPackage 之前先看文件是不是 UE 包：空文件、版本库被清掉的旧版本、没取下来的 LFS 指针都不是，加载这种东西有崩编辑器的风险 */
+	bool IsPackageFile(const FString& File, FString& Why)
+	{
+		TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*File));
+		if (!Reader)
+		{
+			Why = TEXT("打不开文件");
+			return false;
+		}
+		const int64 Size = Reader->TotalSize();
+		if (Size < 32)
+		{
+			Why = FString::Printf(TEXT("文件只有 %lld 字节"), Size);
+			return false;
+		}
+		uint32 Tag = 0;
+		Reader->Serialize(&Tag, sizeof(Tag));
+		if (Reader->IsError() || Tag != GPackageFileTag)
+		{
+			Why = TEXT("文件开头不是 UE 资源的标记");
+			return false;
+		}
+		return true;
+	}
+
 	/** 包里的主资源：先按文件名（资源名和文件名一致），再找第一个资源对象 */
 	UObject* MainAsset(UPackage* Pkg, const FString& Name)
 	{
@@ -210,6 +242,25 @@ bool AgentPanelEd::WithTempAsset(const FString& File, const FString& Original, T
 		Error = FString::Printf(TEXT("没有这个文件：%s"), *File);
 		return false;
 	}
+	// 2.27.2：关卡不在编辑器里加载副本：加载关卡会建世界、找外部 Actor，在编辑器里崩过（用户 2026-12-07）；面板对关卡改用读文件
+	if (FPaths::GetExtension(File).Equals(TEXT("umap"), ESearchCase::IgnoreCase))
+	{
+		Error = FString::Printf(TEXT("%s 是关卡：关卡的版本差异不在编辑器里加载副本来读，请更新 Agent 面板的 UE 插件（会改成直接读文件）"), *Original);
+		return false;
+	}
+	FString Why;
+	if (!IsPackageFile(File, Why))
+	{
+		Error = FString::Printf(TEXT("这一版的 %s 不是 UE 资源文件（%s），可能是版本库里被清掉的旧版本或者没取下来的大文件，没法读"), *Original, *Why);
+		return false;
+	}
+	if (GLoadingTempAsset)
+	{
+		Error = TEXT("编辑器正在读另一版资源，稍后再试");
+		return false;
+	}
+	TGuardValue<bool> LoadingGuard(GLoadingTempAsset, true);
+
 	const FString Name = FPaths::GetBaseFilename(File);
 	const FString Dir = FPaths::GetPath(File) + TEXT("/");
 	// 每次一个新挂载点：前后两版同名，挂在同一个根下会撞包名
@@ -217,10 +268,11 @@ bool AgentPanelEd::WithTempAsset(const FString& File, const FString& Original, T
 	const FString TempPkg = Root + Name;
 	FPackageName::RegisterMountPoint(Root, Dir);
 
-	// 按引擎「和版本库比较」的加载方式（2.21）：LOAD_ForDiff 只为对比读出来，LOAD_DisableCompileOnLoad 不在加载时编译蓝图。
-	// 以前普通加载会编译这一版的蓝图：编辑器里同一个蓝图已经开着时，编译副本很慢、可能报编译错、卸载时还被引用着卸不掉，
-	// 版本差异在编辑器里一直读不出来（用户 2026-11-24）。类默认值和组件模板都存在包里，不编译也读得到
-	UPackage* Pkg = LoadPackage(nullptr, *TempPkg, LOAD_NoWarn | LOAD_Quiet | LOAD_ForDiff | LOAD_DisableCompileOnLoad);
+	// LOAD_DisableCompileOnLoad（2.21）：不在加载时编译蓝图。以前普通加载会编译这一版的蓝图：编辑器里同一个蓝图已经开着时，
+	// 编译副本很慢、可能报编译错、卸载时还被引用着卸不掉，版本差异在编辑器里一直读不出来（用户 2026-11-24）。类默认值和组件模板都存在包里，不编译也读得到。
+	// 2.27.2 去掉了 2.21 加的 LOAD_ForDiff：引擎自己按这个标记加载时总会同时给原包路径（DiffPackagePath），只给标记不给路径
+	// 疑似在新引擎里让 LoadPackage 崩（用户 2026-12-07，UE 5.8 调用栈停在 LoadPackage 里）；原包路径那个参数各版本不一样，不去猜
+	UPackage* Pkg = LoadPackage(nullptr, *TempPkg, LOAD_NoWarn | LOAD_Quiet | LOAD_DisableCompileOnLoad);
 	UObject* Asset = Pkg ? MainAsset(Pkg, Name) : nullptr;
 	if (Asset)
 	{
