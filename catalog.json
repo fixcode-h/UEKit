@@ -73,22 +73,19 @@
       "latest": {
         "name": "AssetForge",
         "displayName": "AssetForge",
-        "description": "用 JSON 配置管理 UMG、蓝图、行为树、状态树、材质、Niagara 等 17 种资产：导入、导出、演练、同步状态、属性差异。在 Agent 面板的 AssetForge 页操作。",
+        "description": "用 JSON 配置管理 UMG 控件蓝图、Actor / 对象蓝图、数据资产、数据表、行为树 6 种资产：导入、导出、演练、同步状态、属性差异。在 Agent 面板的 AssetForge 页操作。",
         "kind": "extension",
-        "version": "1.6.5",
-        "versionCode": 24,
+        "version": "1.7.0",
+        "versionCode": 25,
         "engineMin": "5.4",
         "engineTested": [],
         "requires": {
           "UELink": ">=2.4.0"
         },
         "enginePlugins": [
-          "StateTree",
-          "Niagara",
           "DataValidation"
         ],
         "optionalPlugins": [
-          "PropertyBindingUtils",
           "CQTest"
         ],
         "modules": [
@@ -108,17 +105,17 @@
         "panelTools": [
           "ue_forge"
         ],
-        "tag": "AssetForge-v1.6.5",
-        "asset": "AssetForge-1.6.5-src.zip",
-        "url": "https://github.com/fixcode-h/UEKit/releases/download/AssetForge-v1.6.5/AssetForge-1.6.5-src.zip",
-        "sha256": "ad124dffcca56933f9a4c272912eba9a6fcb5245219855acf1e14fa74ad9d46c",
-        "size": 485256,
+        "tag": "AssetForge-v1.7.0",
+        "asset": "AssetForge-1.7.0-src.zip",
+        "url": "https://github.com/fixcode-h/UEKit/releases/download/AssetForge-v1.7.0/AssetForge-1.7.0-src.zip",
+        "sha256": "dec96db6566422d78b007c559d3e64f975dcba9fb81c9aae913800ef455d366e",
+        "size": 334563,
         "homepage": "https://github.com/fixcode-h/UEKit/tree/main/plugins/AssetForge",
-        "notes": "> 只改了 UE 5.9 本地编译报错的地方，还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。\n\n### 修复\n- **UE 5.9 上可能撞名编译不过** — 文件内的全局变量都改成带 G 前缀的名字，不再和引擎头里的参数同名（C4459）"
+        "notes": "> 只删代码、改示例，没有新写法；还没在本地用 UE 完整编译验证过（云端编不了 UE），编译有问题请反馈。\n\n### 改进\n- **只留 6 种资产** — 去掉材质、字体、纹理贴图、动画序列（含蒙太奇）、动画蓝图、状态树、Niagara 系统、地图、骨骼、骨骼网格体、物理资产，剩 UMG 控件蓝图、Actor 蓝图、对象蓝图、行为树、数据资产、数据表；这些类型请直接在 UE 编辑器里改，旧配置导入时会提示已去掉\n- **动画蓝图、状态树不会被误认** — 去掉这两类以后，动画蓝图不会被当成 Actor / 对象蓝图、状态树不会被当成数据资产，内容浏览器右键和导出都不再列它们\n- **示例界面不再带测试地图** — 示例场景在编辑器当前打开的地图里开 PIE，界面没出来就用控制台命令 `AssetForge.Sample` 打开；以前导入过的 `Map_ForgeSample` 还能用\n- **依赖更少** — 不再需要 StateTree、Niagara、PropertyBindingUtils 插件和 MaterialEditor、RHI、ImageWrapper、AnimGraph、GameplayTags 模块；导入后的健康检查只剩蓝图编译和通用验证"
       },
       "prerelease": null,
       "displayName": "AssetForge",
-      "description": "用 JSON 配置管理 UMG、蓝图、行为树、状态树、材质、Niagara 等 17 种资产：导入、导出、演练、同步状态、属性差异。在 Agent 面板的 AssetForge 页操作。",
+      "description": "用 JSON 配置管理 UMG 控件蓝图、Actor / 对象蓝图、数据资产、数据表、行为树 6 种资产：导入、导出、演练、同步状态、属性差异。在 Agent 面板的 AssetForge 页操作。",
       "kind": "extension"
     },
     {
@@ -190,5 +187,5 @@
       "kind": "extension"
     }
   ],
-  "updatedAt": "2026-12-07T04:21:53.702Z"
+  "updatedAt": "2026-12-08T02:30:26.248Z"
 }
