@@ -45,10 +45,6 @@ public class AssetForge : ModuleRules
 			"AssetRegistry",
 			// AIModule：行为树的 UBehaviorTree / UBTCompositeNode 都在这里。
 			"AIModule",
-			// AnimGraph：动画蓝图的状态机与图节点（UAnimationStateMachineGraph / UAnimStateNode / UAnimGraphNode_*）都在这里。
-			"AnimGraph",
-			// AnimGraphRuntime：动画图节点持有的运行时节点结构（FAnimNode_StateMachine 等）。
-			"AnimGraphRuntime",
 			// Slate / SlateCore：内容浏览器右键菜单（FMenuBuilder）和完成通知（SNotificationList）。
 			"Slate",
 			"SlateCore",
@@ -56,10 +52,6 @@ public class AssetForge : ModuleRules
 			"EditorSubsystem",
 			// ContentBrowser：内容浏览器资产的右键菜单扩展（FAssetForgeAssetMenu 的注册点）。
 			"ContentBrowser",
-			// Niagara / NiagaraEditor：niagara kind——模板 Emitter 复制与系统层用户参数覆盖
-			// （FNiagaraEditorUtilities::AddEmitterToSystem、UNiagaraSystemFactoryNew 与 UserParameters 系列）。
-			"Niagara",
-			"NiagaraEditor",
 			// DataValidation：资产健康检查的通用路径——对所有资产类型跑编辑器验证器
 			// （错误与警告都要，见 Core/ForgeAssetHealth.cpp）。
 			"DataValidation",
@@ -68,30 +60,9 @@ public class AssetForge : ModuleRules
 			//（margin 轨道与 UWidgetAnimation 本身在 UMG 模块，已在上方）。
 			"MovieScene",
 			"MovieSceneTracks",
-			// GameplayTags：状态树的状态标签与事件（状态树依赖见下面的 bWithStateTree）。
-			"GameplayTags",
 			// Projects：IPluginManager 找插件自己的目录，安装插件自带的示例（Service/ForgeSamples.cpp）。
 			"Projects",
 		});
-
-		// 状态树只在 UE 5.8 上编：它依赖 5.6 才有的 PropertyBindingUtils，5.4 的状态树绑定接口差别太大。
-		// 版本判断按 UEKit 约定写在 Build.cs（Target.Version），C++ 里只认 ASSETFORGE_WITH_STATETREE；
-		// Public 定义，测试模块也按它跳过状态树用例。
-		bool bWithStateTree = Target.Version.MajorVersion > 5 || (Target.Version.MajorVersion == 5 && Target.Version.MinorVersion >= 8);
-		PublicDefinitions.Add("ASSETFORGE_WITH_STATETREE=" + (bWithStateTree ? "1" : "0"));
-		if (bWithStateTree)
-		{
-			// StateTreeModule / StateTreeEditorModule：UStateTree 与 UStateTreeEditorData 在 Runtime 侧；
-			// 编译入口（UStateTreeEditingSubsystem::CompileStateTree）与可绑定描述符枚举在 Editor 侧。
-			// PropertyBindingUtils（+Editor）：绑定路径 / 绑定集合的类型与实现。
-			PrivateDependencyModuleNames.AddRange(new string[]
-			{
-				"StateTreeModule",
-				"StateTreeEditorModule",
-				"PropertyBindingUtils",
-				"PropertyBindingUtilsEditor",
-			});
-		}
 
 		// 本模块按层建子目录（Core/ Registry/ State/ Service/ Settings/ Integration/ Kinds/<Kind>/）。
 		// UBT 不会自动把模块根加进 include 路径——

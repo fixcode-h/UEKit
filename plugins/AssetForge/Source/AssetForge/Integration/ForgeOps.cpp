@@ -163,7 +163,7 @@ namespace
 	}
 
 	// ---- forge.kinds：支持的资产类型；给 kind 回这种配置的 JSON Schema，给 class 回那个类在 props 里能写的属性
-	// （Agent 写配置前先取，少一轮「写错字段被演练拒掉」）。不给参数时只回列表，14 份 schema 一起回会超过返回上限。
+	// （Agent 写配置前先取，少一轮「写错字段被演练拒掉」）。不给参数时只回列表，6 份 schema 一起回会超过返回上限。
 	bool Kinds(const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		const FString KindArg = Str(Args, TEXT("kind"));

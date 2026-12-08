@@ -3,7 +3,7 @@
 // 流程脚本 = v3 脚本的块、条件、表达式、守护、调函数、接口；真实输入 = 真实鼠标和键盘（悬停、长按、拖动、滚轮、下拉框、按键）。
 // 每份都先 call AssetForgeSample/common/打开示例界面（进图、重置界面、切到要测的页），所以单独跑哪一份都行、顺序无关。
 
-export function buildScenarios({ sel, MAP }) {
+export function buildScenarios({ sel }) {
   const OPEN = 'AssetForgeSample/common/打开示例界面' // call 的路径相对场景根；示例用例装在场景根的 AssetForgeSample/ 下
   const ROOT = 'WBP_ForgeSample:.'
   const nav = (page) => sel(`Go_Page_${page}__Nav`)
@@ -31,7 +31,7 @@ export function buildScenarios({ sel, MAP }) {
     kind: 'gametest-scenario',
     schemaVersion: 3,
     name: '打开示例界面（子脚本）',
-    _note: '给其他示例场景 call 的子脚本：进图（PIE 已经在跑这张图就沿用）、等界面出来、把示例界面重置回首页，再点侧栏切到要测的页。返回切完之后顶栏面包屑的文字。',
+    _note: '给其他示例场景 call 的子脚本：开 PIE（已经在跑就沿用）、界面没出来就用控制台命令 AssetForge.Sample 打开、把示例界面重置回首页，再点侧栏切到要测的页。返回切完之后顶栏面包屑的文字。',
     revision: 1,
     tags: ['sample', 'assetforge', 'common'],
     params: {
@@ -40,8 +40,12 @@ export function buildScenarios({ sel, MAP }) {
     },
     vars: { crumb: base.crumb },
     steps: [
-      { id: 'pie', action: 'pie.start', map: MAP },
-      { id: 'waitUi', action: 'wait', until: 'widget', target: '$crumb', note: 'GameMode 进图就把界面加进视口' },
+      { id: 'pie', action: 'pie.ensure', note: '在编辑器当前打开的地图里开 PIE（已经在跑就沿用）；示例不再带测试地图' },
+      {
+        id: 'openUi', action: 'if', cond: { obj: { class: 'WBP_ForgeSample' }, prop: '@:exists', op: 'is', value: false },
+        then: [{ id: 'sampleCmd', action: 'console', command: 'AssetForge.Sample', note: '界面还没出来时用控制台命令加进视口（命令是开关，界面已经在就不敲）' }],
+      },
+      { id: 'waitUi', action: 'wait', until: 'widget', target: '$crumb', note: '等界面出来' },
       { id: 'reset', action: 'widget.call', target: ROOT, function: 'ResetScreen', note: '回首页、关弹窗、清计数和领取记录：上一份场景留下的状态不影响这一份' },
       { id: 'goPage', action: 'if', cond: { expr: "$nav != ''" }, then: [{ id: 'clickNav', action: 'click', target: '$nav' }] },
       { id: 'atPage', action: 'assert', target: '$crumb', text: '$title' },
@@ -52,7 +56,7 @@ export function buildScenarios({ sel, MAP }) {
   // ---- 冒烟：跳页、弹窗、返回 ----
   const smoke = scenario(
     'AssetForge 示例界面：跳页、弹窗、返回',
-    '配套 AssetForge 示例测试界面（先在 AssetForge 页导入 Test/umg/WBP_ForgeSample.json，会连带导入 pages/ 下的子页面；再导入 map/）。每页一段 group、参数和变量、表达式断言、loop until 连按返回、块里的守护。',
+    '配套 AssetForge 示例测试界面（先在 AssetForge 页导入 Test/umg/WBP_ForgeSample.json，会连带导入 pages/ 下的子页面）。每页一段 group、参数和变量、表达式断言、loop until 连按返回、块里的守护。',
     ['smoke'],
     {
       revision: 3,
@@ -432,7 +436,7 @@ export function buildScenarios({ sel, MAP }) {
               id: 'exprs', action: 'assert',
               cond: {
                 all: [
-                  { expr: "contains($mapName, 'Map_ForgeSample')" },
+                  { expr: "$mapName != ''" },
                   { expr: '$fps > 0' },
                   { expr: "format('{0}-{1}', upper('ab'), len([1, 2, 3])) == 'AB-3'" },
                   { expr: "join(split('a,b,c', ','), '|') == 'a|b|c' and trim('  x ') == 'x'" },

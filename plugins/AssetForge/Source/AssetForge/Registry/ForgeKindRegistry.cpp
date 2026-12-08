@@ -3,39 +3,20 @@
 #include "Registry/ForgeKindRegistry.h"
 
 #include "Kinds/Actor/ActorBlueprintForge.h"
-#include "Kinds/Anim/AnimBlueprintForge.h"
-#include "Kinds/Anim/AnimSequenceForge.h"
 #include "Kinds/BehaviorTree/BehaviorTreeForge.h"
 #include "Kinds/Data/DataAssetForge.h"
-#include "Kinds/Map/MapForge.h"
-#include "Kinds/Niagara/NiagaraForge.h"
 #include "Kinds/Object/ObjectBlueprintForge.h"
-#include "Kinds/Physics/PhysicsAssetForge.h"
-#include "Kinds/SkeletalMesh/SkeletalMeshForge.h"
-#include "Kinds/Skeleton/SkeletonForge.h"
-#if ASSETFORGE_WITH_STATETREE
-#include "Kinds/StateTree/StateTreeForge.h"
-#endif
 #include "Kinds/Table/DataTableForge.h"
 #include "Kinds/Umg/UmgForge.h"
 
 #include "Animation/AnimBlueprint.h"
-#include "Animation/AnimSequenceBase.h"
-#include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetData.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/PackageName.h"
-#include "NiagaraSystem.h"
-#include "PhysicsEngine/PhysicsAsset.h"
-#if ASSETFORGE_WITH_STATETREE
-#include "StateTree.h"
-#endif
 #include "UObject/SoftObjectPath.h"
 #include "WidgetBlueprint.h"
 
@@ -53,16 +34,6 @@ namespace
 		return Support;
 	}
 
-	/** 纳管型：只写配置声明的属性，其余保留原值。 */
-	FForgeDiffSupport DiffApplyDeclared()
-	{
-		FForgeDiffSupport Support;
-		Support.bSupported = true;
-		Support.Source = EForgeDiffObjectSource::AssetItself;
-		Support.bResetBeforeApply = false;
-		return Support;
-	}
-
 	FForgeDiffSupport DiffUnsupported(const TCHAR* InReason)
 	{
 		FForgeDiffSupport Support;
@@ -70,14 +41,39 @@ namespace
 		return Support;
 	}
 
-	bool IsActorNativeParent(const UClass* /*InAssetClass*/, const UClass* InNativeParent)
+	/**
+	 * 动画蓝图也是 UBlueprint：1.7.0 去掉 anim kind 以后，不拦它就会按继承深度落到 Actor / 对象蓝图，
+	 * 导出出来的是一份不完整、导回去会弄坏资产的配置。
+	 */
+	bool IsPlainBlueprint(const UClass* InAssetClass)
 	{
-		return InNativeParent != nullptr && InNativeParent->IsChildOf(AActor::StaticClass());
+		return InAssetClass == nullptr || !InAssetClass->IsChildOf(UAnimBlueprint::StaticClass());
+	}
+
+	bool IsActorNativeParent(const UClass* InAssetClass, const UClass* InNativeParent)
+	{
+		return IsPlainBlueprint(InAssetClass) && InNativeParent != nullptr && InNativeParent->IsChildOf(AActor::StaticClass());
 	}
 
 	bool IsNonActorNativeParent(const UClass* InAssetClass, const UClass* InNativeParent)
 	{
-		return !IsActorNativeParent(InAssetClass, InNativeParent);
+		return IsPlainBlueprint(InAssetClass) && !(InNativeParent != nullptr && InNativeParent->IsChildOf(AActor::StaticClass()));
+	}
+
+	/**
+	 * 状态树（UStateTree）是 UDataAsset 的子类：1.7.0 去掉 state-tree kind 以后不拦它就会被当成数据资产，
+	 * 按属性重置导入会清掉状态和绑定。按类名认，不为这一个判断依赖 StateTree 模块。
+	 */
+	bool IsPlainDataAsset(const UClass* InAssetClass, const UClass* /*InNativeParent*/)
+	{
+		for (const UClass* Class = InAssetClass; Class != nullptr; Class = Class->GetSuperClass())
+		{
+			if (Class->GetFName() == FName(TEXT("StateTree")))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -119,7 +115,7 @@ namespace
 				DiffUnsupported(TEXT("控件节点能映射到 UWidget，但需要先选定「比哪个控件」——逐节点差异是后续工作。")));
 
 			Add(DataAssetForge::Kind, TEXT("数据资产"), TEXT("data"),
-				[]() -> UClass* { return UDataAsset::StaticClass(); }, nullptr,
+				[]() -> UClass* { return UDataAsset::StaticClass(); }, &IsPlainDataAsset,
 				&DataAssetForge::ImportDocument, &DataAssetForge::ExportAsset,
 				DiffResetThenApply(EForgeDiffObjectSource::AssetItself));
 
@@ -138,43 +134,6 @@ namespace
 				&BehaviorTreeForge::ImportDocument, &BehaviorTreeForge::ExportAsset,
 				DiffUnsupported(TEXT("行为树节点能映射到 UBTNode，同样需要先选定「比哪个节点」——逐节点差异是后续工作。")));
 
-#if ASSETFORGE_WITH_STATETREE // 5.4 上不编状态树，这一类不注册
-			Add(StateTreeForge::Kind, TEXT("状态树"), TEXT("state-tree"),
-				[]() -> UClass* { return UStateTree::StaticClass(); }, nullptr,
-				&StateTreeForge::ImportDocument, &StateTreeForge::ExportAsset,
-				DiffUnsupported(TEXT("状态与节点是层级对象，同样需要先选定「比哪个状态/节点」——逐节点差异是后续工作。")));
-#endif
-
-			Add(AnimBlueprintForge::Kind, TEXT("动画蓝图"), TEXT("anim"),
-				[]() -> UClass* { return UAnimBlueprint::StaticClass(); }, nullptr,
-				&AnimBlueprintForge::ImportDocument, &AnimBlueprintForge::ExportAsset,
-				DiffUnsupported(TEXT("动画蓝图的状态机是图数据、序列播放器的属性住在 FAnimNode_SequencePlayer（结构体），都不是反射属性。")));
-
-			Add(AnimSequenceForge::Kind, TEXT("动画序列（含蒙太奇）"), TEXT("anim-seq"),
-				[]() -> UClass* { return UAnimSequenceBase::StaticClass(); }, nullptr,
-				&AnimSequenceForge::ImportDocument, &AnimSequenceForge::ExportAsset,
-				DiffApplyDeclared());
-
-			Add(PhysicsAssetForge::Kind, TEXT("物理资产"), TEXT("physics-asset"),
-				[]() -> UClass* { return UPhysicsAsset::StaticClass(); }, nullptr,
-				&PhysicsAssetForge::ImportDocument, &PhysicsAssetForge::ExportAsset,
-				DiffApplyDeclared());
-
-			Add(SkeletonForge::Kind, TEXT("骨骼"), TEXT("skeleton"),
-				[]() -> UClass* { return USkeleton::StaticClass(); }, nullptr,
-				&SkeletonForge::ImportDocument, &SkeletonForge::ExportAsset,
-				DiffApplyDeclared());
-
-			Add(SkeletalMeshForge::Kind, TEXT("骨骼网格体"), TEXT("skeletal-mesh"),
-				[]() -> UClass* { return USkeletalMesh::StaticClass(); }, nullptr,
-				&SkeletalMeshForge::ImportDocument, &SkeletalMeshForge::ExportAsset,
-				DiffApplyDeclared());
-
-			Add(MapForge::Kind, TEXT("地图（世界设置）"), TEXT("map"),
-				[]() -> UClass* { return UWorld::StaticClass(); }, nullptr,
-				&MapForge::ImportDocument, &MapForge::ExportAsset,
-				DiffResetThenApply(EForgeDiffObjectSource::WorldSettings));
-
 			{
 				FForgeDiffSupport ObjectDiff = DiffResetThenApply(EForgeDiffObjectSource::GeneratedClassDefaultObject);
 				ObjectDiff.bUseParentStruct = true;
@@ -183,11 +142,6 @@ namespace
 					&ObjectBlueprintForge::ImportDocument, &ObjectBlueprintForge::ExportAsset,
 					MoveTemp(ObjectDiff));
 			}
-
-			Add(NiagaraForge::Kind, TEXT("Niagara 系统"), TEXT("niagara"),
-				[]() -> UClass* { return UNiagaraSystem::StaticClass(); }, nullptr,
-				&NiagaraForge::ImportDocument, &NiagaraForge::ExportAsset,
-				DiffUnsupported(TEXT("Niagara 的参数值住在 FNiagaraParameterStore，不是反射属性；发射器句柄也是结构体。")));
 
 			return Out;
 		}();

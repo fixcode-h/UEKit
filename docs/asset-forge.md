@@ -1,10 +1,12 @@
 # AssetForge
 
-用 JSON 配置管理 UE 资产：配置是唯一真源，导入把配置写成资产，导出把资产写回配置。支持 UE 5.4 和 5.8（以 5.4 为基准，版本差异收在 `AssetForgeCompat.h`）；状态树（`state-tree`）依赖 5.6 才有的 PropertyBindingUtils，只在 5.8 上编，5.4 上没有这一类。要 UELink 2.4.0 起（之前的版本在 5.4 上编不过）。界面在 Agent 面板 UE 页的「AssetForge」页，Agent 通过面板的 `ue_forge` 工具用同一套操作。
+用 JSON 配置管理 UE 资产：配置是唯一真源，导入把配置写成资产，导出把资产写回配置。支持 UE 5.4 和 5.8（以 5.4 为基准，版本差异收在 `AssetForgeCompat.h`）。要 UELink 2.4.0 起（之前的版本在 5.4 上编不过）。界面在 Agent 面板 UE 页的「AssetForge」页，Agent 通过面板的 `ue_forge` 工具用同一套操作。
 
 ## 支持的资产
 
-14 种 kind，登记在 `Source/AssetForge/Registry/ForgeKindRegistry.cpp`（全插件唯一知道「有哪些资产类型」的地方）：UMG 控件蓝图、Actor 蓝图、对象蓝图、动画蓝图、动画序列（含蒙太奇）、行为树、状态树、数据资产、数据表、Niagara 系统、地图（世界设置）、骨骼、骨骼网格体、物理资产。`forge.kinds` 返回实际列表。
+6 种 kind，登记在 `Source/AssetForge/Registry/ForgeKindRegistry.cpp`（全插件唯一知道「有哪些资产类型」的地方）：UMG 控件蓝图、Actor 蓝图、对象蓝图、行为树、数据资产、数据表。`forge.kinds` 返回实际列表。
+
+1.7.0 去掉了材质、字体、纹理、动画序列、动画蓝图、状态树、Niagara、地图、骨骼、骨骼网格体、物理资产（用户 2026-12-08 定）：这些资产直接在 UE 编辑器里改。旧配置导入时报错说明已去掉；动画蓝图、状态树不再被认成 Actor / 对象蓝图、数据资产。
 
 加一种资产：在登记表里加一行（kind 名、中文名、配置子目录、资产类、导入 / 导出函数、属性差异支持），其他地方都只读这张表。
 
@@ -13,7 +15,7 @@
 - 配置根默认跟着项目的文档根：用 Agent 面板算好的项目文档根（面板写在 `Saved/AgentPanel/docs-root.txt`，P4 / SVN 项目是各分支共用的 `ProjectDoc/docs`，见 [protocol.md](protocol.md) 第 6 节）下的 `AssetForge`；没有面板时项目外层同级有 `ProjectDoc/docs` 就是 `ProjectDoc/docs/AssetForge`，否则是项目里的 `docs/AssetForge`。要换就在项目设置 → 插件 → Asset Forge 里指定（相对项目根，`../` 可以指到项目外，也接受绝对路径），各 kind 在子目录里（`umg/`、`data/`……），路径和资产路径对应：`/Game/UI/WBP_HUD` ↔ `umg/UI/WBP_HUD.json`。
 - 文件格式：`{ "kind", "schemaVersion": 1, "revision", "asset", "parent"?, "root": { "class", "name", "props", "slot"?, "children"? } }`，属性名用 UE 属性名原样。允许 `//` 注释。
 - **子界面（`ref`）**：UMG 配置里某个节点写 `"ref": "相对路径.json"`（不写 `class`）表示这个位置放另一份 UMG 配置生成的子 WBP，类名由被引用配置的 `asset` 推出（`<asset>.<资产名>_C`），一个页面太大时按块拆成几份。路径先按引用它的配置所在目录找，找不到再按项目根、配置根找；引用成环报错。**导入父配置时先导入它引用的子配置**（批量导入按依赖排序，子界面在前，深度优先、去重），父界面生成时子界面的类已经在了；演练时子界面还没导入只给警告（演练看不到子界面里的控件），真导入时子界面导入失败就报错停下。
-- **按段排列**（1.6.0 起）：一个资源一个 JSON，顶层字段就是「段」，按固定顺序：头（`$schema`、`//`、`kind`、`schemaVersion`、`revision`、`asset`、`parent`，以及 `skeleton`、`blackboard` 这类小字段）→ `styles` → `root` → 各 kind 登记的大段（UMG 的 `animations`；状态树的 `parameters`、`evaluators`、`globalTasks`、`bindings`）。手写顺序不对也能读；导出到配置时按这个顺序重排顶层字段（字段内容不动），和磁盘上内容相同的文件不重写（不动修改时间，P4 不用签出）。每种 kind 的段登记在 `Registry/ForgeKindSchema.cpp` 的形状里（`Sections`），`forge.kinds kind=` 的 schema 在 `x-forge.sections` 列出 `[{name, description}]`；`forge.describe section=<段名>` 只读一段（头段叫 `header`）。
+- **按段排列**（1.6.0 起）：一个资源一个 JSON，顶层字段就是「段」，按固定顺序：头（`$schema`、`//`、`kind`、`schemaVersion`、`revision`、`asset`、`parent`，以及 `blackboard` 这类小字段）→ `styles` → `root` → 各 kind 登记的大段（UMG 的 `animations`）。手写顺序不对也能读；导出到配置时按这个顺序重排顶层字段（字段内容不动），和磁盘上内容相同的文件不重写（不动修改时间，P4 不用签出）。每种 kind 的段登记在 `Registry/ForgeKindSchema.cpp` 的形状里（`Sections`），`forge.kinds kind=` 的 schema 在 `x-forge.sections` 列出 `[{name, description}]`；`forge.describe section=<段名>` 只读一段（头段叫 `header`）。
 - **关键帧简写**（1.6.0 起）：UMG 动画的 `keys` 里 `[时间, 值]` 或 `[时间, 值, "cubic|linear|constant"]` 等价于 `{ "time", "value", "interp" }`，两种可以混写；导出一律写简写（插值是缺省的 cubic 时只写两项）。
 - **样式复用**（1.6.0 起）：顶层 `styles: { "NavButton": { "props": {…}, "slot": {…} } }` 定义命名样式，节点写 `"style": "NavButton"` 或 `["Base", "NavButton"]`（后面的覆盖前面的）引用，节点自己写的 `props` / `slot` 再覆盖样式。合并时对象按字段递归（`"Padding": { "Left": 8 }` 只改左边，其余取样式），数组和标量整个覆盖，字段名按导入的规则认（`bIsEnabled` 和 `IsEnabled` 是同一个）。样式在文档解析阶段展开，对所有 kind 都生效（props / slot 是通用的节点字段），后面的演练、差异、导入看到的都是展开后的。样式里只能写 `props`、`slot`；引用不存在的样式名报错，路径指到节点的 `style`。导出不反推样式，但保留原配置里手写的：`styles` 原样写回，节点按 name 认回原来的 `style` 引用，和样式相同的属性不再重复写。注意：资产里某个属性回到了默认值（导出时省掉），而样式里写了它，重新导入时还是样式的值。
 - **include**（1.6.0 起）：某一段或某个子节点可以放进片段文件，导入时原样展开，还是同一个资产（和生成子 WBP 的 `ref` 不同）。
@@ -80,7 +82,7 @@
 插件目录的 `docs/AssetForge/Test/` 带一套多页面 UMG 界面（给 GameTest 录制练手），编辑器启动时 `Service/ForgeSamples.cpp` 把它装进配置根的 `Test/`，其中 `_GameTest/` 的场景另装进 GameTest 场景根的 `AssetForgeSample/`（项目开了 GameTest 才装）。只补缺的、只更新上次装进去以后没被改过的，装过的文件哈希记在 `Saved/AssetForge/samples.json`，删掉的不再装回来；项目设置「安装示例测试界面」可关。
 
 - 界面 `umg/WBP_ForgeSample.json` 只有外壳（侧栏、顶栏、弹窗），每一页是 `umg/pages/WBP_ForgeSample_<页>.json` 的子 WBP（1.5.0 起，用 `ref` 引用，导入父界面会连带导入）。父类按名字在父界面和所有子界面里找控件，所以控件名在整套界面里不能重名（生成脚本会查）。
-- 界面 `umg/WBP_ForgeSample.json` 的父类 `ForgeSampleScreen`、地图 `map/Map_ForgeSample.json` 的 GameMode `ForgeSampleGameMode` 都在测试模块 `AssetForgeTests/Sample/`（UncookedOnly，只在编辑器和 PIE 里有），所以示例资产不能打进包。
+- 界面 `umg/WBP_ForgeSample.json` 的父类 `ForgeSampleScreen`、GameMode `ForgeSampleGameMode`（想进图就显示界面时手动设给地图；1.7.0 起示例不带地图，场景在当前地图里 PIE 后用控制台命令 `AssetForge.Sample` 打开界面）都在测试模块 `AssetForgeTests/Sample/`（UncookedOnly，只在编辑器和 PIE 里有），所以示例资产不能打进包。
 - 跳页按控件名约定（`Go_`、`Back`、`Open_` / `Close_`、`Pick_`、`Submit_`，`__` 后缀只为不重名），细节见 `docs/AssetForge/Test/README.md`。
 - 配置由仓库根的 `docs/asset-forge-sample/gen.mjs` 生成（控件名和场景里的选择器路径一起算），改界面改脚本再生成：页面在 `ui-pages.mjs`、`ui-new-pages.mjs`，积木在 `ui-kit.mjs`，场景在 `scenarios.mjs`。生成后把 `_GameTest/` 整个目录拷到面板插件 `agent-plugins` 的 `ue/server/uekit/fixtures/forge-sample/`，跑那边的 `gt-samples.test.ts` 做离线校验。
 - 「控件」页（1.5.0 起）每种能操作的控件各一个：普通 / 禁用到可用 / 长按 / 悬停按钮、单行和多行输入框、滑条和进度条、微调框、下拉框、复选框、单选按钮组、按键选择器、长滚动框、切换器、菜单锚点（菜单内容是 C++ 界面 `ForgeSampleMenu`）。「流程」页给脚本当靶子：计数、领取（点过变「已领取」）、延时出现、显示切换、定时弹出的公告。名字约定见 `docs/AssetForge/Test/README.md`，实现在 `Sample/ForgeSampleFlow.cpp`。

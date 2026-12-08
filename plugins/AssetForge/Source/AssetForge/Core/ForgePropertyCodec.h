@@ -68,7 +68,7 @@ namespace ForgePropertyCodec
 	 *
 	 * 0.6f 直转 double 是 0.6000000238418579——写进配置就是噪声，与手写的 0.6 判不相等，
 	 * 每次导入都误报差异。反射属性的导出已内置这层归一（走 `ShortenFloatFields`）；
-	 * **直接手写 JSON 的处理器**（如 Niagara 的可写参数导出）要对每个 float 值调用它。
+	 * **直接手写 JSON 的处理器**要对每个 float 值调用它。
 	 */
 	ASSETFORGE_API TSharedPtr<FJsonValue> ShortenFloatValue(float InValue);
 
@@ -98,9 +98,8 @@ namespace ForgePropertyCodec
 	/**
 	 * 把与 CDO 不同的可编辑属性写进 OutJson。
 	 *
-	 * `InExcludedPropertyNames` 是 kind 级的排除名单（如 `UFont::CompositeFont`——它由
-	 * 配置的 children 表达，且结构内部含 FName，走 JSON 通道只会每次导出产生一条"无法转换"
-	 * 的警告）。排除项不导出、不产生诊断；导入侧仍由各 kind 自己明确拒绝。
+	 * `InExcludedPropertyNames` 是 kind 级的排除名单（这个 kind 用配置里别的字段表达的属性，
+	 * 放进 props 等于给同一份数据开第二个来源）。排除项不导出、不产生诊断；导入侧仍由各 kind 自己明确拒绝。
 	 */
 	ASSETFORGE_API void ExportDeltaProperties(const UObject* InObject, TSharedPtr<FJsonObject>& OutJson, TArray<FForgeDiagnostic>& OutDiagnostics, const FString& InFieldPath, const TArray<FName>* InExcludedPropertyNames = nullptr);
 

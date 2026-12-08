@@ -746,7 +746,7 @@
           "cond": {
             "all": [
               {
-                "expr": "contains($mapName, 'Map_ForgeSample')"
+                "expr": "$mapName != ''"
               },
               {
                 "expr": "$fps > 0"

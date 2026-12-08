@@ -30,7 +30,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindSchemaTest, "AssetForge.Schema",
 
 	TEST_METHOD(没有子节点的kind禁止children)
 	{
-		const TSharedPtr<FJsonObject> Schema = ForgeKindSchema::Build(TEXT("map"));
+		const TSharedPtr<FJsonObject> Schema = ForgeKindSchema::Build(TEXT("data-asset"));
 		ASSERT_THAT(IsTrue(Schema.IsValid()));
 		const TSharedPtr<FJsonObject> Root = Schema->GetObjectField(TEXT("$defs"))->GetObjectField(TEXT("root"));
 		const TSharedPtr<FJsonObject> Children = Root->GetObjectField(TEXT("properties"))->GetObjectField(TEXT("children"));

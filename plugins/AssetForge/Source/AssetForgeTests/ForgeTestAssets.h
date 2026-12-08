@@ -8,15 +8,11 @@
 /**
  * 需要「真实资产」的用例用的资产路径：都放在 `/Game/AssetForgeTest/` 下。
  *
- * 插件不带项目资产（骨骼、动画这些只能由项目提供），所以这些用例在资产不存在时跳过，
+ * 插件不带项目资产（这些只能由项目提供），所以这些用例在资产不存在时跳过，
  * 不算失败。想跑它们就在项目里放一份同名资产（任意内容，类型对上即可）。
  */
 namespace ForgeTestAssets
 {
-	inline const TCHAR* const Skeleton = TEXT("/Game/AssetForgeTest/SKEL_ForgeTest");
-	inline const TCHAR* const SkeletalMesh = TEXT("/Game/AssetForgeTest/SK_ForgeTest");
-	inline const TCHAR* const PhysicsAsset = TEXT("/Game/AssetForgeTest/SK_ForgeTest_PhysicsAsset");
-	inline const TCHAR* const AnimSequence = TEXT("/Game/AssetForgeTest/A_ForgeTest_Idle");
 	inline const TCHAR* const DataAsset = TEXT("/Game/AssetForgeTest/DA_ForgeTest");
 }
 

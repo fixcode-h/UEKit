@@ -2,8 +2,8 @@
   "kind": "gametest-scenario",
   "schemaVersion": 5,
   "name": "打开示例界面（子脚本）",
-  "_note": "给其他示例场景 call 的子脚本：进图（PIE 已经在跑这张图就沿用）、等界面出来、把示例界面重置回首页，再点侧栏切到要测的页。返回切完之后顶栏面包屑的文字。",
-  "revision": 1,
+  "_note": "给其他示例场景 call 的子脚本：开 PIE（已经在跑就沿用）、界面没出来就用控制台命令 AssetForge.Sample 打开、把示例界面重置回首页，再点侧栏切到要测的页。返回切完之后顶栏面包屑的文字。",
+  "revision": 2,
   "tags": [
     "sample",
     "assetforge",
@@ -24,14 +24,34 @@
   "steps": [
     {
       "id": "pie",
-      "action": "pie.start",
-      "map": "/Game/AgentTest/AssetForge/Map_ForgeSample"
+      "action": "pie.ensure",
+      "note": "在编辑器当前打开的地图里开 PIE（已经在跑就沿用）；示例不再带测试地图"
+    },
+    {
+      "id": "openUi",
+      "action": "if",
+      "cond": {
+        "obj": {
+          "class": "WBP_ForgeSample"
+        },
+        "prop": "@:exists",
+        "op": "is",
+        "value": false
+      },
+      "then": [
+        {
+          "id": "sampleCmd",
+          "action": "console",
+          "command": "AssetForge.Sample",
+          "note": "界面还没出来时用控制台命令加进视口（命令是开关，界面已经在就不敲）"
+        }
+      ]
     },
     {
       "id": "waitUi",
       "action": "wait",
       "until": "cond",
-      "note": "GameMode 进图就把界面加进视口",
+      "note": "等界面出来",
       "cond": {
         "obj": {
           "class": "WBP_ForgeSample"

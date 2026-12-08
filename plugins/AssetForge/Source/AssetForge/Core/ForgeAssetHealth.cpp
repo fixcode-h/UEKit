@@ -49,7 +49,7 @@ namespace
 
 	/**
 	 * 通用验证：编辑器验证框架（DataValidation）对**所有资产类型**跑注册的验证器——
-	 * 蓝图/Niagara/数据资产各有自己的规则，比"按类型硬编码检查"覆盖得全。
+	 * 蓝图、数据资产各有自己的规则，比"按类型硬编码检查"覆盖得全。
 	 * 错误与警告都收进报告（需求侧 2026-09-15：警告也要暴露）。
 	 */
 	void CheckValidation(UObject* InAsset, TArray<FForgeDiagnostic>& OutDiagnostics)

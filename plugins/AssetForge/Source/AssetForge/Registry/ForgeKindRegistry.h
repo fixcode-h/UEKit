@@ -57,7 +57,7 @@ namespace ForgeKindRegistry
 
 		/**
 		 * 应用配置前是否先把副本重置到默认——**必须与真实导入一致**
-		 * （`data-asset` / `map` 先重置；`skeletal-mesh` 等纳管型只写声明的属性）。
+		 * （`data-asset` 先重置）。
 		 */
 		bool bResetBeforeApply = false;
 
@@ -105,7 +105,7 @@ namespace ForgeKindRegistry
 	 * 资产类（+ 蓝图的原生父类）→ kind；空 = 不支持。
 	 *
 	 * 在所有资产类匹配的项里取**继承层级最深**者，再过细分判定——
-	 * 不再依赖手写 IsA 链的顺序（`UWidgetBlueprint` 是 `UBlueprint`、`UStateTree` 是 `UDataAsset`，
+	 * 不再依赖手写 IsA 链的顺序（`UWidgetBlueprint` 是 `UBlueprint`，
 	 * 深度天然把它们排在前面）。
 	 */
 	ASSETFORGE_API FString ClassifyAssetClass(const UClass* InAssetClass, const UClass* InNativeParent = nullptr);

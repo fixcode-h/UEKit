@@ -13,9 +13,6 @@
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
-#if ASSETFORGE_WITH_STATETREE
-#include "StateTree.h"
-#endif
 
 #if WITH_AUTOMATION_WORKER
 
@@ -45,17 +42,13 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 
 	TEST_METHOD(资产类判定取最具体的kind)
 	{
-#if ASSETFORGE_WITH_STATETREE
-		// UStateTree 是 UDataAsset 的子类：旧实现靠 IsA 链顺序保证，现在靠继承深度。
-		ASSERT_THAT(AreEqual(FString(TEXT("state-tree")), ForgeKindRegistry::ClassifyAssetClass(UStateTree::StaticClass()),
-			TEXT("状态树不能被判成 data-asset")));
-#endif
 		ASSERT_THAT(AreEqual(FString(TEXT("data-asset")), ForgeKindRegistry::ClassifyAssetClass(UPrimaryDataAsset::StaticClass()),
 			TEXT("UDataAsset 的普通子类是 data-asset")));
-		// UAnimBlueprint 也是 UBlueprint。
-		ASSERT_THAT(AreEqual(FString(TEXT("anim-blueprint")),
-			ForgeKindRegistry::ClassifyAssetClass(UAnimBlueprint::StaticClass(), AActor::StaticClass()),
+		// UAnimBlueprint 也是 UBlueprint：1.7.0 去掉 anim kind 后不能落到 Actor / 对象蓝图。
+		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(UAnimBlueprint::StaticClass(), AActor::StaticClass()).IsEmpty(),
 			TEXT("动画蓝图不能被判成 actor-blueprint")));
+		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(UAnimBlueprint::StaticClass(), UObject::StaticClass()).IsEmpty(),
+			TEXT("动画蓝图不能被判成 object-blueprint")));
 	}
 
 	TEST_METHOD(蓝图按原生父类分流)
@@ -93,25 +86,17 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 		ASSERT_THAT(IsFalse(ForgeKindRegistry::IsSupportedKind(TEXT("some-future-kind")), TEXT("未登记的 kind 不算支持")));
 	}
 
-	/** 属性差异视图：支持的 7 种 kind 必须给出「能」与正确的对象来源。 */
+	/** 属性差异视图：支持的 2 种 kind 必须给出「能」与正确的对象来源。 */
 	TEST_METHOD(单对象kind支持属性差异)
 	{
 		using ForgeKindRegistry::EForgeDiffObjectSource;
 
-		const TArray<FString> AssetItselfKinds = {
-			TEXT("data-asset"), TEXT("skeletal-mesh"),
-			TEXT("skeleton"), TEXT("physics-asset"), TEXT("anim-sequence"),
-		};
-
-		for (const FString& Kind : AssetItselfKinds)
-		{
-			const ForgeKindRegistry::FForgeDiffSupport Support =
-				ForgeKindRegistry::GetPropertyDiffSupport(Kind);
-			ASSERT_THAT(IsTrue(Support.bSupported, FString::Printf(TEXT("%s 应支持属性差异"), *Kind)));
-			ASSERT_THAT(IsTrue(
-				Support.Source == EForgeDiffObjectSource::AssetItself,
-				FString::Printf(TEXT("%s 的对象来源应是资产自身"), *Kind)));
-		}
+		const ForgeKindRegistry::FForgeDiffSupport DataAsset =
+			ForgeKindRegistry::GetPropertyDiffSupport(TEXT("data-asset"));
+		ASSERT_THAT(IsTrue(DataAsset.bSupported, TEXT("data-asset 应支持属性差异")));
+		ASSERT_THAT(IsTrue(
+			DataAsset.Source == EForgeDiffObjectSource::AssetItself,
+			TEXT("data-asset 的对象来源应是资产自身")));
 
 		// 蓝图比的是生成类 CDO，不是 UBlueprint 自己。
 		const ForgeKindRegistry::FForgeDiffSupport ObjectBp =
@@ -120,50 +105,20 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 		ASSERT_THAT(IsTrue(
 			ObjectBp.Source == EForgeDiffObjectSource::GeneratedClassDefaultObject,
 			TEXT("object-blueprint 要比生成类 CDO")));
-
-		// 地图比的是 AWorldSettings，不是 UWorld。
-		const ForgeKindRegistry::FForgeDiffSupport Map =
-			ForgeKindRegistry::GetPropertyDiffSupport(TEXT("map"));
-		ASSERT_THAT(IsTrue(Map.bSupported, TEXT("map 应支持")));
-		ASSERT_THAT(IsTrue(
-			Map.Source == EForgeDiffObjectSource::WorldSettings,
-			TEXT("map 要比 WorldSettings")));
 	}
 
 	/**
 	 * 配方标志必须与真实导入代码一致——这是本视图唯一可能"看起来对、其实不对"的地方。
 	 *
-	 * 两边分组的依据是各自 kind 实现里有没有 `ResetToDefaults`：
-	 * `data-asset` / `map` 有（配置没写的属性回默认）；
-	 * `skeletal-mesh` / `skeleton` / `physics-asset` / `anim-sequence` 没有（只写配置声明的）。
+	 * 依据是 kind 实现里有没有 `ResetToDefaults`：`data-asset` 有（配置没写的属性回默认）。
 	 * 改了任一侧的导入代码，这条用例应当失败——它守的就是"面板显示的是导入后的样子"。
 	 */
 	TEST_METHOD(应用配方与真实导入一致)
 	{
-		const TArray<FString> ResetKinds = { TEXT("data-asset"), TEXT("map") };
-		for (const FString& Kind : ResetKinds)
-		{
-			const ForgeKindRegistry::FForgeDiffSupport Support =
-				ForgeKindRegistry::GetPropertyDiffSupport(Kind);
-			ASSERT_THAT(IsTrue(
-				Support.bResetBeforeApply,
-				FString::Printf(TEXT("%s 的导入会 ResetToDefaults，配方必须一致"), *Kind)));
-			ASSERT_THAT(IsFalse(
-				Support.bUseParentStruct,
-				FString::Printf(TEXT("%s 用对象自己的类编解码"), *Kind)));
-		}
-
-		const TArray<FString> NoResetKinds = {
-			TEXT("skeletal-mesh"), TEXT("skeleton"), TEXT("physics-asset"), TEXT("anim-sequence"),
-		};
-		for (const FString& Kind : NoResetKinds)
-		{
-			const ForgeKindRegistry::FForgeDiffSupport Support =
-				ForgeKindRegistry::GetPropertyDiffSupport(Kind);
-			ASSERT_THAT(IsFalse(
-				Support.bResetBeforeApply,
-				FString::Printf(TEXT("%s 的导入不重置，配方必须一致"), *Kind)));
-		}
+		const ForgeKindRegistry::FForgeDiffSupport DataAsset =
+			ForgeKindRegistry::GetPropertyDiffSupport(TEXT("data-asset"));
+		ASSERT_THAT(IsTrue(DataAsset.bResetBeforeApply, TEXT("data-asset 的导入会 ResetToDefaults，配方必须一致")));
+		ASSERT_THAT(IsFalse(DataAsset.bUseParentStruct, TEXT("data-asset 用对象自己的类编解码")));
 
 		// 蓝图是唯一的父类基准：配置写的是相对父类的增量。
 		const ForgeKindRegistry::FForgeDiffSupport ObjectBp =
@@ -173,7 +128,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	}
 
 	/**
-	 * 不支持的 7 种必须给出非空理由。
+	 * 不支持的 4 种必须给出非空理由。
 	 *
 	 * 理由不能是"暂不支持"这种空话——它是结构性事实（值不是 UObject / 需要先选节点）。
 	 * 这条断言同时防止未来有人把不支持的分支写成只返回 false 而不给说明。
@@ -181,11 +136,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	TEST_METHOD(不支持的kind必须给出结构性理由)
 	{
 		const TArray<FString> UnsupportedKinds = {
-			TEXT("data-table"), TEXT("anim-blueprint"), TEXT("niagara"),
-			TEXT("umg-widget"), TEXT("actor-blueprint"), TEXT("behavior-tree"),
-#if ASSETFORGE_WITH_STATETREE
-			TEXT("state-tree"),
-#endif
+			TEXT("data-table"), TEXT("umg-widget"), TEXT("actor-blueprint"), TEXT("behavior-tree"),
 		};
 
 		for (const FString& Kind : UnsupportedKinds)
@@ -218,8 +169,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	TEST_METHOD(支持范围覆盖管道登记的全部kind)
 	{
 		const TArray<FString> AllKinds = ForgeKindRegistry::GetSupportedKinds();
-		// 状态树只在 UE 5.8 上登记（ASSETFORGE_WITH_STATETREE），5.4 上少这一种
-		ASSERT_THAT(AreEqual(13 + ASSETFORGE_WITH_STATETREE, AllKinds.Num(), TEXT("登记表当前有 14 种 kind（5.4 上 13 种，没有状态树；材质、字体、纹理 1.7.0 去掉）；新增时同步本断言并为它填好 DiffSupport")));
+		ASSERT_THAT(AreEqual(6, AllKinds.Num(), TEXT("登记表当前有 6 种 kind（1.7.0 去掉了材质、字体、纹理、动画序列、动画蓝图、地图、骨骼、骨骼网格体、物理资产、Niagara、状态树）；新增时同步本断言并为它填好 DiffSupport")));
 
 		int32 Supported = 0;
 		for (const FString& Kind : AllKinds)
@@ -237,7 +187,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 			}
 		}
 
-		ASSERT_THAT(AreEqual(7, Supported, TEXT("当前支持 7 种；数量变了说明登记表的 DiffSupport 改了，确认与导入代码一致")));
+		ASSERT_THAT(AreEqual(2, Supported, TEXT("当前支持 2 种；数量变了说明登记表的 DiffSupport 改了，确认与导入代码一致")));
 	}
 };
 

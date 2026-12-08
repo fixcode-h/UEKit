@@ -427,7 +427,7 @@ namespace
 
 	/**
 	 * 换一个新的 MovieScene 并清空绑定：轨道与 section 没有稳定名字，
-	 * 整体重建比逐轨道增量更不易错（同 anim-blueprint 的状态机策略）。
+	 * 整体重建比逐轨道增量更不易错。
 	 */
 	bool RebuildAnimation(UWidgetBlueprint& InBlueprint, UWidgetAnimation& InAnimation, const FUmgAnimation& InTarget, TArray<FForgeDiagnostic>& OutDiagnostics)
 	{
