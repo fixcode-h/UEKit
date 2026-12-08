@@ -7,9 +7,7 @@
 #include "Kinds/Anim/AnimSequenceForge.h"
 #include "Kinds/BehaviorTree/BehaviorTreeForge.h"
 #include "Kinds/Data/DataAssetForge.h"
-#include "Kinds/Font/FontForge.h"
 #include "Kinds/Map/MapForge.h"
-#include "Kinds/Material/MaterialForge.h"
 #include "Kinds/Niagara/NiagaraForge.h"
 #include "Kinds/Object/ObjectBlueprintForge.h"
 #include "Kinds/Physics/PhysicsAssetForge.h"
@@ -19,7 +17,6 @@
 #include "Kinds/StateTree/StateTreeForge.h"
 #endif
 #include "Kinds/Table/DataTableForge.h"
-#include "Kinds/Texture/TextureForge.h"
 #include "Kinds/Umg/UmgForge.h"
 
 #include "Animation/AnimBlueprint.h"
@@ -30,12 +27,9 @@
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
-#include "Engine/Font.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "Materials/Material.h"
 #include "Misc/PackageName.h"
 #include "NiagaraSystem.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -176,12 +170,6 @@ namespace
 				&SkeletalMeshForge::ImportDocument, &SkeletalMeshForge::ExportAsset,
 				DiffApplyDeclared());
 
-			// `UMaterial` 不覆盖材质实例（UMaterialInstanceConstant 走 UMaterialInterface 支线）。
-			Add(MaterialForge::Kind, TEXT("材质"), TEXT("material"),
-				[]() -> UClass* { return UMaterial::StaticClass(); }, nullptr,
-				&MaterialForge::ImportDocument, &MaterialForge::ExportAsset,
-				DiffUnsupported(TEXT("材质图的节点与连线写在配置的 extra.nodes 里，不是属性；根 UMaterial 的属性又覆盖不到图。")));
-
 			Add(MapForge::Kind, TEXT("地图（世界设置）"), TEXT("map"),
 				[]() -> UClass* { return UWorld::StaticClass(); }, nullptr,
 				&MapForge::ImportDocument, &MapForge::ExportAsset,
@@ -200,17 +188,6 @@ namespace
 				[]() -> UClass* { return UNiagaraSystem::StaticClass(); }, nullptr,
 				&NiagaraForge::ImportDocument, &NiagaraForge::ExportAsset,
 				DiffUnsupported(TEXT("Niagara 的参数值住在 FNiagaraParameterStore，不是反射属性；发射器句柄也是结构体。")));
-
-			Add(TextureForge::Kind, TEXT("纹理贴图"), TEXT("texture"),
-				[]() -> UClass* { return UTexture2D::StaticClass(); }, nullptr,
-				&TextureForge::ImportDocument, &TextureForge::ExportAsset,
-				DiffResetThenApply(EForgeDiffObjectSource::AssetItself));
-
-			// 字体：刻意不认 UFontFace——它是 UFont 的附属资产，单独导出没有可回写的配置形态。
-			Add(FontForge::Kind, TEXT("字体"), TEXT("font"),
-				[]() -> UClass* { return UFont::StaticClass(); }, nullptr,
-				&FontForge::ImportDocument, &FontForge::ExportAsset,
-				DiffUnsupported(TEXT("字体的内容（字体面列表与源文件）在 children 里、不在 UFont 属性上；逐字段面板会把结构差异显示成「无差异」。")));
 
 			return Out;
 		}();

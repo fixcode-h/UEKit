@@ -373,7 +373,7 @@ void ExportStructDelta(const UStruct* InStruct, const void* InData, const void* 
 			continue;
 		}
 
-		// kind 级排除（如 UFont::CompositeFont）：不进配置，也不产生"无法转换"的噪音。
+		// kind 级排除（某个 kind 用别的字段表达的属性）：不进配置，也不产生"无法转换"的噪音。
 		if (InExcludedPropertyNames != nullptr && InExcludedPropertyNames->Contains(Property->GetFName()))
 		{
 			continue;

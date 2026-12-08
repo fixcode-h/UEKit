@@ -4,7 +4,7 @@
 
 ## 支持的资产
 
-17 种 kind，登记在 `Source/AssetForge/Registry/ForgeKindRegistry.cpp`（全插件唯一知道「有哪些资产类型」的地方）：UMG 控件蓝图、Actor 蓝图、对象蓝图、动画蓝图、动画序列（含蒙太奇）、行为树、状态树、数据资产、数据表、材质、Niagara 系统、纹理、字体、地图（世界设置）、骨骼、骨骼网格体、物理资产。`forge.kinds` 返回实际列表。
+14 种 kind，登记在 `Source/AssetForge/Registry/ForgeKindRegistry.cpp`（全插件唯一知道「有哪些资产类型」的地方）：UMG 控件蓝图、Actor 蓝图、对象蓝图、动画蓝图、动画序列（含蒙太奇）、行为树、状态树、数据资产、数据表、Niagara 系统、地图（世界设置）、骨骼、骨骼网格体、物理资产。`forge.kinds` 返回实际列表。
 
 加一种资产：在登记表里加一行（kind 名、中文名、配置子目录、资产类、导入 / 导出函数、属性差异支持），其他地方都只读这张表。
 

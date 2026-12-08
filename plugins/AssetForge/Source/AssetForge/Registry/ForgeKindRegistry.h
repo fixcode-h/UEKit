@@ -57,7 +57,7 @@ namespace ForgeKindRegistry
 
 		/**
 		 * 应用配置前是否先把副本重置到默认——**必须与真实导入一致**
-		 * （`data-asset` / `texture` / `map` 先重置；`skeletal-mesh` 等纳管型只写声明的属性）。
+		 * （`data-asset` / `map` 先重置；`skeletal-mesh` 等纳管型只写声明的属性）。
 		 */
 		bool bResetBeforeApply = false;
 

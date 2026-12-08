@@ -7,8 +7,11 @@
 #include "Animation/AnimBlueprint.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
+#include "Engine/Font.h"
 #include "Engine/FontFace.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #if ASSETFORGE_WITH_STATETREE
 #include "StateTree.h"
@@ -71,7 +74,13 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	TEST_METHOD(不支持的资产类返回空)
 	{
 		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(UFontFace::StaticClass()).IsEmpty(),
-			TEXT("字体面是 UFont 的附属资产，不单独纳管")));
+			TEXT("字体面不纳管")));
+		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(UFont::StaticClass()).IsEmpty(),
+			TEXT("字体 kind 已在 1.7.0 去掉")));
+		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(UTexture2D::StaticClass()).IsEmpty(),
+			TEXT("纹理 kind 已在 1.7.0 去掉")));
+		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(UMaterial::StaticClass()).IsEmpty(),
+			TEXT("材质 kind 已在 1.7.0 去掉")));
 		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(UMaterialInstanceConstant::StaticClass()).IsEmpty(),
 			TEXT("材质实例不是 UMaterial")));
 		ASSERT_THAT(IsTrue(ForgeKindRegistry::ClassifyAssetClass(nullptr).IsEmpty(), TEXT("空类返回空")));
@@ -84,13 +93,13 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 		ASSERT_THAT(IsFalse(ForgeKindRegistry::IsSupportedKind(TEXT("some-future-kind")), TEXT("未登记的 kind 不算支持")));
 	}
 
-	/** 属性差异视图：支持的 8 种 kind 必须给出「能」与正确的对象来源。 */
+	/** 属性差异视图：支持的 7 种 kind 必须给出「能」与正确的对象来源。 */
 	TEST_METHOD(单对象kind支持属性差异)
 	{
 		using ForgeKindRegistry::EForgeDiffObjectSource;
 
 		const TArray<FString> AssetItselfKinds = {
-			TEXT("data-asset"), TEXT("texture"), TEXT("skeletal-mesh"),
+			TEXT("data-asset"), TEXT("skeletal-mesh"),
 			TEXT("skeleton"), TEXT("physics-asset"), TEXT("anim-sequence"),
 		};
 
@@ -125,13 +134,13 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	 * 配方标志必须与真实导入代码一致——这是本视图唯一可能"看起来对、其实不对"的地方。
 	 *
 	 * 两边分组的依据是各自 kind 实现里有没有 `ResetToDefaults`：
-	 * `data-asset` / `texture` / `map` 有（配置没写的属性回默认）；
+	 * `data-asset` / `map` 有（配置没写的属性回默认）；
 	 * `skeletal-mesh` / `skeleton` / `physics-asset` / `anim-sequence` 没有（只写配置声明的）。
 	 * 改了任一侧的导入代码，这条用例应当失败——它守的就是"面板显示的是导入后的样子"。
 	 */
 	TEST_METHOD(应用配方与真实导入一致)
 	{
-		const TArray<FString> ResetKinds = { TEXT("data-asset"), TEXT("texture"), TEXT("map") };
+		const TArray<FString> ResetKinds = { TEXT("data-asset"), TEXT("map") };
 		for (const FString& Kind : ResetKinds)
 		{
 			const ForgeKindRegistry::FForgeDiffSupport Support =
@@ -164,7 +173,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	}
 
 	/**
-	 * 不支持的 8 种必须给出非空理由。
+	 * 不支持的 7 种必须给出非空理由。
 	 *
 	 * 理由不能是"暂不支持"这种空话——它是结构性事实（值不是 UObject / 需要先选节点）。
 	 * 这条断言同时防止未来有人把不支持的分支写成只返回 false 而不给说明。
@@ -172,7 +181,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	TEST_METHOD(不支持的kind必须给出结构性理由)
 	{
 		const TArray<FString> UnsupportedKinds = {
-			TEXT("data-table"), TEXT("anim-blueprint"), TEXT("niagara"), TEXT("material"),
+			TEXT("data-table"), TEXT("anim-blueprint"), TEXT("niagara"),
 			TEXT("umg-widget"), TEXT("actor-blueprint"), TEXT("behavior-tree"),
 #if ASSETFORGE_WITH_STATETREE
 			TEXT("state-tree"),
@@ -210,7 +219,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 	{
 		const TArray<FString> AllKinds = ForgeKindRegistry::GetSupportedKinds();
 		// 状态树只在 UE 5.8 上登记（ASSETFORGE_WITH_STATETREE），5.4 上少这一种
-		ASSERT_THAT(AreEqual(16 + ASSETFORGE_WITH_STATETREE, AllKinds.Num(), TEXT("登记表当前有 17 种 kind（5.4 上 16 种，没有状态树）；新增时同步本断言并为它填好 DiffSupport")));
+		ASSERT_THAT(AreEqual(13 + ASSETFORGE_WITH_STATETREE, AllKinds.Num(), TEXT("登记表当前有 14 种 kind（5.4 上 13 种，没有状态树；材质、字体、纹理 1.7.0 去掉）；新增时同步本断言并为它填好 DiffSupport")));
 
 		int32 Supported = 0;
 		for (const FString& Kind : AllKinds)
@@ -228,7 +237,7 @@ TEST_CLASS_WITH_FLAGS(ForgeKindRegistryTest, "AssetForge.Registry",
 			}
 		}
 
-		ASSERT_THAT(AreEqual(8, Supported, TEXT("当前支持 8 种；数量变了说明登记表的 DiffSupport 改了，确认与导入代码一致")));
+		ASSERT_THAT(AreEqual(7, Supported, TEXT("当前支持 7 种；数量变了说明登记表的 DiffSupport 改了，确认与导入代码一致")));
 	}
 };
 

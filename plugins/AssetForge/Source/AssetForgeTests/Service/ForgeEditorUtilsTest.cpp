@@ -156,8 +156,8 @@ TEST_CLASS_WITH_FLAGS(ForgeEditorUtilsTest, "AssetForge.Editor.Utils",
 	 */
 	TEST_METHOD(导出落点规则对所有入口唯一)
 	{
-		const FString Existing = TEXT("E:/P/Config/AssetForge/mat/Custom/M_Moved.json");
-		const FString Default = TEXT("E:/P/Config/AssetForge/material/M_Moved.json");
+		const FString Existing = TEXT("E:/P/Config/AssetForge/da/Custom/DA_Moved.json");
+		const FString Default = TEXT("E:/P/Config/AssetForge/data/DA_Moved.json");
 
 		// 反复调用结果稳定（纯函数、无状态），且绝不返回默认路径。
 		for (int32 Index = 0; Index < 3; ++Index)

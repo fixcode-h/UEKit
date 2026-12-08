@@ -12,9 +12,7 @@
 #include "Kinds/Anim/AnimSequenceForge.h"
 #include "Kinds/BehaviorTree/BehaviorTreeForge.h"
 #include "Kinds/Data/DataAssetForge.h"
-#include "Kinds/Font/FontForge.h"
 #include "Kinds/Map/MapForge.h"
-#include "Kinds/Material/MaterialForge.h"
 #include "Kinds/Niagara/NiagaraForge.h"
 #include "Kinds/Object/ObjectBlueprintForge.h"
 #include "Kinds/Physics/PhysicsAssetForge.h"
@@ -24,7 +22,6 @@
 #include "Kinds/StateTree/StateTreeForge.h"
 #endif
 #include "Kinds/Table/DataTableForge.h"
-#include "Kinds/Texture/TextureForge.h"
 #include "Kinds/Umg/UmgForge.h"
 
 #include "Dom/JsonObject.h"
@@ -195,17 +192,6 @@ namespace
 			}
 			{
 				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = MaterialForge::Kind;
-				S.RootClass = TEXT("Material");
-				S.PropsClass = TEXT("/Script/Engine.Material");
-				S.PropsHint = TEXT("材质自身的属性（BlendMode、TwoSided……）");
-				S.NodeFields = {
-					{TEXT("inputs"), TEXT("object"), TEXT("根上：材质属性输入 → 节点名，或 {from, output}；节点上：节点输入 → 来源")},
-					{TEXT("nodes"), TEXT("array"), TEXT("根上：表达式节点 [{name, class（VectorParameter、TextureSample……）, props, inputs?}]")}};
-				S.Notes = TEXT("节点坐标不进配置，导入后自动排版");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
 				S.Kind = MapForge::Kind;
 				S.RootClassHint = TEXT("世界设置的类：/Script/Engine.WorldSettings 或地图实际用的派生类");
 				S.PropsClass = TEXT("/Script/Engine.WorldSettings");
@@ -227,25 +213,6 @@ namespace
 				S.PropsHint = TEXT("系统层用户参数的默认值，键是参数全名（User.SpriteSize）");
 				S.ChildrenHint = TEXT("发射器：class 是模板 Emitter 的资产路径（复制源），name 是发射器名（匹配键），props 必须为空；换模板要换名字");
 				S.Notes = TEXT("不改模块图，发射器的形状只能来自模板");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = TextureForge::Kind;
-				S.RootClass = TEXT("Texture2D");
-				S.PropsClass = TEXT("/Script/Engine.Texture2D");
-				S.PropsHint = TEXT("导入设置（CompressionSettings、SRGB、LODGroup……）");
-				S.NodeFields = {{TEXT("source"), TEXT("string"), TEXT("根上：源图路径（相对项目根或绝对路径），新纹理必写")}};
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = FontForge::Kind;
-				S.RootClass = TEXT("Font");
-				S.PropsClass = TEXT("/Script/Engine.Font");
-				S.PropsHint = TEXT("UFont 的属性，FontCacheType 必须显式写 Runtime");
-				S.ChildrenHint = TEXT("字体面：class = FontFace，name 是 FontFace 资产名（和字体同目录），props 是 UFontFace 属性；第一个约定放 Regular");
-				S.NodeFields = {
-					{TEXT("source"), TEXT("string"), TEXT("字体面：源 ttf 路径（相对项目根），新面必写")},
-					{TEXT("typeface"), TEXT("string"), TEXT("字体面：在 UFont 里的 typeface 名（Regular、Bold……），全局唯一")}};
 			}
 
 			return Out;

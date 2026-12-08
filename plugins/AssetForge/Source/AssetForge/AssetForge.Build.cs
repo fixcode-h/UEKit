@@ -49,9 +49,6 @@ public class AssetForge : ModuleRules
 			"AnimGraph",
 			// AnimGraphRuntime：动画图节点持有的运行时节点结构（FAnimNode_StateMachine 等）。
 			"AnimGraphRuntime",
-			// MaterialEditor：材质图的编辑接口——UMaterialEditingLibrary（建表达式、连线、排版、重编译）
-			// 与 FMaterialEditorUtilities（图重建之后刷新打开的材质编辑器）。
-			"MaterialEditor",
 			// Slate / SlateCore：内容浏览器右键菜单（FMenuBuilder）和完成通知（SNotificationList）。
 			"Slate",
 			"SlateCore",
@@ -66,11 +63,6 @@ public class AssetForge : ModuleRules
 			// DataValidation：资产健康检查的通用路径——对所有资产类型跑编辑器验证器
 			// （错误与警告都要，见 Core/ForgeAssetHealth.cpp）。
 			"DataValidation",
-			// ImageWrapper：texture kind——解析源图（PNG/TGA/EXR…）成 FImage 再灌进纹理 Source
-			// （FImageUtils::DecompressImage 的实现模块）。
-			"ImageWrapper",
-			// RHI：读材质编译错误要拿当前着色平台的资源（`GMaxRHIShaderPlatform`）。
-			"RHI",
 			// MovieScene / MovieSceneTracks：UMG 动画的生成——UMovieScene、属性轨道
 			// 与 float 通道（UMovieSceneFloatTrack/Section）都在这里
 			//（margin 轨道与 UWidgetAnimation 本身在 UMG 模块，已在上方）。
