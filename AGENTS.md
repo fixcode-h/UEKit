@@ -17,7 +17,7 @@ UEKit 是放进 UE 项目 `Plugins/` 的插件合集。Agent 面板的 UE 页可
 | 插件 | 类型 | 引擎 | 说明 |
 | --- | --- | --- | --- |
 | `plugins/UELink` | 基础 | 5.4+ | 让 Agent 面板连上 UE 进程（HTTP `/rpc` + 推送通道），其他插件也通过它和面板通信。协议见 [docs/protocol.md](docs/protocol.md)，**改协议先改这份文档** |
-| `plugins/AssetForge` | 扩展 | 5.4+（状态树只在 5.8） | 用 JSON 配置管理资产：导入、导出、演练、同步状态、属性差异。见 [docs/asset-forge.md](docs/asset-forge.md) |
+| `plugins/AssetForge` | 扩展 | 5.4+ | 用 JSON 配置管理资产：导入、导出、演练、同步状态、属性差异。见 [docs/asset-forge.md](docs/asset-forge.md) |
 | `plugins/GameTest` | 扩展 | 5.4+ | 用 JSON 场景跑游戏测试、录制回放。见 [docs/game-test.md](docs/game-test.md) |
 
 ### 谁在用这些插件

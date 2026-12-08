@@ -1,7 +1,6 @@
 // 引擎版本差异只写在这里（UEKit 约定）：业务代码只用这里定义的宏 / 类型，不直接判断 ENGINE_*_VERSION。
 // AssetForge 以 UE 5.4 为基准开发，同时兼容 5.8：默认写 5.4 的写法，只有 5.8 才有的接口在这里用版本判断包住。
 // 新接口只在实测编过的 5.8 上用（UE_VERSION_NEWER_THAN(5, 7, 99)），中间版本走 5.4 的写法，不去猜哪一版加的。
-// 状态树整块只在 5.8 上编，开关 ASSETFORGE_WITH_STATETREE 在 AssetForge.Build.cs 里按 Target.Version 定义。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -10,14 +9,8 @@
 
 #include <type_traits>
 
-struct FExpressionInput;
-
 #if UE_VERSION_OLDER_THAN(5, 4, 0)
 	#error "AssetForge 需要 UE 5.4 或更新的版本"
-#endif
-
-#ifndef ASSETFORGE_WITH_STATETREE
-	#define ASSETFORGE_WITH_STATETREE 0
 #endif
 
 /**
@@ -29,59 +22,7 @@ using FForgeJsonKey = std::decay_t<decltype((*DeclVal<FJsonObject&>().Values.beg
 /** 遍历 Values 时把键转成 FString：两种键的 operator* 都给 const TCHAR*。遍历写 `for (const auto& Pair : X->Values)` */
 #define ASSETFORGE_JSON_KEY(Key) FString(*(Key))
 
-/** UWorldPartitionSettings 的「新建地图默认开不开世界分区」：5.4 没有这组设置，新建空白关卡不开世界分区 */
-#define ASSETFORGE_HAS_NEW_MAP_WORLD_PARTITION_SETTINGS UE_VERSION_NEWER_THAN(5, 7, 99)
-
 // ---- 下面这些只在 5.8 有的编辑器接口，写成模板：名字到调用处才解析，这个头不用 include 各领域的头 ----
-
-/** UMaterialExpression 的输入个数：5.8 有 const 的 CountInputs；5.4 没有，挨个 GetInput 到空为止（各表达式越界都返回空） */
-template <typename TExpression>
-int32 ForgeCountInputs(const TExpression* InExpression)
-{
-#if UE_VERSION_NEWER_THAN(5, 7, 99)
-	return InExpression->CountInputs();
-#else
-	TExpression* Mutable = const_cast<TExpression*>(InExpression);
-	int32 Count = 0;
-	while (Mutable->GetInput(Count) != nullptr)
-	{
-		++Count;
-	}
-	return Count;
-#endif
-}
-
-/** UMaterialExpression::GetInput：5.4 只有非 const 版，只读访问时去掉 const（不改表达式） */
-template <typename TExpression>
-auto ForgeGetInput(const TExpression* InExpression, int32 InIndex)
-{
-#if UE_VERSION_NEWER_THAN(5, 7, 99)
-	return InExpression->GetInput(InIndex);
-#else
-	return static_cast<const FExpressionInput*>(const_cast<TExpression*>(InExpression)->GetInput(InIndex));
-#endif
-}
-
-/** UMaterialEditingLibrary::RecompileMaterial 在 5.8 返回编译错误；5.4 返回 void，错误要等编译完从材质资源上取 */
-#define ASSETFORGE_RECOMPILE_RETURNS_ERRORS UE_VERSION_NEWER_THAN(5, 7, 99)
-
-/** UFont 的合成字体：5.8 走 Get(Mutable)InternalCompositeFont；5.4 是公开成员 CompositeFont */
-template <typename TFont>
-auto& ForgeCompositeFont(TFont* InFont)
-{
-#if UE_VERSION_NEWER_THAN(5, 7, 99)
-	if constexpr (std::is_const_v<TFont>)
-	{
-		return InFont->GetInternalCompositeFont();
-	}
-	else
-	{
-		return InFont->GetMutableInternalCompositeFont();
-	}
-#else
-	return InFont->CompositeFont;
-#endif
-}
 
 /**
  * 控件蓝图的「变量名 → GUID」表（WidgetVariableNameToGuidMap、OnVariableAdded / OnVariableRemoved）：5.8 才有，

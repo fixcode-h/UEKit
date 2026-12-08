@@ -2,7 +2,7 @@
   "kind": "gametest-scenario",
   "schemaVersion": 5,
   "name": "AssetForge 示例界面：跳页、弹窗、返回",
-  "_note": "配套 AssetForge 示例测试界面（先在 AssetForge 页导入 Test/umg/WBP_ForgeSample.json，会连带导入 pages/ 下的子页面；再导入 map/）。每页一段 group、参数和变量、表达式断言、loop until 连按返回、块里的守护。",
+  "_note": "配套 AssetForge 示例测试界面（先在 AssetForge 页导入 Test/umg/WBP_ForgeSample.json，会连带导入 pages/ 下的子页面）。每页一段 group、参数和变量、表达式断言、loop until 连按返回、块里的守护。",
   "revision": 3,
   "tags": [
     "sample",

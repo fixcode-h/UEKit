@@ -8,23 +8,10 @@
 #include "Registry/ForgeKindRegistry.h"
 
 #include "Kinds/Actor/ActorBlueprintForge.h"
-#include "Kinds/Anim/AnimBlueprintForge.h"
-#include "Kinds/Anim/AnimSequenceForge.h"
 #include "Kinds/BehaviorTree/BehaviorTreeForge.h"
 #include "Kinds/Data/DataAssetForge.h"
-#include "Kinds/Font/FontForge.h"
-#include "Kinds/Map/MapForge.h"
-#include "Kinds/Material/MaterialForge.h"
-#include "Kinds/Niagara/NiagaraForge.h"
 #include "Kinds/Object/ObjectBlueprintForge.h"
-#include "Kinds/Physics/PhysicsAssetForge.h"
-#include "Kinds/SkeletalMesh/SkeletalMeshForge.h"
-#include "Kinds/Skeleton/SkeletonForge.h"
-#if ASSETFORGE_WITH_STATETREE
-#include "Kinds/StateTree/StateTreeForge.h"
-#endif
 #include "Kinds/Table/DataTableForge.h"
-#include "Kinds/Texture/TextureForge.h"
 #include "Kinds/Umg/UmgForge.h"
 
 #include "Dom/JsonObject.h"
@@ -126,92 +113,6 @@ namespace
 					{TEXT("decorators"), TEXT("array"), TEXT("挂在这个节点上的装饰器：[{class, name, props}]")},
 					{TEXT("services"), TEXT("array"), TEXT("这个节点上的服务：[{class, name, props}]")}};
 			}
-#if ASSETFORGE_WITH_STATETREE
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = StateTreeForge::Kind;
-				S.RootClassHint = TEXT("根状态（照导出的写）");
-				S.PropsHint = TEXT("状态没有 props，字段写在节点的扩展字段里");
-				S.ChildrenHint = TEXT("子状态，按 name 匹配（改名 = 删旧建新）");
-				S.DocFields = {{TEXT("schema"), TEXT("string"), TEXT("状态树 schema 类")}};
-				S.Sections = {
-					{TEXT("parameters"), TEXT("object"), TEXT("全局参数")},
-					{TEXT("evaluators"), TEXT("array"), TEXT("评估器：[{type, name, props}]")},
-					{TEXT("globalTasks"), TEXT("array"), TEXT("全局任务：[{type, name, props}]")},
-					{TEXT("bindings"), TEXT("array"), TEXT("属性绑定：[{source, target}]，引用写 StatePath/Name.属性")}};
-				S.NodeFields = {
-					{TEXT("type"), TEXT("string"), TEXT("状态类型")},
-					{TEXT("selection"), TEXT("string"), TEXT("子状态选择方式")},
-					{TEXT("tasks"), TEXT("array"), TEXT("任务：[{type, name, props}]")},
-					{TEXT("enterConditions"), TEXT("array"), TEXT("进入条件：[{type, name, props}]")},
-					{TEXT("considerations"), TEXT("array"), TEXT("考量：[{type, name, props}]")},
-					{TEXT("transitions"), TEXT("array"), TEXT("转移：[{trigger, to, event?, priority?, delay?, conditions?}]")}};
-				S.Notes = TEXT("字段多，最好先导出一份现有状态树照着改；绑定和参数每次导入全量重建");
-			}
-#endif
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = AnimBlueprintForge::Kind;
-				S.RootClass = AnimBlueprintForge::AnimGraphRootClass;
-				S.PropsHint = TEXT("占位根，不写 props");
-				S.ChildrenHint = TEXT("状态机：class = StateMachine，name = 状态机图名，children 是状态（class = State，props.sequence / loop / playRate），extra 里 entry 写入口状态、transitions 写转移");
-				S.ParentHint = TEXT("动画实例父类，缺省 /Script/Engine.AnimInstance");
-				S.DocFields = {{TEXT("skeleton"), TEXT("string"), TEXT("目标骨架资产路径（必写，没有它编译不过）")}};
-				S.NodeFields = {
-					{TEXT("entry"), TEXT("string"), TEXT("状态机节点：入口状态名，缺省取第一个状态")},
-					{TEXT("transitions"), TEXT("array"), TEXT("状态机节点：[{from, to, crossfade?, autoRule?}]")}};
-				S.Notes = TEXT("只管状态机，混合、IK 等别的节点不进配置");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = AnimSequenceForge::Kind;
-				S.RootClassHint = TEXT("资产的类（AnimSequence / AnimMontage），照导出的写");
-				S.PropsHint = TEXT("只写要改的字段，没写的保持资产原值（forge.kinds class=<root.class>）");
-				S.Notes = TEXT("纳管型：资产必须已存在（先由 FBX 导入），配置只做微调");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = PhysicsAssetForge::Kind;
-				S.RootClass = TEXT("/Script/Engine.PhysicsAsset");
-				S.PropsClass = TEXT("/Script/Engine.PhysicsAsset");
-				S.PropsHint = TEXT("只写要改的字段，没写的保持资产原值");
-				S.Notes = TEXT("纳管型：资产必须已存在，碰撞体增删不进配置");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = SkeletonForge::Kind;
-				S.RootClass = TEXT("/Script/Engine.Skeleton");
-				S.PropsClass = TEXT("/Script/Engine.Skeleton");
-				S.PropsHint = TEXT("只写要改的字段，没写的保持资产原值");
-				S.Notes = TEXT("纳管型：资产必须已存在，插槽增删不进配置");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = SkeletalMeshForge::Kind;
-				S.RootClass = TEXT("/Script/Engine.SkeletalMesh");
-				S.PropsClass = TEXT("/Script/Engine.SkeletalMesh");
-				S.PropsHint = TEXT("只写要改的字段，没写的保持资产原值");
-				S.Notes = TEXT("纳管型：资产必须已存在，SourceModels、Sockets 不进配置");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = MaterialForge::Kind;
-				S.RootClass = TEXT("Material");
-				S.PropsClass = TEXT("/Script/Engine.Material");
-				S.PropsHint = TEXT("材质自身的属性（BlendMode、TwoSided……）");
-				S.NodeFields = {
-					{TEXT("inputs"), TEXT("object"), TEXT("根上：材质属性输入 → 节点名，或 {from, output}；节点上：节点输入 → 来源")},
-					{TEXT("nodes"), TEXT("array"), TEXT("根上：表达式节点 [{name, class（VectorParameter、TextureSample……）, props, inputs?}]")}};
-				S.Notes = TEXT("节点坐标不进配置，导入后自动排版");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = MapForge::Kind;
-				S.RootClassHint = TEXT("世界设置的类：/Script/Engine.WorldSettings 或地图实际用的派生类");
-				S.PropsClass = TEXT("/Script/Engine.WorldSettings");
-				S.PropsHint = TEXT("世界设置的属性；没写的导入时重置成默认值");
-				S.Notes = TEXT("只管世界设置，关卡里摆的东西不进配置；root.name 固定 WorldSettings");
-			}
 			{
 				FShape& S = Out.AddDefaulted_GetRef();
 				S.Kind = ObjectBlueprintForge::Kind;
@@ -219,33 +120,6 @@ namespace
 				S.PropsHint = TEXT("类默认值（CDO）上的可编辑属性，相对父类（forge.kinds class=<parent>）");
 				S.ParentHint = TEXT("父类：非 Actor 派生、可蓝图化、非抽象（如 GameplayAbility）");
 				S.bParentRequired = true;
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = NiagaraForge::Kind;
-				S.RootClass = NiagaraForge::SystemRootClass;
-				S.PropsHint = TEXT("系统层用户参数的默认值，键是参数全名（User.SpriteSize）");
-				S.ChildrenHint = TEXT("发射器：class 是模板 Emitter 的资产路径（复制源），name 是发射器名（匹配键），props 必须为空；换模板要换名字");
-				S.Notes = TEXT("不改模块图，发射器的形状只能来自模板");
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = TextureForge::Kind;
-				S.RootClass = TEXT("Texture2D");
-				S.PropsClass = TEXT("/Script/Engine.Texture2D");
-				S.PropsHint = TEXT("导入设置（CompressionSettings、SRGB、LODGroup……）");
-				S.NodeFields = {{TEXT("source"), TEXT("string"), TEXT("根上：源图路径（相对项目根或绝对路径），新纹理必写")}};
-			}
-			{
-				FShape& S = Out.AddDefaulted_GetRef();
-				S.Kind = FontForge::Kind;
-				S.RootClass = TEXT("Font");
-				S.PropsClass = TEXT("/Script/Engine.Font");
-				S.PropsHint = TEXT("UFont 的属性，FontCacheType 必须显式写 Runtime");
-				S.ChildrenHint = TEXT("字体面：class = FontFace，name 是 FontFace 资产名（和字体同目录），props 是 UFontFace 属性；第一个约定放 Regular");
-				S.NodeFields = {
-					{TEXT("source"), TEXT("string"), TEXT("字体面：源 ttf 路径（相对项目根），新面必写")},
-					{TEXT("typeface"), TEXT("string"), TEXT("字体面：在 UFont 里的 typeface 名（Regular、Bold……），全局唯一")}};
 			}
 
 			return Out;

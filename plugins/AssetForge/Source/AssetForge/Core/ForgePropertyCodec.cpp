@@ -290,7 +290,7 @@ TSharedPtr<FJsonValue> ShortenFloatValue(float InValue)
  *
  * float 在 JSON 里只能是 double，0.6f 于是导成 0.6000000238418579：配置里全是噪声，
  * 更麻烦的是它与手写的 0.6 **判不相等**——每次导入都报同一个差异、资产永远不收敛。
- * 反射导出走这里；直接手写 JSON 的处理器（如 Niagara 的可写参数）走 `ShortenFloatValue`。
+ * 反射导出走这里；直接手写 JSON 的处理器走 `ShortenFloatValue`。
  */
 TSharedPtr<FJsonValue> ShortenFloatFields(const FProperty* InProperty, const TSharedPtr<FJsonValue>& InValue)
 {
@@ -373,7 +373,7 @@ void ExportStructDelta(const UStruct* InStruct, const void* InData, const void* 
 			continue;
 		}
 
-		// kind 级排除（如 UFont::CompositeFont）：不进配置，也不产生"无法转换"的噪音。
+		// kind 级排除（某个 kind 用别的字段表达的属性）：不进配置，也不产生"无法转换"的噪音。
 		if (InExcludedPropertyNames != nullptr && InExcludedPropertyNames->Contains(Property->GetFName()))
 		{
 			continue;

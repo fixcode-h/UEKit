@@ -358,6 +358,26 @@ bool SaveDocument(const FString& InConfigPath, const FForgeDocument& InDocument,
 	return true;
 }
 
+namespace
+{
+	/** 1.7.0 去掉的 kind：旧配置导入时报「已去掉」，而不是「不认识的 kind」。 */
+	bool IsRemovedKind(const FString& InKind)
+	{
+		static const TCHAR* const GRemovedKinds[] = {
+			TEXT("material"), TEXT("font"), TEXT("texture"), TEXT("anim-sequence"), TEXT("anim-blueprint"), TEXT("state-tree"),
+			TEXT("niagara"), TEXT("map"), TEXT("skeleton"), TEXT("skeletal-mesh"), TEXT("physics-asset"),
+		};
+		for (const TCHAR* Removed : GRemovedKinds)
+		{
+			if (InKind == Removed)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 bool Import(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutReport)
 {
 	OutReport.bDryRun = bDryRun;
@@ -371,6 +391,15 @@ bool Import(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutReport)
 	{
 		bSucceeded = Info->Import(InDocument, bDryRun, OutReport);
 	}
+	else if (IsRemovedKind(InDocument.Kind))
+	{
+		// 1.7.0 去掉了这些类（用户 2026-12-08 定），旧配置给一句明确的说法，不让人以为是写错了 kind。
+		OutReport.AddError(
+			TEXT("kind"),
+			FString::Printf(
+				TEXT("AssetForge 1.7.0 起不再管 `%s` 这类资产：请直接在 UE 编辑器里改，这份配置可以删掉"),
+				*InDocument.Kind));
+	}
 	else
 	{
 		OutReport.AddError(
@@ -380,7 +409,7 @@ bool Import(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutReport)
 				*InDocument.Kind));
 	}
 
-	// 导入成功 ≠ 资产可用：把资产自己的报错（蓝图编译、材质编译）收进报告——
+	// 导入成功 ≠ 资产可用：把资产自己的报错（蓝图编译）收进报告——
 	// 「写进去了但坏了」按失败处理。
 	if (bSucceeded && !bDryRun)
 	{

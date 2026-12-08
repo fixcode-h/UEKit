@@ -16,7 +16,6 @@ import { buildScenarios } from './scenarios.mjs'
 const OUT = process.argv[2] ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../plugins/AssetForge/docs/AssetForge/Test')
 const ASSET_DIR = '/Game/AgentTest/AssetForge'
 const ASSET = ASSET_DIR + '/WBP_ForgeSample'
-const MAP = ASSET_DIR + '/Map_ForgeSample'
 
 // ---- 子页面：[页名, 子界面根控件, revision]。顺序就是 Pages 切换器里的顺序，首页必须第一个（ResetScreen 切回第 0 页） ----
 const PAGES = [
@@ -77,15 +76,6 @@ const pageConfigs = PAGES.map(([id, pageRoot, revision]) => {
     },
   ]
 })
-const map = {
-  '//': '示例测试地图：只有世界设置，GameMode 进图就显示 WBP_ForgeSample。项目的默认世界设置类不是 WorldSettings 时，把 root.class 换成项目用的那个类。',
-  kind: 'map',
-  schemaVersion: 1,
-  revision: 1,
-  asset: MAP,
-  root: { class: '/Script/Engine.WorldSettings', name: 'WorldSettings', props: { DefaultGameMode: '/Script/AssetForgeTests.ForgeSampleGameMode' } },
-}
-
 // ---- 核对 slot 写法：每种父面板的插槽认的属性不一样，写错了演练会拒（BorderSlot 没有 Size） ----
 const ALIGN = ['Padding', 'HorizontalAlignment', 'VerticalAlignment']
 const SLOT_KEYS = {
@@ -145,6 +135,5 @@ const write = (rel, obj) => {
 }
 write('umg/WBP_ForgeSample.json', umg)
 for (const [id, cfg] of pageConfigs) write('umg/' + pageFile(id), cfg)
-write('map/Map_ForgeSample.json', map)
-for (const [rel, scenario] of Object.entries(buildScenarios({ sel, MAP }))) write('_GameTest/' + rel, scenario)
+for (const [rel, scenario] of Object.entries(buildScenarios({ sel }))) write('_GameTest/' + rel, scenario)
 console.log('控件数', names.size)
