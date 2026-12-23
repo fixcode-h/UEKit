@@ -181,6 +181,37 @@ eq(rawget(Item, '__index'), Item, '别的类的继承没被改坏') eq(rawget(It
 eq(other.who, 'class', '类库共用的元表没被改坏') eq(U.who, 'user', '自己换了元表')
 eq(Shared.v, 1, '共用的表') eq(U.shared, Shared, '共用的表还是它') eq(U.dep, Item, '指着别的模块的留着')
 )LUA" },
+		{ "别的模块的函数不跟着换", R"LUA(
+def('UI', [[local M = {} function M.OnDone() return 'ui' end return M]])
+def('Util', [[local M = {} function M.Info() return 'info' end function M.Debug() return 'debug' end return M]])
+def('Class', [[local M = {}
+function M.New() local c = {} c.__index = c; c.New = function() return setmetatable({}, c) end; c.Of = function(o) return getmetatable(o) == c end; return c end
+return M]])
+local UI, Util = require 'UI', require 'Util'
+local src = [[local M = require('Class').New()
+M.OnDone = function() return 'default' end
+M.Log = require('Util').%s
+function M.Two() return '%s' end
+return M]]
+def('Task', src:format('Info', 'old'))
+local Task = require 'Task'
+local obj = Task.New()
+_G.KeepTask = { Task.Two, Task.New }
+Task.OnDone = UI.OnDone                          -- 运行中换上去的回调
+def('Task', src:format('Debug', 'new'))
+reload('Task')
+eq(Task.Two(), 'new', '新代码') eq(KeepTask[1](), 'new', '自己的旧函数换了') eq(Task.Log(), 'debug', '改了别名')
+eq(UI.OnDone(), 'ui', '回调的主人没被换成默认的空函数') eq(Util.Info(), 'info', '别名原来指的函数没被改坏')
+-- 换成按文件加载：来源变了也认得出哪些是自己的
+Task.OnDone = UI.OnDone
+write_file(src:format('Info', 'file'))
+local r = reload_batch({ Task = TempFile }, 'Task')
+eq(r[1].ok, true, tostring(r[1].err)) eq(KeepTask[1](), 'file', '自己的旧函数换了') eq(obj.Two(), 'file', '实例走新代码')
+eq(getmetatable(KeepTask[2]()), Task, '类库现造的方法也换了') eq(UI.OnDone(), 'ui', '回调的主人没动') eq(Util.Debug(), 'debug', '别名')
+def('Task', src:format('Info', 'again'))
+reload('Task')
+eq(KeepTask[1](), 'again', '再换回 require 也一样')
+)LUA" },
 		{ "循环引用", R"LUA(
 local src = [[local M = { a = {}, b = {} }
 M.self = M

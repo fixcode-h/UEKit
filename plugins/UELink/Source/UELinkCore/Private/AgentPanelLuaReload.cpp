@@ -113,6 +113,77 @@ namespace AgentPanelLuaImpl
 			return bSame;
 		}
 
+		/**
+		 * 旧模块自己的函数写在哪个来源里：新函数的来源 → 旧函数该有的来源。同一个来源里有一对新旧相同就是没变（运行中换上去的回调来源不同，不算数）；
+		 * 都不同（以前是 require 的、这次按文件加载，来源会变）取最多的那个。
+		 */
+		TMap<FString, FString> ReloadHomes(lua_State* L, int Old, int New, const TSet<const void*>& Born)
+		{
+			TMap<FString, FString> Homes;
+			TMap<FString, TMap<FString, int32>> Counts;
+			lua_pushnil(L);
+			while (lua_next(L, New))
+			{
+				const int V = lua_gettop(L);
+				const int K = V - 1;
+				lua_pushvalue(L, K);
+				lua_rawget(L, Old);
+				const int O = lua_gettop(L);
+				if (ReloadIsLuaFn(L, O) && ReloadIsLuaFn(L, V) && (Born.Num() == 0 || Born.Contains(lua_topointer(L, V))))
+				{
+					++Counts.FindOrAdd(ReloadFnSource(L, V)).FindOrAdd(ReloadFnSource(L, O));
+				}
+				lua_settop(L, K);
+			}
+			for (const TPair<FString, TMap<FString, int32>>& Pair : Counts)
+			{
+				FString& Home = Homes.Add(Pair.Key, Pair.Key);
+				if (Pair.Value.Contains(Pair.Key))
+				{
+					continue;
+				}
+				int32 Most = 0;
+				for (const TPair<FString, int32>& One : Pair.Value)
+				{
+					if (One.Value > Most)
+					{
+						Most = One.Value;
+						Home = One.Key;
+					}
+				}
+			}
+			return Homes;
+		}
+
+		/**
+		 * 旧函数是不是这个模块自己的，是才能在整个堆里换成新函数。同一个键上的旧函数也可能是别人的：运行中换上去的回调（M.OnDone = UI.OnDone）、
+		 * 别的模块的函数起的别名（M.Log = Util.Info 改成 Util.Debug）——那种只改这张表的字段，在堆里换会把别的模块自己的函数换掉。
+		 * bGuess：看不出来时当不当成自己的；元表里的常是类库共用的元方法，不猜。
+		 */
+		bool ReloadOwnFn(lua_State* L, int Old, int New, const TSet<const void*>& Born, const TMap<FString, FString>& Homes, bool bGuess)
+		{
+			if (!ReloadIsLuaFn(L, Old))
+			{
+				return false;
+			}
+			const FString OldSource = ReloadFnSource(L, Old);
+			if (Born.Num() > 0 && !Born.Contains(lua_topointer(L, New)))
+			{
+				// 新的是别处早就有的函数（别名）：旧的是模块自己写的才换
+				for (const TPair<FString, FString>& Pair : Homes)
+				{
+					if (Pair.Value == OldSource)
+					{
+						return true;
+					}
+				}
+				return false;
+			}
+			const FString NewSource = ReloadFnSource(L, New);
+			const FString* Home = Homes.Find(NewSource);
+			return Home != nullptr ? *Home == OldSource : (bGuess || OldSource == NewSource);
+		}
+
 		/** 元表的 __index 是 C 函数：UE 类的元表（UnLua 绑定时装上去的），不碰 */
 		bool ReloadNativeMeta(lua_State* L, int Meta)
 		{
@@ -326,6 +397,7 @@ namespace AgentPanelLuaImpl
 		FPairing Pairing;
 		Pairing.Born = &InBorn;
 		Pairing.Index = InIndex;
+		Pairing.Homes = ReloadHomes(State, InOld, InNew, InBorn);
 		lua_newtable(State);
 		Pairing.Pairs = lua_gettop(State);
 		// 模块返回的可能是一张早就有的表（类库按名字登记的）：函数照样拷回去，但不能把那张表全堆换掉
@@ -417,7 +489,7 @@ namespace AgentPanelLuaImpl
 			bool bWrite = false;
 			if (lua_isfunction(State, V))
 			{
-				PairFunction(O, V, InKind == EPair::Fields || ReloadSameSource(State, O, V), InOut.Index);
+				PairFunction(O, V, ReloadOwnFn(State, O, V, *InOut.Born, InOut.Homes, InKind == EPair::Fields), InOut.Index);
 				FReloadPatch& P = Patches[InOut.Index];
 				if (P.Source.IsEmpty() && !lua_iscfunction(State, V))
 				{
@@ -697,6 +769,8 @@ namespace AgentPanelLuaImpl
 			lua_settop(State, Key);
 			if (--EntriesLeft <= 0)
 			{
+				// 这张表没看完；正好是队列里最后一张时外层循环不会再报
+				Walk.bTruncated = true;
 				lua_pop(State, 1);
 				break;
 			}

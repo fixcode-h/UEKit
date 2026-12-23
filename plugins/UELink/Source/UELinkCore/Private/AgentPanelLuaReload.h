@@ -84,6 +84,8 @@ namespace AgentPanelLuaImpl
 			int Pairs = 0;
 			TArray<EPair> Kinds;
 			const TSet<const void*>* Born = nullptr;
+			/** 新函数的来源 → 模块自己的旧函数该有的来源；同一个键上别的来源的旧函数是别人的，不在堆里换 */
+			TMap<FString, FString> Homes;
 			int32 Index = 0;
 		};
 
