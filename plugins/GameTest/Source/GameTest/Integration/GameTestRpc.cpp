@@ -117,7 +117,7 @@ namespace
 		const TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
 		for (const TCHAR* Field : { TEXT("ok"), TEXT("finished"), TEXT("status"), TEXT("message"), TEXT("action"), TEXT("runId"),
 				 TEXT("name"), TEXT("scenario"), TEXT("succeeded"), TEXT("total"), TEXT("failed"), TEXT("planned"), TEXT("busy"), TEXT("outputDir"),
-				 TEXT("outcome"), TEXT("cancelled"), TEXT("phase"), TEXT("phases"), TEXT("at") })
+				 TEXT("outcome"), TEXT("cancelled"), TEXT("reportError"), TEXT("phase"), TEXT("phases"), TEXT("at") })
 		{
 			if (const TSharedPtr<FJsonValue> Value = InJson->TryGetField(Field))
 			{

@@ -172,6 +172,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetBoolField(TEXT("cancelled"), true);
 	}
+	if (!ReportError.IsEmpty())
+	{
+		Json->SetStringField(TEXT("reportError"), ReportError);
+	}
 	if (Pie.IsValid())
 	{
 		Json->SetObjectField(TEXT("pie"), Pie);

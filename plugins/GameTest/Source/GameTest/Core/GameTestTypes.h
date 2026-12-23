@@ -188,6 +188,8 @@ struct GAMETEST_API FGameTestReport
 	 * 不另加一种 Outcome：旧面板不认识的取值会当成失败。面板按这个标记显示「已停止」，AbortedReason 是谁停的。
 	 */
 	bool bCancelled = false;
+	/** 2.21.0：report.json 没写成的原因（磁盘满、目录只读…），写成了为空。只告诉人报告没存下来，不影响结论。 */
+	FString ReportError;
 	/** 这次 run 的 PIE 计划和结果（2.10.0，`{mode, why, map, fresh, result}`）；不管 PIE 的 run 为空。 */
 	TSharedPtr<FJsonObject> Pie;
 	/** 脚本快照（2.15.0，GameTestRunSnapshot）：`{dir（相对项目根）, files: [{path, sha1, bytes}], skipped?}`；临时步骤为空。 */

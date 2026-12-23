@@ -254,6 +254,12 @@ public:
 	 */
 	void AddEnvironmentEvent(const FString& InKind, const FString& InNote);
 
+	/** 报告文件没写成（2.21.0）：原因记进报告的 reportError，gt.run / gt.job / gt.report 都带上，不只留一行日志。结论不变。 */
+	void NoteReportError(const FString& InError)
+	{
+		Report.ReportError = InError;
+	}
+
 	/** 进行中（或刚结束）的报告，供 `job` 轮询。 */
 	const FGameTestReport& GetReport() const
 	{

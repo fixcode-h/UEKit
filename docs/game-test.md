@@ -564,7 +564,9 @@
 | `gt.record.stop` | `save`（默认 true） | `path`、`absolutePath`、`steps`、`seconds`、`preview`（前 20 步）；接着录时 `inserted: true`、`after`，插不到原位置或另存了新文件时 `warning` |
 | `gt.record.status` | `last`（默认 10） | `recording`、`hotkeys`、在录移动时 `moving: {meters, seconds, points}`、有提示时 `notice`、`pickArmed`（同时有 `pickKind`：`assert` / `wait` / `branch`）、`handlerSource`（`slateDebugging`：处理者来自 Slate 调试事件，准；`hitPath`：这个进程没编 Slate 调试，按命中路径推断，录不到打字）；停止后 `saved`（刚存到的场景，接着录时是原场景）；在录时还有 `name`、`group`、`insert: {scenario, after?}`、`steps`、`seconds`、`keepPace`、`last`、`askKey`、`askTimeoutSec`（不是 0 时），超过步数上限时 `truncated: true`；正在问条目标识时 `ask: {step, target, pausedSec, gamePaused, container, containerClass, entryName, index, key, shot?, screen?, text?}` |
 
-同一时间只跑一个 run（批量运行也是一个接一个）。每次 run 的报告和截图在 `Saved/GameTest/<名字>-<时间>/`（`report.json`、`*.png`）。
+同一时间只跑一个 run（批量运行也是一个接一个）。每次 run 的报告和截图在 `Saved/GameTest/<名字>[-<行名>]-<UTC 年月日-时分秒>-<序号>/`（`report.json`、`*.png`）。
+
+**产物目录名（2.21.0）**：名字、行名里文件系统不认的字符换成 `_`，分别最长 48、24 字；序号在一次编辑器会话里递增，同一秒里的几次（按表跑、失败自动重跑）各有各的目录。以前是 `<名字>-<时间>`，同一秒的几次会互相覆盖。报告在哪以 `outputDir` 为准，别按名字拼。报告没存下来时（磁盘满、目录只读）结论不变，报告、作业和 `gt.runs` 里带 `reportError` 说明原因。
 
 **脚本快照**（2.15.0）：从场景文件跑时，开跑那一刻把场景、被 `call` 的子脚本、`_settings.json` 原样拷进 run 目录的 `scenario/`（保持相对场景根的路径），报告的 `snapshot` 记 `{dir（快照目录，相对项目根）, files: [{path, sha1, bytes}], skipped?}`。场景常放在版本管理外，没有历史版本：要核对「这次跑的是哪一版」「改前改后严格度有没有降」时直接看快照，`sha1` 相同就是同一版。单个文件超过 1 MB、超过 64 个文件的不拷（记在 `skipped`）；临时步骤（`gt.step`、`gt.run steps`）没有文件，不存。
 

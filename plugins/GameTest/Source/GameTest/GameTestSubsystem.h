@@ -133,9 +133,9 @@ private:
 
 	/**
 	 * 把一次 run 的报告写到 `<InOutputDir>/report.json`（成功/失败/取消三条收尾路径共用）。
-	 * 写盘失败只记警告——报告是证物，不是被测对象，存不下不该改判 run 的结论。
+	 * 写不了时记警告，原因进报告的 reportError（2.21.0，返回里看得到）——报告是证物，不是被测对象，存不下不该改判 run 的结论。
 	 */
-	void WriteReportFile(const FGameTestReport& InReport, const FString& InOutputDir) const;
+	void WriteReportFile(const FGameTestReport& InReport, const FString& InOutputDir);
 
 	/** 一步/一次 run 的结果 → 返回体。 */
 	TSharedPtr<FJsonObject> BuildOutcomeJson(bool bInAlreadyFinished) const;
