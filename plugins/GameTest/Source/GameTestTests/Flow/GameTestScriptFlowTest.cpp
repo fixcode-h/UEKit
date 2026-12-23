@@ -3,6 +3,7 @@
 #include "CQTest.h"
 
 #include "Core/Flow/GameTestScriptParser.h"
+#include "Core/GameTestAction.h"
 #include "Core/GameTestJson.h"
 #include "Core/GameTestRunner.h"
 #include "Core/GameTestTypes.h"
@@ -90,6 +91,62 @@ namespace GameTestScriptFlowTestLocal
 			}
 		}
 		return InRunner.GetReport();
+	}
+
+	/** 还要让「时好时坏」的那句 mark 失败几次。 */
+	int32 GFlakyMarkFailuresLeft = 0;
+
+	/** 顶替 mark：text 写「时好时坏」的先失败够次数再成功，别的照旧成功——不靠游戏状态就能让步骤失败。 */
+	EGameTestStepStatus HandleFlakyMark(FGameTestStepContext& InContext)
+	{
+		FString Text;
+		GameTestJson::TryGetString(*InContext.Step->Params, TEXT("text"), Text);
+		InContext.Message = Text;
+		if (Text == TEXT("时好时坏") && GFlakyMarkFailuresLeft > 0)
+		{
+			--GFlakyMarkFailuresLeft;
+			return EGameTestStepStatus::Failed;
+		}
+		return EGameTestStepStatus::Succeeded;
+	}
+
+	/** 作用域里 mark 用上面那份实现，出作用域还原登记（别的用例也用 mark）。 */
+	struct FFlakyMarkScope
+	{
+		TOptional<FGameTestActionInfo> Saved;
+
+		explicit FFlakyMarkScope(int32 InFailures)
+		{
+			GFlakyMarkFailuresLeft = InFailures;
+			if (const FGameTestActionInfo* Info = GameTestActions::Find(TEXT("mark")))
+			{
+				Saved = *Info;
+				FGameTestActionInfo Flaky = *Info;
+				Flaky.Handler = &HandleFlakyMark;
+				GameTestActions::Register(Flaky);
+			}
+		}
+
+		~FFlakyMarkScope()
+		{
+			if (Saved.IsSet())
+			{
+				GameTestActions::Register(Saved.GetValue());
+			}
+		}
+	};
+
+	/** 同一个 id 的最后一条记录；没有时返回空。 */
+	const FGameTestStepRecord* LastById(const FGameTestReport& InReport, const TCHAR* InId)
+	{
+		for (int32 Index = InReport.Steps.Num() - 1; Index >= 0; --Index)
+		{
+			if (InReport.Steps[Index].Step.Id == InId)
+			{
+				return &InReport.Steps[Index];
+			}
+		}
+		return nullptr;
 	}
 }
 
@@ -438,6 +495,36 @@ TEST_CLASS_WITH_FLAGS(GameTestScriptFlowTest, "GameTest.Script",
 		ASSERT_THAT(AreEqual(1, CountById(Report2, TEXT("f"), EGameTestStepStatus::Succeeded), DescribeReport(Report2)));
 		ASSERT_THAT(AreEqual(0, CountById(Report2, TEXT("never"), EGameTestStepStatus::Succeeded), DescribeReport(Report2)));
 		ASSERT_THAT(IsFalse(Report2.bSucceeded, DescribeReport(Report2)));
+	}
+
+	/** 步骤在几层块里失败：每一层块的记录都写得出最里面那句原因（往外传时报告还在加记录，数组搬家后不能还读旧地址）。 */
+	TEST_METHOD(Fail_ReasonSurvivesNestedBlocks)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		const FFlakyMarkScope Flaky(1000);
+		// 前面垫的步数不一样，报告数组搬家的时机就不一样：挨个试，总有一次正好落在往外传的半路上
+		for (int32 Lead = 0; Lead < 24; ++Lead)
+		{
+			FString Steps;
+			for (int32 Index = 0; Index < Lead; ++Index)
+			{
+				Steps += TEXT(R"({"action":"mark","text":"垫"},)");
+			}
+			Steps += TEXT(R"({"id":"g1","action":"group","do":[{"id":"g2","action":"group","do":[{"id":"g3","action":"group","do":[)");
+			Steps += TEXT(R"({"id":"bad","action":"mark","text":"时好时坏"}]}]}]})");
+			FGameTestDiagSink Sink;
+			const TSharedRef<FGameTestScript> Script = ParseText(*FString::Printf(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","steps":[%s]})"), *Steps), Sink);
+			ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+			FGameTestRunner Runner;
+			FString Error;
+			const FGameTestReport& Report = RunToEnd(Runner, Script, Error);
+			for (const TCHAR* Id : { TEXT("g1"), TEXT("g2"), TEXT("g3") })
+			{
+				const FGameTestStepRecord* Block = LastById(Report, Id);
+				ASSERT_THAT(IsNotNull(Block));
+				ASSERT_THAT(IsTrue(Block->Message.Contains(TEXT("时好时坏")), Block->Message));
+			}
+		}
 	}
 };
 

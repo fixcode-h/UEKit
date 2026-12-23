@@ -413,7 +413,9 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 	}
 	// 记下是哪个叶子失败的：pauseOnFail 停住后可以在现场改了重试（RetryFailed）
 	PendingFailureLeaf = Node;
-	PropagateFailure(LeafFrame, InOutRecord.Message, InNowSeconds);
+	// 先拷一份原因：InOutRecord 就在 Report.Steps 里，往外传时每出一层块都往里加记录，数组搬家后原来的地址就失效了
+	const FString Reason = InOutRecord.Message;
+	PropagateFailure(LeafFrame, Reason, InNowSeconds);
 	if (!bFailurePending)
 	{
 		// 没停（没开 pauseOnFail）：不留着，免得之后块级失败停住时被认成这一步
