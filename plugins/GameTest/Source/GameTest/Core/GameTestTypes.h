@@ -115,10 +115,12 @@ struct GAMETEST_API FGameTestStepRecord
 	 */
 	TArray<FString> Calls;
 	/**
-	 * 失败后在现场改了这一步再重试过（2.13.0，gt.debug action=retry）：这条失败记录留着给人看，
-	 * 但已经被后面那次重试取代，不算进整次 run 的失败数。
+	 * 这条失败已经被后面那次重做取代：留着给人看，不算进整次 run 的失败数。
+	 * 两种来源：失败停住后在现场重试（2.13.0，gt.debug action=retry）、步骤或块写了 onFail: retry（2.21.0）。
 	 */
 	bool bSuperseded = false;
+	/** 这条结果是 onFail: retry 第几次重做得来的（2.21.0，报告 `retried`）：通过了也看得出它不稳；0 = 没重做过。 */
+	int32 Retried = 0;
 	/**
 	 * 每步时间拆开（2.15.0，报告 `timing`）：起步前因为步间隔、UI 操作间隔各等了多久，执行里稳住条件花了多久；
 	 * 剩下的是真正执行的时间。`durationMs` 只算执行（StartedAt 到 FinishedAt），等起步的那段不在里面。只有叶子步骤填。
@@ -213,6 +215,8 @@ struct GAMETEST_API FGameTestReport
 	/** 第几次跑（2.13.0，rerunOnFail）：1 = 第一次；大于 1 时 FirstRunId 是第一次那份报告。 */
 	int32 Attempt = 1;
 	FString FirstRunId;
+	/** 这次 run 里 onFail: retry 一共重做了几次（2.21.0，步骤和整块都算）：结论通过时，不为 0 说明有不稳的地方。 */
+	int32 Retried = 0;
 	/** 在现场改过再重试的步骤（2.13.0，id 或路径）：这次 run 的通过不算验证，要整份重跑一次。 */
 	TArray<FString> Patched;
 

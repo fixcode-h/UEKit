@@ -178,6 +178,9 @@ private:
 		bool bNeedTick = true;
 		/** 块上写了 timeScale（2.15.0）：进块前的时间缩放，出块换回去；0 = 这一块没改。 */
 		float PrevTimeScale = 0.0f;
+		//~ Block、Guard
+		/** 进来时报告里已有几条记录：后面的都是在它里面产生的（整块重做时知道哪些失败被取代、守护报做了几步）。 */
+		int32 StepsBefore = 0;
 		//~ Guard
 		TSharedPtr<FGameTestGuardDef> Guard;
 		/** 守护打断了一个叶子：处理完按 after 处理它（重做时把那串的下标退回去）。 */
@@ -186,7 +189,6 @@ private:
 		/** 打断的是一个在等的块（if 在稳住）：after=skip / fail 对这个块做。 */
 		bool bBlockInterrupted = false;
 		FString At;
-		int32 StepsBefore = 0;
 		bool bDoFailed = false;
 		FString DoError;
 	};
@@ -198,6 +200,8 @@ private:
 	void LeaveBlock(int32 InFrame, EGameTestStepStatus InStatus, const FString& InMessage, double InNowSeconds);
 	/** 失败往外传：从 InFrame 往外找块，按块的 onFail 处理（retry 重进、continue 吞掉、stop 继续往外）。 */
 	void PropagateFailure(int32 InFrame, const FString& InMessage, double InNowSeconds, bool bAllowPause = true);
+	/** 重做取代了从第 InFrom 条起的失败记录：标 superseded 留着给人看、不再算失败，重做次数加一。 */
+	void SupersedeFailures(int32 InFrom);
 	void PropagateSignal(EGameTestFlowSignal InSignal, const FString& InMessage, double InNowSeconds);
 	/** 弹到只剩 InKeep 帧（被弹的块记 InStatus，调 Leave）。 */
 	/** 还开着的块记失败（调 Leave 收拾作用域），没轮到的步骤记跳过 */

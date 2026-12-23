@@ -497,6 +497,122 @@ TEST_CLASS_WITH_FLAGS(GameTestScriptFlowTest, "GameTest.Script",
 		ASSERT_THAT(IsFalse(Report2.bSucceeded, DescribeReport(Report2)));
 	}
 
+	/** 步骤写了 onFail: retry，重做后通过：整次算通过，失败的那几条留着但标 superseded，报告写重做了几次。 */
+	TEST_METHOD(Retry_StepPassesAfterRedo)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		const FFlakyMarkScope Flaky(2);
+		FGameTestDiagSink Sink;
+		const TSharedRef<FGameTestScript> Script = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","steps":[
+			{"id":"slow","action":"mark","text":"时好时坏","onFail":"retry","retries":3},
+			{"id":"after","action":"mark","text":"照跑"}]})"), Sink);
+		ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+		FGameTestRunner Runner;
+		FString Error;
+		const FGameTestReport& Report = RunToEnd(Runner, Script, Error);
+		ASSERT_THAT(IsTrue(Report.bSucceeded, DescribeReport(Report)));
+		ASSERT_THAT(IsTrue(Report.Outcome == TEXT("passed"), Report.Outcome));
+		ASSERT_THAT(IsFalse(Report.ShouldRerun(1)));
+		ASSERT_THAT(AreEqual(2, CountById(Report, TEXT("slow"), EGameTestStepStatus::Failed), DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(0, Report.CountByStatus(EGameTestStepStatus::Failed), DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(1, CountById(Report, TEXT("after"), EGameTestStepStatus::Succeeded), DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(2, Report.Retried));
+		const FGameTestStepRecord* Last = LastById(Report, TEXT("slow"));
+		ASSERT_THAT(IsNotNull(Last));
+		ASSERT_THAT(IsTrue(Last->Status == EGameTestStepStatus::Succeeded && !Last->bSuperseded && Last->Retried == 2, DescribeReport(Report)));
+
+		// 写进 JSON 的样子（面板、Agent 看的是这份）
+		const TSharedPtr<FJsonObject> Json = Report.ToJson();
+		ASSERT_THAT(AreEqual(2, static_cast<int32>(Json->GetNumberField(TEXT("retried")))));
+		ASSERT_THAT(AreEqual(2, static_cast<int32>(Last->ToJson()->GetNumberField(TEXT("retried")))));
+		ASSERT_THAT(IsTrue(Report.Steps[0].ToJson()->GetBoolField(TEXT("superseded"))));
+	}
+
+	/** 整块重做后通过：那一轮块里的失败（包括里面嵌套的块、写了 continue 的）和块自己那条都算被取代。 */
+	TEST_METHOD(Retry_BlockPassesAfterRedo)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		const FFlakyMarkScope Flaky(2);
+		FGameTestDiagSink Sink;
+		const TSharedRef<FGameTestScript> Script = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","steps":[
+			{"id":"g","action":"group","name":"整段重做","onFail":"retry","retries":2,"do":[
+				{"id":"first","action":"mark","text":"时好时坏","onFail":"continue"},
+				{"id":"inner","action":"group","name":"里面一层","do":[{"id":"slow","action":"mark","text":"时好时坏"}]}]},
+			{"id":"after","action":"mark","text":"照跑"}]})"), Sink);
+		ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+		FGameTestRunner Runner;
+		FString Error;
+		const FGameTestReport& Report = RunToEnd(Runner, Script, Error);
+		ASSERT_THAT(IsTrue(Report.bSucceeded, DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(0, Report.CountByStatus(EGameTestStepStatus::Failed), DescribeReport(Report)));
+		for (const TCHAR* Id : { TEXT("first"), TEXT("slow"), TEXT("inner"), TEXT("g") })
+		{
+			ASSERT_THAT(AreEqual(1, CountById(Report, Id, EGameTestStepStatus::Failed), DescribeReport(Report)));
+			ASSERT_THAT(AreEqual(1, CountById(Report, Id, EGameTestStepStatus::Succeeded), DescribeReport(Report)));
+		}
+		ASSERT_THAT(AreEqual(1, Report.Retried));
+		const FGameTestStepRecord* Block = LastById(Report, TEXT("g"));
+		ASSERT_THAT(IsNotNull(Block));
+		ASSERT_THAT(AreEqual(1, Block->Retried));
+	}
+
+	/** 重做用完还是失败：照旧算失败，只有最后一次计数；失败步骤、历史按最后一次写。 */
+	TEST_METHOD(Retry_ExhaustedStillFails)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		const FFlakyMarkScope Flaky(100);
+		FGameTestDiagSink Sink;
+		const TSharedRef<FGameTestScript> Script = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","steps":[
+			{"id":"slow","action":"mark","text":"时好时坏","onFail":"retry","retries":2},
+			{"id":"never","action":"mark","text":"不该跑"}]})"), Sink);
+		ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+		FGameTestRunner Runner;
+		FString Error;
+		const FGameTestReport& Report = RunToEnd(Runner, Script, Error);
+		ASSERT_THAT(IsFalse(Report.bSucceeded, DescribeReport(Report)));
+		ASSERT_THAT(IsTrue(Report.Outcome == TEXT("failed"), Report.Outcome));
+		ASSERT_THAT(AreEqual(3, CountById(Report, TEXT("slow"), EGameTestStepStatus::Failed), DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(1, Report.CountByStatus(EGameTestStepStatus::Failed), DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(1, CountById(Report, TEXT("never"), EGameTestStepStatus::Skipped), DescribeReport(Report)));
+
+		// 整块重做用完：最后一轮里的那一步和块自己各算一条
+		const TSharedRef<FGameTestScript> Block = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t","steps":[
+			{"id":"g","action":"group","name":"整段重做","onFail":"retry","retries":1,"do":[{"id":"slow","action":"mark","text":"时好时坏"}]}]})"), Sink);
+		ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+		FGameTestRunner Runner2;
+		const FGameTestReport& Report2 = RunToEnd(Runner2, Block, Error);
+		ASSERT_THAT(IsFalse(Report2.bSucceeded, DescribeReport(Report2)));
+		ASSERT_THAT(AreEqual(2, CountById(Report2, TEXT("slow"), EGameTestStepStatus::Failed), DescribeReport(Report2)));
+		ASSERT_THAT(AreEqual(2, Report2.CountByStatus(EGameTestStepStatus::Failed), DescribeReport(Report2)));
+	}
+
+	/** 重做过的步骤之后又被守护判失败（不留失败记录的那种）：报告要补一条算数的失败，不能因为有被取代的失败就漏掉。 */
+	TEST_METHOD(Retry_LaterGuardFailureIsRecorded)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		const FFlakyMarkScope Flaky(1);
+		FGameTestDiagSink Sink;
+		const TSharedRef<FGameTestScript> Script = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t",
+			"vars":{"on":false},
+			"guards":[{"id":"stuck","name":"关不掉","when":{"expr":"$on","settleMs":0},"do":[{"id":"noop","action":"mark","text":"处理"}],"cooldownMs":0,"max":1}],
+			"steps":[
+			{"id":"slow","action":"mark","text":"时好时坏","onFail":"retry","retries":1},
+			{"id":"open","action":"set","var":"on","value":true},
+			{"id":"next","action":"mark","text":"照跑"},
+			{"id":"last","action":"mark","text":"照跑"}]})"), Sink);
+		ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+		FGameTestRunner Runner;
+		FString Error;
+		const FGameTestReport& Report = RunToEnd(Runner, Script, Error);
+		ASSERT_THAT(IsFalse(Report.bSucceeded, DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(1, Report.CountByStatus(EGameTestStepStatus::Failed), DescribeReport(Report)));
+		const bool bFlowFailed = Report.Steps.ContainsByPredicate([](const FGameTestStepRecord& InRecord)
+		{
+			return InRecord.Step.Action == FName(TEXT("flow")) && InRecord.Status == EGameTestStepStatus::Failed;
+		});
+		ASSERT_THAT(IsTrue(bFlowFailed, DescribeReport(Report)));
+	}
+
 	/** 步骤在几层块里失败：每一层块的记录都写得出最里面那句原因（往外传时报告还在加记录，数组搬家后不能还读旧地址）。 */
 	TEST_METHOD(Fail_ReasonSurvivesNestedBlocks)
 	{
