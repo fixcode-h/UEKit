@@ -115,10 +115,12 @@ struct GAMETEST_API FGameTestStepRecord
 	 */
 	TArray<FString> Calls;
 	/**
-	 * 失败后在现场改了这一步再重试过（2.13.0，gt.debug action=retry）：这条失败记录留着给人看，
-	 * 但已经被后面那次重试取代，不算进整次 run 的失败数。
+	 * 这条失败已经被后面那次重做取代：留着给人看，不算进整次 run 的失败数。
+	 * 两种来源：失败停住后在现场重试（2.13.0，gt.debug action=retry）、步骤或块写了 onFail: retry（2.21.0）。
 	 */
 	bool bSuperseded = false;
+	/** 这条结果是 onFail: retry 第几次重做得来的（2.21.0，报告 `retried`）：通过了也看得出它不稳；0 = 没重做过。 */
+	int32 Retried = 0;
 	/**
 	 * 每步时间拆开（2.15.0，报告 `timing`）：起步前因为步间隔、UI 操作间隔各等了多久，执行里稳住条件花了多久；
 	 * 剩下的是真正执行的时间。`durationMs` 只算执行（StartedAt 到 FinishedAt），等起步的那段不在里面。只有叶子步骤填。
@@ -183,6 +185,13 @@ struct GAMETEST_API FGameTestReport
 	 * 和 blocked 一样不算测试失败：要么用户停了游戏，要么环境出了事，重跑就好，不用改脚本。
 	 */
 	FString AbortedReason;
+	/**
+	 * 2.21.0：人为停止的（gt.stop、运行窗的停止按钮）。Outcome 仍写 aborted，和「游戏被停止」一样不算测试失败、也不自动重跑——
+	 * 不另加一种 Outcome：旧面板不认识的取值会当成失败。面板按这个标记显示「已停止」，AbortedReason 是谁停的。
+	 */
+	bool bCancelled = false;
+	/** 2.21.0：report.json 没写成的原因（磁盘满、目录只读…），写成了为空。只告诉人报告没存下来，不影响结论。 */
+	FString ReportError;
 	/** 这次 run 的 PIE 计划和结果（2.10.0，`{mode, why, map, fresh, result}`）；不管 PIE 的 run 为空。 */
 	TSharedPtr<FJsonObject> Pie;
 	/** 脚本快照（2.15.0，GameTestRunSnapshot）：`{dir（相对项目根）, files: [{path, sha1, bytes}], skipped?}`；临时步骤为空。 */
@@ -200,16 +209,24 @@ struct GAMETEST_API FGameTestReport
 	TArray<TSharedPtr<FJsonValue>> Environment;
 	/**
 	 * 失败类别（2.13.0，第一个算数的失败步骤的 payload.triage.category）：env / locate / timeout / value / script / crash / other。
-	 * 通过的 run 为空；aborted 记 env。
+	 * 通过的 run、人为停止的 run 为空；其余 aborted 记 env。
 	 */
 	FString FailCategory;
 	/** 第几次跑（2.13.0，rerunOnFail）：1 = 第一次；大于 1 时 FirstRunId 是第一次那份报告。 */
 	int32 Attempt = 1;
 	FString FirstRunId;
+	/** 这次 run 里 onFail: retry 一共重做了几次（2.21.0，步骤和整块都算）：结论通过时，不为 0 说明有不稳的地方。 */
+	int32 Retried = 0;
 	/** 在现场改过再重试的步骤（2.13.0，id 或路径）：这次 run 的通过不算验证，要整份重跑一次。 */
 	TArray<FString> Patched;
 
 	int32 CountByStatus(EGameTestStepStatus InStatus) const;
+
+	/**
+	 * 失败后要不要自动原样再跑（rerunOnFail）：只有测试真的没过才重跑。人为停止的（2.21.0）、前置不满足、游戏被停止的都不重跑，
+	 * 以前停止也记 failed，点了停止下一帧又从第一步跑起来。
+	 */
+	bool ShouldRerun(int32 InRerunsLeft) const;
 
 	TSharedPtr<FJsonObject> ToJson() const;
 };

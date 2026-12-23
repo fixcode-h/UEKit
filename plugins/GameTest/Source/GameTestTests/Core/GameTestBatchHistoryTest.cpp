@@ -91,6 +91,29 @@ TEST_CLASS_WITH_FLAGS(GameTestBatchTest, "GameTest.Batch",
 		ASSERT_THAT(IsTrue(First.IsValid() && GameTestJson::TryGetString(*First, TEXT("row"), Row) && Row == TEXT("item-0")));
 	}
 
+	/** 批量里点停止（2.21.0）：正在跑的那项记「已停止」（aborted + cancelled），不算失败，也不写第几步失败。 */
+	TEST_METHOD(CancelledRunIsNotCountedAsFailure)
+	{
+		FGameTestBatch Batch;
+		Batch.Start(TEXT("batch-4"), TEXT("x"), { TEXT("a.json"), TEXT("b.json") });
+		Batch.TakeNext();
+		Batch.Cancel();
+		FGameTestReport Report = MakeBatchReport(TEXT("a-1"), false);
+		Report.Outcome = TEXT("aborted");
+		Report.bCancelled = true;
+		Report.AbortedReason = TEXT("测试被人为停止");
+		Batch.OnRunFinished(Report);
+		ASSERT_THAT(IsTrue(Batch.GetItem(0).Status == TEXT("aborted") && Batch.GetItem(0).bCancelled));
+		ASSERT_THAT(AreEqual(0, Batch.GetItem(0).FailedStep));
+		ASSERT_THAT(IsTrue(Batch.GetItem(0).Message == TEXT("测试被人为停止")));
+
+		const TSharedPtr<FJsonObject> Json = Batch.ToJson();
+		double Failed = -1.0;
+		double Cancelled = 0.0;
+		ASSERT_THAT(IsTrue(Json.IsValid() && GameTestJson::TryGetNumber(*Json, TEXT("failed"), Failed) && Failed == 0.0));
+		ASSERT_THAT(IsTrue(GameTestJson::TryGetNumber(*Json, TEXT("cancelled"), Cancelled) && Cancelled == 1.0));
+	}
+
 	TEST_METHOD(CancelSkipsTheRest)
 	{
 		FGameTestBatch Batch;
@@ -130,6 +153,24 @@ TEST_CLASS_WITH_FLAGS(GameTestHistoryTest, "GameTest.History",
 		GameTestJson::TryGetString(*GameTestHistory::Compact(All), TEXT("smoke/a.json"), Marks);
 		const FString Expected = TEXT("f") + FString::ChrN(GameTestHistory::Keep - 1, TEXT('p'));
 		ASSERT_THAT(IsTrue(Marks == Expected, *Marks));
+	}
+
+	/** 人为停止的那次（2.21.0）留一条记录，但历史条上不是 f，也不写第几步失败。 */
+	TEST_METHOD(CancelledRunIsMarkedStopped)
+	{
+		FGameTestReport Report = MakeBatchReport(TEXT("a-1"), false);
+		Report.Outcome = TEXT("aborted");
+		Report.bCancelled = true;
+		const TSharedPtr<FJsonObject> Entry = GameTestHistory::MakeEntry(Report, TEXT("Saved/GameTest/x"));
+		bool bCancelled = false;
+		ASSERT_THAT(IsTrue(Entry.IsValid() && GameTestJson::TryGetBool(*Entry, TEXT("cancelled"), bCancelled) && bCancelled));
+		ASSERT_THAT(IsFalse(Entry->HasField(TEXT("failedStep"))));
+
+		FJsonObject All;
+		GameTestHistory::Append(All, TEXT("smoke/a.json"), Entry);
+		FString Marks;
+		GameTestJson::TryGetString(*GameTestHistory::Compact(All), TEXT("smoke/a.json"), Marks);
+		ASSERT_THAT(IsTrue(Marks == TEXT("a"), *Marks));
 	}
 };
 

@@ -9,6 +9,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Observe/Checks/GameTestCheck.h"
+#include "Observe/Checks/GameTestCond.h"
 
 void GameTestEventMatch::ValidateStep(const FJsonObject& InStep, FName InAction, const FGameTestExprScope& InScope, FGameTestDiagSink& InSink)
 {

@@ -812,7 +812,11 @@ void FGameTestRunner::AbortForWorld(const FString& InReason)
 	{
 		return;
 	}
-	Report.AbortedReason = InReason;
+	if (!Report.bCancelled)
+	{
+		// 人先按了停止、收尾段里游戏又停了：结论仍是「已停止」，环境事件里照样记一笔
+		Report.AbortedReason = InReason;
+	}
 	AddEnvironmentEvent(TEXT("aborted"), InReason);
 	if (bStepInFlight)
 	{
@@ -840,6 +844,14 @@ void FGameTestRunner::Cancel(const FString& InReason)
 		return;
 	}
 
+	// 先记下是人停的（2.21.0）：下面「失败即停」会直接走到 FinishRun，结论在那里定。不记的话结论是 failed，
+	// 子系统会按 rerunOnFail 自动重跑——人刚按了停止，下一帧又从头点起来
+	if (!Report.bCancelled)
+	{
+		Report.bCancelled = true;
+		Report.AbortedReason = FString::Printf(TEXT("测试被人为停止，没跑完：%s"), *InReason);
+	}
+
 	// 只有**真的有步骤在执行**时才把它标失败。取消恰好落在两步之间（步间隔里就是这个窗口，
 	// 默认 1 秒）时没有任何步骤在执行：此时不能去完成 CurrentRecord——那里面躺着的是**上一步
 	// 已记入报告**的记录，再 Add 一次会让报告出现重复条目、把上一步的成功改写成失败，而中间
@@ -852,7 +864,7 @@ void FGameTestRunner::Cancel(const FString& InReason)
 	}
 
 	// 场景有收尾段（2.7.0）：第一次停止先跑完收尾段把状态恢复，再停；收尾段里再按一次停止就立刻结束。
-	// 正在执行的那一步上面已经记了「已取消」，这次 run 照样算失败。
+	// 正在执行的那一步上面已经记了「已取消」，收尾段跑完后结论照样是「已停止」（aborted + cancelled）。
 	if (bActive && Flow.IsValid() && !Flow->IsInTeardown() && Flow->BeginTeardown(FString::Printf(TEXT("已取消：%s"), *InReason), GameTestClock::Now()))
 	{
 		bCancelling = false;
@@ -876,7 +888,8 @@ void FGameTestRunner::FinishRun()
 	// 没轮到执行的步骤如实标成跳过、还开着的块记失败，而不是从报告里消失。
 	if (Flow.IsValid())
 	{
-		Flow->Abort(!Report.AbortedReason.IsEmpty() ? TEXT("未执行（游戏已停止）")
+		Flow->Abort(Report.bCancelled ? TEXT("未执行（测试已停止）")
+			: !Report.AbortedReason.IsEmpty() ? TEXT("未执行（游戏已停止）")
 			: Flow->IsBlocked() ? TEXT("未执行（前置不满足）") : TEXT("未执行（前一步失败或整次 run 被取消）"), GameTestClock::Now());
 		const TSharedPtr<FJsonObject> Guards = Flow->GuardCounts();
 		Report.Guards = Guards.IsValid() && Guards->Values.Num() > 0 ? Guards : nullptr;
@@ -929,7 +942,7 @@ void FGameTestRunner::FillOutcome(bool bInBlocked)
 		Report.Outcome = TEXT("passed");
 		return;
 	}
-	// 2.10.0：游戏被停止 / 重开（不是脚本做的）是 aborted，和 blocked 一样不算测试失败
+	// 2.10.0：游戏被停止 / 重开（不是脚本做的）是 aborted，和 blocked 一样不算测试失败；2.21.0 起人为停止的也是（另带 cancelled）
 	if (!Report.AbortedReason.IsEmpty())
 	{
 		Report.Outcome = TEXT("aborted");

@@ -16,6 +16,8 @@
 #include "Core/GameTestWorld.h"
 #include "Core/Pie/GameTestCodeFreshness.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/Run/GameTestRunCleanup.h"
+#include "Core/Run/GameTestRunFiles.h"
 #include "Core/Run/GameTestRunSnapshot.h"
 #include "Editor/GameTestEditorApi.h"
 #include "Core/GameTestHistory.h"
@@ -373,11 +375,11 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 	}
 
 	const FString RunName = InName.IsEmpty() ? TEXT("run") : InName;
-	OutRunId = GameTestRun::MakeRunId(RunName, RunCounter.Increment());
+	const int32 RunSequence = RunCounter.Increment();
+	OutRunId = GameTestRun::MakeRunId(RunName, RunSequence);
 
-	const FString OutputDir = FPaths::Combine(
-		GameTestShot::GetOutputRootDir(),
-		FString::Printf(TEXT("%s-%s"), *RunName, *FDateTime::UtcNow().ToString(TEXT("%Y%m%d-%H%M%S"))));
+	// 目录名清掉非法字符、带行名和运行序号（2.21.0）：同一秒里跑几次也各有各的目录
+	const FString OutputDir = GameTestRunFiles::MakeDir(GameTestShot::GetOutputRootDir(), RunName, InRun.Row, FDateTime::UtcNow(), RunSequence);
 
 	ApplyBackgroundThrottleOverride();
 
@@ -516,7 +518,8 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 			RunHistory.Add(Summary);
 			// 失败了还能自动重跑（2.13.0）：这一次不进历史、不记批量的账，下一帧原样再跑；以重跑的结论为准
 			// （再跑通过记 flaky「时好时坏」，还失败记 failed），两次的报告都留在 gt.runs 里
-			if (Reruns > 0 && InReport.Outcome == TEXT("failed"))
+			// 人为停止的不重跑（2.21.0）：以前停止也算失败，点了停止下一帧又自动从头跑一遍
+			if (InReport.ShouldRerun(Reruns))
 			{
 				FGameTestScenarioRun Next = RunCopy;
 				Next.Attempt = RunCopy.Attempt + 1;
@@ -529,6 +532,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 				}
 				PendingRerun = MoveTemp(Next);
 				PendingRerunReport = InReport;
+				PendingRerunOutputDir = OutputRelative;
 				UE_LOG(LogGameTest, Display, TEXT("run '%s' 失败，按 rerunOnFail 原样再跑一次（第 %d 次）"), *InReport.Name, RunCopy.Attempt + 1);
 			}
 			else
@@ -537,6 +541,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 				GameTestHistory::Record(InReport, OutputRelative);
 				Batch.OnRunFinished(InReport);
 			}
+			PruneOldRuns();
 			LogFinishedSteps();
 			UE_LOG(LogGameTest, Display, TEXT("run '%s' 结束：ok=%d，步骤 %d 条"),
 				*InReport.Name, InReport.bSucceeded ? 1 : 0, InReport.Steps.Num());
@@ -724,7 +729,7 @@ void UGameTestSubsystem::DrivePendingRerun()
 		FString Reason;
 		UE_LOG(LogGameTest, Warning, TEXT("自动重跑没能开始（%s），按第一次的失败算"),
 			Result.IsValid() && Result->TryGetStringField(TEXT("error"), Reason) ? *Reason : TEXT("原因不明"));
-		GameTestHistory::Record(PendingRerunReport, FString());
+		GameTestHistory::Record(PendingRerunReport, PendingRerunOutputDir);
 		Batch.OnRunFinished(PendingRerunReport);
 		return;
 	}
@@ -813,7 +818,7 @@ void UGameTestSubsystem::CancelCurrentRun()
 	if (PendingRerun.IsSet())
 	{
 		PendingRerun.Reset();
-		GameTestHistory::Record(PendingRerunReport, FString());
+		GameTestHistory::Record(PendingRerunReport, PendingRerunOutputDir);
 		Batch.OnRunFinished(PendingRerunReport);
 	}
 	// 先停批量再停当前 run：不然当前 run 一收尾，下一帧批量又起下一个
@@ -1115,20 +1120,28 @@ void UGameTestSubsystem::HoldFocus(double InNowSeconds)
 	Runner->AddEnvironmentEvent(TEXT("focusPulled"), TEXT("已尝试把游戏窗口拉回前台"));
 }
 
-void UGameTestSubsystem::WriteReportFile(const FGameTestReport& InReport, const FString& InOutputDir) const
+void UGameTestSubsystem::WriteReportFile(const FGameTestReport& InReport, const FString& InOutputDir)
 {
-	if (InOutputDir.IsEmpty())
+	FString Error;
+	if (InOutputDir.IsEmpty() || GameTestRunFiles::WriteReport(InReport, InOutputDir, Error))
 	{
 		return;
 	}
-
-	const FString Path = FPaths::Combine(InOutputDir, TEXT("report.json"));
-	IFileManager::Get().MakeDirectory(*InOutputDir, /*Tree=*/true);
-
-	if (!FFileHelper::SaveStringToFile(
-		GameTestJson::ToPrettyString(InReport.ToJson()), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	// 存不下证物不该改判被测结论，但必须让人知道：日志留一行，返回和报告里也带上原因
+	UE_LOG(LogGameTest, Warning, TEXT("%s（本次 run 的结论不受影响）"), *Error);
+	if (Runner.IsValid())
 	{
-		// 存不下证物不该改判被测结论，但必须留下痕迹。
-		UE_LOG(LogGameTest, Warning, TEXT("报告落盘失败：%s（本次 run 的结论不受影响）"), *Path);
+		Runner->NoteReportError(Error);
 	}
+}
+
+void UGameTestSubsystem::PruneOldRuns() const
+{
+	const UGameTestSettings* Settings = GetDefault<UGameTestSettings>();
+	if (Settings == nullptr || Settings->MaxRunDirs <= 0)
+	{
+		return;
+	}
+	// 内存里还能回看的那几次（gt.runs）总要留着：它们的截图、证据在磁盘上
+	GameTestRunCleanup::PruneRunsInBackground(GameTestShot::GetOutputRootDir(), GameTestHistory::FilePath(), FMath::Max(Settings->MaxRunDirs, Settings->MaxRunHistory));
 }

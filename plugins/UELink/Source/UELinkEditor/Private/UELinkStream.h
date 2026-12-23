@@ -1,18 +1,18 @@
-// 推送通道：从 UEToVSLink（UEToVS 的编辑器插件，协议 2）合进来的本机 TCP 服务，一行一个 JSON。
+// 推送通道：从 UEToVSLink（协议 2）合进来的本机 TCP 服务，一行一个 JSON，给客户端推扩展和 UELink 的实时事件。
 //
-// 一次性命令回一行就关连接：
-//   {"cmd":"ping","protocol":2} -> {"ok":true,"project":..,"engine":..,"protocol":2,"plugin":"2.0.0","features":[...]}
-//   {"cmd":"openAsset"|"browseAsset","path":"/Game/..."}、{"cmd":"liveCoding"}、{"cmd":"runTests","id":"r1","filter":"Project.Foo"}
-// {"cmd":"subscribe","topics":["log","tests","liveCoding"]} 之后连接一直开着，服务主动推事件行
-// （{"event":"log"|"tests"|"liveCoding"|"subscribed",...}），客户端可以再发 subscribe 换主题。
+//   {"cmd":"ping","protocol":2} -> {"ok":true,"project":..,"engine":..,"protocol":2,"plugin":"2.0.0","features":[...]}，回一行就关连接
+//   {"cmd":"subscribe","topics":["forge.job","gt.record","uelink.job"]} 之后连接一直开着，服务主动推事件行
+//   （{"event":"<主题>",...}），客户端可以再发 subscribe 换主题（回 {"event":"subscribed",...}）。
+// 主题都带「前缀.」，事件经 FAgentPanelBridge::PublishEvent 推来。
 //
-// 令牌：请求里带 "token" 时必须和名片里的一致，不一致直接拒绝；不带令牌的是旧 UEToVS（兼容层，三期去掉，到时一律要求令牌）。
-// 端口写在名片的 stream 字段，同时写 Saved/UEToVSLink/port.txt 给旧 UEToVS。
-// 全部在游戏线程上跑（核心 ticker，20 Hz），套接字都是非阻塞的：客户端卡住或消失都不会卡编辑器（每个订阅者的发送缓冲有上限，
-// 超过软上限丢日志并计数，超过硬上限断开）。
+// 给旧版 UEToVS 留的一次性命令（openAsset / browseAsset / liveCoding / runTests）和 log / tests / liveCoding 三个主题 2.28 起去掉了：
+// UEToVS 0.7.0 起不连 UE，面板一直走 HTTP。旧命令回一句改用哪个操作。
 //
-// 日志不再自己挂 GLog，统一从 UELinkCore 的 FAgentPanelLog 环形缓冲按序号取。
-// Live Coding 的状态一直跟踪（只是轮询 IsCompiling，很便宜），这样 HTTP 发起的编译也能在 livecoding.status 里拿到结果。
+// 令牌：每个请求都要带 "token"，和名片里的一致才处理。端口写在名片的 stream 字段。
+// 全部在游戏线程上跑（核心 ticker，20 Hz），套接字都是非阻塞的：客户端卡住或消失都不会卡编辑器（每个订阅者的发送缓冲有上限，超过就断开）。
+//
+// 自动化测试和 Live Coding 的跟踪也在这个类里（HTTP 的 tests.*、livecoding.* 从这里取结果）：都要每 tick 看一眼，
+// 日志统一从 UELinkCore 的 FAgentPanelLog 环形缓冲按序号取，不自己挂 GLog。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -35,11 +35,11 @@ public:
 	void Start();
 	void Stop();
 
-	/** 推送通道和旧 UEToVS 协议里 ping 报的能力 */
+	/** 名片和 ping 里报的能力 */
 	static TArray<FString> Features();
 
-	// ---- 给 HTTP 操作用（UELinkStreamOps.cpp），和推送通道共用同一份状态
-	/** 开始跑自动化测试；返回 false 时 Error 是原因。结果按 tests 事件推送，也记进 TestsStatus */
+	// ---- 给 HTTP 操作用（UELinkStreamOps.cpp）
+	/** 开始跑自动化测试；返回 false 时 Error 是原因。结果记进 TestsStatus */
 	bool StartTests(const FString& RunId, const FString& Filter, FString& Error);
 	/** 当前或最近一次测试运行的状态和每条测试的结果 */
 	TSharedPtr<FJsonObject> TestsStatus() const;
@@ -47,10 +47,11 @@ public:
 	TSharedPtr<FJsonObject> LiveCodingStatus() const;
 	/** 触发 Live Coding；Message 非空时是附带说明（例如 already compiling） */
 	bool TriggerLiveCoding(FString& Message, FString& Error);
-	/** 打开资源（bBrowse 时只在内容浏览器里定位）；Message 是附带说明 */
-	bool OpenAsset(const FString& Path, bool bBrowse, FString& Message, FString& Error);
 
 private:
+	/** 自动化测试直接喂一行请求看回什么（UELinkStreamProtocolTest.cpp），不用真的连端口 */
+	friend struct FUELinkStreamTestAccess;
+
 	struct FClient
 	{
 		FSocket* Socket = nullptr;
@@ -64,13 +65,9 @@ private:
 		TArray<uint8> In;
 		TArray<uint8> Out;
 		int32 OutOffset = 0;
-		bool bLog = false;
-		bool bTests = false;
-		bool bLiveCoding = false;
-		/** 扩展的主题（带「前缀.」的，如 forge.job、gt.record） */
+		/** 订阅的主题（带「前缀.」的，如 forge.job、gt.record、uelink.job） */
 		TSet<FString> ExtTopics;
 		bool bDead = false;
-		int64 Dropped = 0;
 	};
 
 	/** 自动化测试框架的回调：在调用线程上拷出来，Tick 里再处理 */
@@ -78,10 +75,8 @@ private:
 	{
 		bool bStart = false;
 		FString Name;
-		uint64 Seq = 0;
 		double Time = 0.0;
 		TArray<FString> Errors;
-		TArray<FString> Warnings;
 	};
 
 	struct FTestRecord
@@ -103,13 +98,9 @@ private:
 	void ApplyTopics(FSubscriber& Sub, const TArray<FString>& Topics);
 	void HandleSubscriberLine(FSubscriber& Sub, const FString& Line);
 	void Enqueue(FSubscriber& Sub, const FString& JsonLine);
-	void Broadcast(const FString& JsonLine, bool bTestsTopic, bool bLiveCodingTopic);
-	void BroadcastLogs(const FString& LinesJson, int32 LineCount, int64 Dropped);
 	/** 扩展经 FAgentPanelBridge::PublishEvent 推来的事件：转给订阅了这个主题的客户端 */
 	void OnExtensionEvent(const FString& Topic, const TSharedRef<FJsonObject>& Event);
 	void Flush(FSubscriber& Sub);
-	bool WantsLogs() const;
-	void ProcessLogs(const TArray<FAgentPanelLog::FEntry>& Entries, int64 Dropped);
 
 	// 自动化测试（UELinkStreamTests.cpp）
 	void OnTestStart(FAutomationTestBase* Test);
@@ -133,9 +124,8 @@ private:
 	TArray<FSubscriber> Subscribers;
 	FTSTicker::FDelegateHandle TickHandle;
 	FDelegateHandle ExtensionEventHandle;
-	/** 从日志缓冲取到哪了；日志行里的时间按 StartSeconds 换成相对秒数（和 UEToVSLink 一样） */
+	/** 从日志缓冲取到哪了（跑测试、编 Live Coding 时才取） */
 	uint64 LogCursor = 0;
-	double StartSeconds = 0.0;
 
 	// 测试
 	TQueue<FTestEvent, EQueueMode::Mpsc> TestEvents;
@@ -149,11 +139,9 @@ private:
 	bool bTestInProgress = false;
 	FString TestRunMessage;
 	FString CurrentTestName;
-	uint64 CurrentTestStartSeq = 0;
 	double CurrentTestStartTime = 0.0;
 	int32 TestsPassed = 0;
 	int32 TestsFailed = 0;
-	TArray<FAgentPanelLog::FEntry> RunLogs;
 	TArray<FTestRecord> FinishedTests;
 	FDelegateHandle TestStartHandle;
 	FDelegateHandle TestEndHandle;

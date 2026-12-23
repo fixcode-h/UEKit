@@ -64,6 +64,10 @@ TSharedPtr<FJsonObject> FGameTestStepRecord::ToJson() const
 	{
 		Json->SetBoolField(TEXT("superseded"), true);
 	}
+	if (Retried > 0)
+	{
+		Json->SetNumberField(TEXT("retried"), Retried);
+	}
 	if (Calls.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> Values;
@@ -126,13 +130,18 @@ int32 FGameTestReport::CountByStatus(EGameTestStepStatus InStatus) const
 	for (const FGameTestStepRecord& Record : Steps)
 	{
 		// 只记一笔的失败（附带 GM 出错）不算失败：整次 run 的成败和 failed 计数都不含它，另计 warned
-		// 现场改过再重试的那条失败（2.13.0）同样不算：后面那次重试的结果才算
+		// 被重做取代的那条失败（现场重试 2.13.0、onFail: retry 2.21.0）同样不算：后面那次的结果才算
 		if (Record.Status == InStatus && !((Record.bWarn || Record.bSuperseded) && InStatus == EGameTestStepStatus::Failed))
 		{
 			++Count;
 		}
 	}
 	return Count;
+}
+
+bool FGameTestReport::ShouldRerun(int32 InRerunsLeft) const
+{
+	return InRerunsLeft > 0 && !bCancelled && Outcome == TEXT("failed");
 }
 
 TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
@@ -162,6 +171,14 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	if (!AbortedReason.IsEmpty())
 	{
 		Json->SetStringField(TEXT("abortedReason"), AbortedReason);
+	}
+	if (bCancelled)
+	{
+		Json->SetBoolField(TEXT("cancelled"), true);
+	}
+	if (!ReportError.IsEmpty())
+	{
+		Json->SetStringField(TEXT("reportError"), ReportError);
 	}
 	if (Pie.IsValid())
 	{
@@ -203,6 +220,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	{
 		Json->SetNumberField(TEXT("attempt"), Attempt);
 		Json->SetStringField(TEXT("firstRunId"), FirstRunId);
+	}
+	if (Retried > 0)
+	{
+		Json->SetNumberField(TEXT("retried"), Retried);
 	}
 	if (Patched.Num() > 0)
 	{

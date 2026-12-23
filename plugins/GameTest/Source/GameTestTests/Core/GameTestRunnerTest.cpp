@@ -439,6 +439,37 @@ TEST_CLASS_WITH_FLAGS(GameTestRunnerTest, "GameTest.Runner",
 		ASSERT_THAT(IsTrue(StatusOf(Report, 2, bFound) == EGameTestStepStatus::Skipped, RunnerDescribeReport(Report)));
 	}
 
+	/**
+	 * 人为停止不是测试失败（2.21.0）：结论 aborted 并带 cancelled，写了 rerunOnFail 也不再自动重跑。
+	 * 以前结论是 failed，点了停止下一帧又从第一步跑起来，还在历史里记成一次失败。
+	 */
+	TEST_METHOD(Cancel_IsStoppedNotFailedAndNeverReruns)
+	{
+		FGameTestRunner Runner;
+		FGameTestRuntimeState RuntimeState;
+		FString Error;
+		ASSERT_THAT(IsTrue(Runner.StartRun(
+			MakeRequest({ MakeNeverSatisfiedStep(0, 60000), MakeMarkStep(1) }), RuntimeState, nullptr, Error), *Error));
+		Runner.Tick(0.0);
+		Runner.Cancel(TEXT("测试取消"));
+
+		const FGameTestReport& Report = Runner.GetReport();
+		ASSERT_THAT(IsTrue(Report.Outcome == TEXT("aborted"), *Report.Outcome));
+		ASSERT_THAT(IsTrue(Report.bCancelled, TEXT("要能和「游戏被停止」分开")));
+		ASSERT_THAT(IsTrue(Report.AbortedReason.Contains(TEXT("测试取消")), *Report.AbortedReason));
+		ASSERT_THAT(IsFalse(Report.bSucceeded));
+		ASSERT_THAT(IsFalse(Report.ShouldRerun(3), TEXT("人停的不重跑")));
+
+		// 真的失败照旧重跑，次数用完就不再跑
+		FGameTestRunner Failing;
+		ASSERT_THAT(IsTrue(Failing.StartRun(MakeRequest({ MakeFailingStep(0) }), RuntimeState, nullptr, Error), *Error));
+		Failing.Tick(0.0);
+		ASSERT_THAT(IsTrue(Failing.GetReport().Outcome == TEXT("failed"), *Failing.GetReport().Outcome));
+		ASSERT_THAT(IsFalse(Failing.GetReport().bCancelled));
+		ASSERT_THAT(IsTrue(Failing.GetReport().ShouldRerun(1)));
+		ASSERT_THAT(IsFalse(Failing.GetReport().ShouldRerun(0)));
+	}
+
 	/** 还没 Tick 就取消：全部步骤如实标 skipped（不能凭空多出一条空步骤记录）。 */
 	TEST_METHOD(Cancel_BeforeAnyStepSkipsAll)
 	{

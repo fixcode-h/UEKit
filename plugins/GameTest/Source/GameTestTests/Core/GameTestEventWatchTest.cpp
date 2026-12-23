@@ -9,6 +9,7 @@
 #include "Core/Script/GameTestDiag.h"
 #include "Core/Script/GameTestFlowContext.h"
 
+#include "Async/Async.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 
@@ -110,6 +111,49 @@ TEST_CLASS_WITH_FLAGS(GameTestEventWatchTest, "GameTest.Events",
 		GameTestEventMatch::Commit(TEXT("guard:g1"));
 		ASSERT_THAT(AreEqual(1, GameTestEventWatch::GetCursor(TEXT("t"), TEXT("guard:g1"))));
 		ASSERT_THAT(AreEqual(0, GameTestEventWatch::GetCursor(TEXT("t"))));
+	}
+
+	/**
+	 * 别的线程一直在写日志时反复挂上 / 摘掉日志监听（2.21.0）。以前是握着自己的锁去摘挂日志设备，
+	 * 正好撞上另一个线程在写日志就互相等，编辑器永久无响应（这条用例在旧代码上会卡死，不是报失败）。
+	 */
+	TEST_METHOD(WatchLog_AttachDetachWhileOtherThreadLogs)
+	{
+		FGameTestLogPattern Pattern;
+		Pattern.Name = TEXT("hit");
+		Pattern.Has = TEXT("gametest-tap-probe");
+		const TFuture<void> Writer = Async(EAsyncExecution::ThreadPool, []()
+		{
+			for (int32 Line = 0; Line < 400; ++Line)
+			{
+				UE_LOG(LogTemp, Log, TEXT("gametest-tap-probe %d"), Line);
+			}
+		});
+		bool bAllWatched = true;
+		for (int32 Round = 0; Round < 200; ++Round)
+		{
+			FString Error;
+			GameTestEventWatch::BeginRun(1.0);
+			GameTestEventWatch::Open(TEXT("tap"), FGameTestEventWatchOptions());
+			bAllWatched &= GameTestEventWatch::WatchLog(TEXT("tap"), { Pattern }, Error);
+			GameTestEventWatch::Reset();
+		}
+		Writer.Wait();
+		ASSERT_THAT(IsTrue(bAllWatched));
+		ASSERT_THAT(IsFalse(GameTestEventWatch::Has(TEXT("tap")), TEXT("Reset 之后监听要清掉")));
+
+		// 摘掉再挂上照样收得到；摘掉以后打的行不会再记
+		FString Error;
+		GameTestEventWatch::BeginRun(1.0);
+		GameTestEventWatch::Open(TEXT("tap"), FGameTestEventWatchOptions());
+		ASSERT_THAT(IsTrue(GameTestEventWatch::WatchLog(TEXT("tap"), { Pattern }, Error), Error));
+		UE_LOG(LogTemp, Log, TEXT("gametest-tap-probe again"));
+		ASSERT_THAT(AreEqual(1, GameTestEventWatch::LastN(TEXT("tap"))));
+		GameTestEventWatch::Reset();
+		GameTestEventWatch::Open(TEXT("tap"), FGameTestEventWatchOptions());
+		UE_LOG(LogTemp, Log, TEXT("gametest-tap-probe after reset"));
+		ASSERT_THAT(AreEqual(0, GameTestEventWatch::LastN(TEXT("tap"))));
+		GameTestEventWatch::Reset();
 	}
 
 	/** 写法检查：from 拼错、events.wait 什么都没写、count 没写比较都在加载时报。 */

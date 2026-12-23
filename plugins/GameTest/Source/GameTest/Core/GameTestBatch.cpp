@@ -108,6 +108,14 @@ void FGameTestBatch::OnRunFinished(const FGameTestReport& InReport)
 		: InReport.Outcome == TEXT("blocked") ? TEXT("blocked")
 		: InReport.Outcome == TEXT("aborted") ? TEXT("aborted")
 		: InReport.Outcome == TEXT("flaky") ? TEXT("flaky") : TEXT("failed");
+	if (InReport.bCancelled)
+	{
+		// 人为停止的（2.21.0）：写谁停的就够，不写「第 N 步失败」——停下那一步记的「已取消」不是测试失败
+		Item.bCancelled = true;
+		Item.Message = InReport.AbortedReason.Left(GBatchMaxMessageChars);
+		++Serial;
+		return;
+	}
 	if (!InReport.AbortedReason.IsEmpty())
 	{
 		Item.Message = InReport.AbortedReason.Left(GBatchMaxMessageChars);
@@ -199,6 +207,16 @@ TSharedPtr<FJsonObject> FGameTestBatch::ToJson() const
 	{
 		Json->SetNumberField(TEXT("aborted"), Aborted);
 	}
+	// 其中人为停止的（2.21.0）：算在 aborted 里，单独给个数，面板分开写「已停止」和「游戏被停止」
+	int32 Cancelled = 0;
+	for (const FGameTestBatchItem& Item : Items)
+	{
+		Cancelled += Item.bCancelled ? 1 : 0;
+	}
+	if (Cancelled > 0)
+	{
+		Json->SetNumberField(TEXT("cancelled"), Cancelled);
+	}
 	if (const int32 Blocked = Count(TEXT("blocked")))
 	{
 		Json->SetNumberField(TEXT("blocked"), Blocked);
@@ -224,6 +242,10 @@ TSharedPtr<FJsonObject> FGameTestBatch::ToJson() const
 			Entry->SetStringField(TEXT("name"), Item.Name);
 		}
 		Entry->SetStringField(TEXT("status"), Item.Status);
+		if (Item.bCancelled)
+		{
+			Entry->SetBoolField(TEXT("cancelled"), true);
+		}
 		if (!Item.RunId.IsEmpty())
 		{
 			Entry->SetStringField(TEXT("runId"), Item.RunId);

@@ -233,7 +233,7 @@ public:
 
 	void Tick(double InNowSeconds);
 
-	/** 请求取消：当前步标失败，余下步骤标跳过，然后收尾。 */
+	/** 请求取消（人按了停止）：当前步标失败，余下步骤标跳过，然后收尾；结论 aborted 并带 cancelled（2.21.0），不算测试失败、不自动重跑。 */
 	void Cancel(const FString& InReason);
 
 	/**
@@ -253,6 +253,12 @@ public:
 	 * Agent 看失败步骤时能看到「这期间编辑器失去过焦点」，知道是环境问题。没有 run 时什么都不做。
 	 */
 	void AddEnvironmentEvent(const FString& InKind, const FString& InNote);
+
+	/** 报告文件没写成（2.21.0）：原因记进报告的 reportError，gt.run / gt.job / gt.report 都带上，不只留一行日志。结论不变。 */
+	void NoteReportError(const FString& InError)
+	{
+		Report.ReportError = InError;
+	}
 
 	/** 进行中（或刚结束）的报告，供 `job` 轮询。 */
 	const FGameTestReport& GetReport() const
