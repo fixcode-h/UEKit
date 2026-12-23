@@ -1,4 +1,4 @@
-// 推送通道那边能力的 HTTP 入口：面板（以及以后的 VS 扩展）不订阅也能用请求 / 应答拿到测试和 Live Coding 的结果。
+// 自动化测试和 Live Coding 结果的 HTTP 操作（跟踪在 FUELinkStream 里做，它本来就每 tick 跑）。
 //   tests.run    {filter, id?}  开始跑自动化测试（同一时间只能跑一组）
 //   tests.status {}             当前或最近一次测试运行：running、passed、failed、每条测试的结果和错误
 //   livecoding.status {}        当前或最近一次 Live Coding：phase（idle / compiling / finished）、result、编译输出末尾

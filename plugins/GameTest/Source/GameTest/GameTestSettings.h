@@ -70,6 +70,17 @@ public:
 	int32 MaxRunHistory = 20;
 
 	/**
+	 * 产物根目录下留多少个 run 目录（报告、截图、回放图）：每次 run 结束时把更早的删掉，0 = 不清理。
+	 * 运行历史（每个场景最近 30 次）还引用着的不删，基线、录制截图、自己放进去的文件也不动；要长期留某一次，在它的目录名后面加几个字。
+	 */
+	UPROPERTY(EditAnywhere, config, Category = "GameTest", meta = (DisplayName = "保留的 run 目录数(0=不清理)", ClampMin = "0", ClampMax = "100000"))
+	int32 MaxRunDirs = 200;
+
+	/** 超过字数上限的返回写成文件放在产物根目录的 responses/ 下，只留最近这么多份，0 = 不清理。 */
+	UPROPERTY(EditAnywhere, config, Category = "GameTest", meta = (DisplayName = "保留的超长返回文件数(0=不清理)", ClampMin = "0", ClampMax = "10000"))
+	int32 MaxResponseFiles = 50;
+
+	/**
 	 * 一步失败时自动留证据：截图、控件快照（含选择器的候选）、失败前后 50 行日志，写进这次 run 产物目录的 failures/ 下，
 	 * 报告里只记路径。一次 run 最多留 5 份。关掉可以省下失败时的一次截图。
 	 */

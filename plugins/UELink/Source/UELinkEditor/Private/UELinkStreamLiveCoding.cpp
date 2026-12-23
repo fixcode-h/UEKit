@@ -1,6 +1,5 @@
-// Live Coding：不管是谁触发的（VS 里按快捷键、面板的 Agent、编辑器里点按钮），都跟踪到结束，
-// 把 LogLiveCoding 的输出和 LiveCodingConsole 日志末尾的编译器输出推给订阅了 liveCoding 的客户端，结果记下来给 livecoding.status。
-// 从 UEToVSLink 搬过来；原来只在有订阅者时才跟踪，合并后一直跟踪（每 tick 只问一次 IsCompiling），这样 HTTP 触发的编译也有结果。
+// Live Coding：不管是谁触发的（面板的 Agent、编辑器里点按钮或按快捷键），都跟踪到结束（每 tick 只问一次 IsCompiling，很便宜），
+// 把 LogLiveCoding 的输出、LiveCodingConsole 日志末尾的编译器输出和结果记下来给 livecoding.status。从 UEToVSLink 搬过来。
 #include "UELinkStream.h"
 #include "UELinkStreamJson.h"
 
@@ -154,7 +153,7 @@ TSharedPtr<FJsonObject> FUELinkStream::LiveCodingStatus() const
 	Out->SetStringField(TEXT("phase"), LiveCodingPhase);
 	if (!LiveCodingResult.IsEmpty())
 	{
-		// success / failed / noChanges / cancelled / unknown，和推送的 finished 事件一样
+		// success / failed / noChanges / cancelled / unknown
 		Out->SetStringField(TEXT("result"), LiveCodingResult);
 	}
 	if (!LiveCodingMessage.IsEmpty())
@@ -190,7 +189,6 @@ void FUELinkStream::TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries
 		LiveCodingStart = FPlatformTime::Seconds();
 		LiveCodingConsolePath = FindLiveCodingConsoleLog();
 		LiveCodingConsoleStartBytes = LiveCodingConsolePath.IsEmpty() ? 0 : FMath::Max<int64>(0, IFileManager::Get().FileSize(*LiveCodingConsolePath));
-		Broadcast(TEXT("{\"event\":\"liveCoding\",\"phase\":\"started\"}"), false, true);
 		// 这一 tick 的日志是在知道开始编译之前取的（Tick 里只在编译中才取），下一 tick 起才有 LogLiveCoding 的行
 		return;
 	}
@@ -199,24 +197,15 @@ void FUELinkStream::TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries
 		return;
 	}
 
-	TArray<FString> Output;
 	for (const FAgentPanelLog::FEntry& Entry : Entries)
 	{
 		if (Entry.Category != FName(TEXT("LogLiveCoding")))
 		{
 			continue;
 		}
-		Output.Add(Entry.Text);
+		LiveCodingOutput.Add(Entry.Text);
 		LiveCodingHints.Add(Entry.Text);
 		bLiveCodingSawError |= Entry.Verbosity <= ELogVerbosity::Error;
-	}
-	if (Output.Num() > 0)
-	{
-		LiveCodingOutput.Append(Output);
-		FString Json = TEXT("{\"event\":\"liveCoding\",\"phase\":\"output\",\"lines\":");
-		UELinkStream::AppendJsonStringArray(Json, Output);
-		Json.AppendChar(TEXT('}'));
-		Broadcast(Json, false, true);
 	}
 
 	if (bCompiling)
@@ -232,14 +221,7 @@ void FUELinkStream::TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries
 	{
 		bTailError |= Line.Contains(TEXT(": error ")) || Line.Contains(TEXT(": fatal error "));
 	}
-	if (Tail.Num() > 0)
-	{
-		LiveCodingOutput.Append(Tail);
-		FString Json = TEXT("{\"event\":\"liveCoding\",\"phase\":\"output\",\"source\":\"console\",\"lines\":");
-		UELinkStream::AppendJsonStringArray(Json, Tail);
-		Json.AppendChar(TEXT('}'));
-		Broadcast(Json, false, true);
-	}
+	LiveCodingOutput.Append(Tail);
 	if (LiveCodingOutput.Num() > UELinkStream::MaxStatusOutputLines)
 	{
 		LiveCodingOutput.RemoveAt(0, LiveCodingOutput.Num() - UELinkStream::MaxStatusOutputLines);
@@ -280,17 +262,6 @@ void FUELinkStream::TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries
 	}
 
 	LiveCodingDurationMs = (FPlatformTime::Seconds() - LiveCodingStart) * 1000.0;
-	FString Json = TEXT("{\"event\":\"liveCoding\",\"phase\":\"finished\",\"result\":");
-	UELinkStream::AppendJsonString(Json, Result);
-	Json.Appendf(TEXT(",\"durationMs\":%.0f"), LiveCodingDurationMs);
-	if (!Message.IsEmpty())
-	{
-		Json.Append(TEXT(",\"message\":"));
-		UELinkStream::AppendJsonString(Json, Message);
-	}
-	Json.AppendChar(TEXT('}'));
-	Broadcast(Json, false, true);
-
 	LiveCodingPhase = TEXT("finished");
 	LiveCodingResult = Result;
 	LiveCodingMessage = Message;

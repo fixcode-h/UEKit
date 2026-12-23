@@ -381,6 +381,8 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 			InOutRecord.Message = FString::Printf(TEXT("%s；%s"), *InOutRecord.Message, *Error);
 		}
 	}
+	// 重做得来的结果记上是第几次（2.21.0）：通过了也看得出这一步不稳
+	InOutRecord.Retried = LeafAttempt;
 	// 子脚本里跑的叶子也记调用链（2.9.5）：以前只有块和跳过的记录带，面板没法把子脚本的步骤挂到调用下面
 	InOutRecord.Calls = CurrentCalls();
 	// 收尾段里失败只记警告：主流程的结论不该被收尾改掉；接着跑下一步，尽量把状态恢复干净
@@ -405,6 +407,8 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 		RetryLeaf = Node;
 		RetryAttempt = LeafAttempt + 1;
 		InOutRecord.Message = FString::Printf(TEXT("%s；重做第 %d 次（共 %d 次）"), *InOutRecord.Message, RetryAttempt, Node->Retries);
+		// 这条失败由重做的结果说了算（2.21.0）：以前照样计进失败数，重做通过了整次还是失败
+		SupersedeFailures(Report.Steps.Num() - 1);
 		return;
 	}
 	if (Step.FailMode == EGameTestFailMode::Continue)
@@ -413,7 +417,9 @@ void FGameTestFlow::OnLeafFinished(FGameTestStepRecord& InOutRecord, double InNo
 	}
 	// 记下是哪个叶子失败的：pauseOnFail 停住后可以在现场改了重试（RetryFailed）
 	PendingFailureLeaf = Node;
-	PropagateFailure(LeafFrame, InOutRecord.Message, InNowSeconds);
+	// 先拷一份原因：InOutRecord 就在 Report.Steps 里，往外传时每出一层块都往里加记录，数组搬家后原来的地址就失效了
+	const FString Reason = InOutRecord.Message;
+	PropagateFailure(LeafFrame, Reason, InNowSeconds);
 	if (!bFailurePending)
 	{
 		// 没停（没开 pauseOnFail）：不留着，免得之后块级失败停住时被认成这一步
@@ -465,6 +471,7 @@ void FGameTestFlow::EnterBlock(const FGameTestNode& InNode, int32 InAttempt, dou
 	Frame.ErrorSeq = Context->LogTap ? Context->LogTap->GetErrorSeq() : 0;
 	Frame.LuaErrorSeq = GameTestLuaBridge::ErrorSeq();
 	Frame.bNeedTick = true;
+	Frame.StepsBefore = Report.Steps.Num();
 	if (InNode.TimeScale > 0.0f)
 	{
 		// 块上的 timeScale（2.15.0）：进块换、出块（做完、失败、被信号穿过、取消）在 LeaveBlock 里换回
@@ -581,6 +588,7 @@ void FGameTestFlow::LeaveBlock(int32 InFrame, EGameTestStepStatus InStatus, cons
 		Frame.Payload->SetNumberField(TEXT("attempt"), Frame.Attempt);
 	}
 	AddRecord(Node, InStatus, InMessage, Frame.StartedAt, InNowSeconds, Frame.Payload, true);
+	Report.Steps.Last().Retried = Frame.Attempt;
 	const bool bWarn = Node.bHookNote && InStatus == EGameTestStepStatus::Failed;
 	Emit(TEXT("leave"), &Node, bWarn ? TEXT("warned") : StatusWord(InStatus), -1, FString(), (InNowSeconds - Frame.StartedAt) * 1000.0);
 }
@@ -646,9 +654,11 @@ void FGameTestFlow::PropagateFailure(int32 InFrame, const FString& InMessage, do
 			}
 			if (Node.Step.FailMode == EGameTestFailMode::Retry && Attempt < Node.Retries)
 			{
-				// 整块重做：从块的第一步开始，状态全新。
+				// 整块重做：从块的第一步开始，状态全新。这一轮里的失败（里面的步骤、嵌套的块、块自己）都由重做的结果取代。
+				const int32 RoundStart = Frames[Index].StepsBefore;
 				LeaveBlock(Index, EGameTestStepStatus::Failed, FString::Printf(TEXT("%s；重做第 %d 次（共 %d 次）"), *InMessage, Attempt + 1, Node.Retries),
 					InNowSeconds);
+				SupersedeFailures(RoundStart);
 				EnterBlock(Node, Attempt + 1, InNowSeconds);
 				return;
 			}
@@ -663,6 +673,20 @@ void FGameTestFlow::PropagateFailure(int32 InFrame, const FString& InMessage, do
 		--Index;
 	}
 	Fail(InMessage, InNowSeconds);
+}
+
+void FGameTestFlow::SupersedeFailures(int32 InFrom)
+{
+	for (int32 Index = FMath::Max(0, InFrom); Index < Report.Steps.Num(); ++Index)
+	{
+		// 只记一笔的失败（附带 GM 出错）本来就不算失败，照旧按警告显示
+		FGameTestStepRecord& Record = Report.Steps[Index];
+		if (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn)
+		{
+			Record.bSuperseded = true;
+		}
+	}
+	++Report.Retried;
 }
 
 void FGameTestFlow::PropagateSignal(EGameTestFlowSignal InSignal, const FString& InMessage, double InNowSeconds)
@@ -714,7 +738,8 @@ void FGameTestFlow::Fail(const FString& InMessage, double InNowSeconds)
 	bool bHasFailure = false;
 	for (const FGameTestStepRecord& Record : Report.Steps)
 	{
-		bHasFailure = bHasFailure || Record.Status == EGameTestStepStatus::Failed;
+		// 被重做取代的、只记一笔的都不算数：只剩它们时也要补，不然结论失败、报告里却找不到失败的步骤
+		bHasFailure = bHasFailure || (Record.Status == EGameTestStepStatus::Failed && !Record.bWarn && !Record.bSuperseded);
 	}
 	if (!bHasFailure)
 	{

@@ -23,7 +23,7 @@ UEKit 是放进 UE 项目 `Plugins/` 的插件合集。Agent 面板的 UE 页可
 ### 谁在用这些插件
 
 - **Agent 面板的 UE 插件**（`fixcode-h/agent-plugins` 的 `ue/`）：走 HTTP `/rpc`，负责安装 / 卸载、网页界面（AssetForge 页、GameTest 页），并把能力做成 MCP 工具（`ue_*`、`ue_forge`、`ue_gametest`）交给 Agent。**所有 UE 侧能力都经 UELink 到面板，再由面板给 Agent**，扩展插件不直接面向 Agent。
-- **UEToVS 不连 UE**（0.7.0 起）：它只管 VS 里的代码体验和给 Agent 的代码信息，日志、Live Coding、测试结果都不经过它。推送通道里那几条旧的一次性命令（`openAsset`、`liveCoding`、`runTests`）是给旧版 UEToVS 留的，新功能不要再往那边加。
+- **UEToVS 不连 UE**（0.7.0 起）：它只管 VS 里的代码体验和给 Agent 的代码信息，日志、Live Coding、测试结果都不经过它。推送通道只推事件，请求一律走 HTTP `/rpc`（以前给旧版 UEToVS 留的 `openAsset`、`liveCoding`、`runTests` 命令 UELink 2.28.0 起去掉了），新功能不要往推送通道里加命令。
 - 面板按 `catalog.json` 查新版本。改了操作名、参数、返回格式，要同时在协议文档里写清楚，并去面板那边跟上（工具的说明、`useWhen` / `avoidWhen`）。
 
 ### 目录
@@ -77,7 +77,7 @@ dist/                   出包产物（已忽略）
 ## 操作（/rpc）的写法
 
 - 加 HTTP 操作：在对应文件里 `AddOp(...)`（UELink 自己）或 `AddExtensionOp(...)`（扩展），一个领域一个 `*Ops.cpp`，不堆进模块入口文件。
-- **出错返回 false 并写清楚原因**，原因用中文、说明怎么办（会原样显示给用户和 Agent）。旧 UEToVS 协议里那几句英文报错（`unknown command`、`missing path` 等）是客户端判断用的，不要改。
+- **出错返回 false 并写清楚原因**，原因用中文、说明怎么办（会原样显示给用户和 Agent）。推送通道对不认识的命令回的英文报错 `unknown command: …` 是旧客户端判断「插件太旧」用的，不要改。
 - **返回要短**：默认不超过 4000 字；读结构的（蓝图、属性表、场景）最多 12000 字，并且要能分页或过滤；日志、报告、截图这类长内容写进 `Saved/<插件>/` 下的文件，只回路径和条数（和面板 ADR 0067 一致）。
 - 会改资产或项目文件的操作要支持演练（`dryRun: true` 只返回计划不落盘），并在返回里写清楚改了哪些文件。
 - 加推送事件或能力：往 `FUELinkStream::Features()` 里加名字，旧客户端看不到不认识的名字就不会用；扩展的事件名也带自己的前缀。

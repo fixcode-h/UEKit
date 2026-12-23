@@ -12,6 +12,7 @@ import { findPrintfIssues } from './printf-args.mjs'
 import { findRawStringIssues } from './raw-string.mjs'
 import { findJsonKeyIssues } from './json-keys.mjs'
 import { findMissingApiDefs } from './api-defs.mjs'
+import { findMissingModules } from './symbol-modules.mjs'
 import { findActionDocDrift } from './gt-actions.mjs'
 
 const errors = []
@@ -78,24 +79,15 @@ for (const p of plugins) {
     if (m && !moduleNames.includes(m[1])) fail(`Source/${m[1]} 不在 .uplugin 的 Modules 里`)
   }
 
-  // ---- 用到的引擎类型和 Build.cs 依赖对得上：头文件找得到（别的依赖顺带加了 include 路径），链接时才报 LNK2019
-  // （GameTest 2.13.1 的自测界面用了 EKeys::Escape，GameTestTests 没依赖 InputCore）。只查常见的几个
-  const SYMBOL_MODULES = [
-    [/\bEKeys::/, 'InputCore'],
-    [/\bIPluginManager::/, 'Projects'],
-    [/\bIImageWrapperModule\b/, 'ImageWrapper'],
-    [/\bFSlateApplication::/, 'Slate'],
-  ]
+  // ---- 用到的引擎类型和 Build.cs 依赖对得上（见 symbol-modules.mjs）
   for (const name of moduleNames) {
     const buildCs = path.join(p.dir, 'Source', name, `${name}.Build.cs`)
     if (!existsSync(buildCs)) continue
-    const deps = readFileSync(buildCs, 'utf8')
-    const mine = files.filter((f) => /\.(h|cpp)$/.test(f) && path.relative(p.dir, f).replace(/\\/g, '/').startsWith(`Source/${name}/`))
-    for (const [re, mod] of SYMBOL_MODULES) {
-      if (deps.includes(`"${mod}"`)) continue
-      const hit = mine.find((f) => re.test(readFileSync(f, 'utf8')))
-      if (hit) fail(`${path.relative(p.dir, hit).replace(/\\/g, '/')} 用了 ${mod} 模块的类型，${name}.Build.cs 没依赖 "${mod}"：链接时会报 LNK2019`)
-    }
+    const sources = files
+      .map((f, i) => ({ f, rel: rels[i] }))
+      .filter(({ rel }) => /\.(h|cpp|inl)$/.test(rel) && rel.startsWith(`Source/${name}/`))
+      .map(({ f, rel }) => ({ rel, text: readFileSync(f, 'utf8') }))
+    for (const issue of findMissingModules(name, readFileSync(buildCs, 'utf8'), sources)) fail(issue)
   }
 
   // ---- 逐个源文件

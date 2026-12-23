@@ -151,7 +151,11 @@ namespace GameTestTriageObserverImpl
 			}
 			if (InOutReport.Outcome == TEXT("aborted"))
 			{
-				InOutReport.FailCategory = TEXT("env");
+				// 人为停止的（2.21.0）没有失败原因可归：不记成环境问题
+				if (!InOutReport.bCancelled)
+				{
+					InOutReport.FailCategory = TEXT("env");
+				}
 				return;
 			}
 			for (const FGameTestStepRecord& Record : InOutReport.Steps)

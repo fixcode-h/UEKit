@@ -2,7 +2,7 @@
 
 给客户端（Agent 面板的 UE 插件）看：怎么找到 UE 进程、怎么调用、怎么订阅、怎么查更新和安装。**改协议先改这份文档。**
 
-> UEToVS 0.7.0 起不再连 UE（日志、Live Coding、测试结果不经过 VS）。下面推送通道里的一次性命令和 `tests` / `liveCoding` 主题是给旧版 UEToVS 留的，面板用 HTTP 的 `tests.*`、`livecoding.*` 和扩展事件。
+> UEToVS 0.7.0 起不再连 UE（日志、Live Coding、测试结果不经过 VS）。推送通道里给旧版 UEToVS 留的一次性命令和 `log` / `tests` / `liveCoding` 主题 2.28 起去掉了，都有对应的 HTTP 操作，见第 3 节。
 
 ## 1. 名片：找到 UE 进程
 
@@ -26,7 +26,7 @@
   "stream": 51234,             // 推送通道端口；只有编辑器进程有
   "alivePort": 51300,          // 2.25 起：心跳端口，见下；拿不到端口时没有这个字段
   "protocol": 2,               // 推送通道协议号
-  "features": ["log", "tests", "liveCoding"],
+  "features": ["extEvents", "selection", "editorReady", "jobs"],   // 能力名（这里只列几个），客户端按有没有判断支持不支持
   "token": "…",                // 本次启动随机生成，HTTP 和推送通道都用它
   "startedAt": "2026-11-14T02:00:00.000Z",
   "ready": true,               // 2.7 起只有编辑器进程有：编辑器可用了没有，见下
@@ -197,12 +197,19 @@
 2.4.0 起的 Lua 改完能验、对象检视（都在「装了 UnLua 时」才有，`/info` 的 `ops` 里能看到）：
 
 - `lua.check {"code"? | "file"? | "files"?: [...], "name"?}` → `{"passed", "checked", "errors": [{"file", "line", "message"}]}`：只编译不执行（`luaL_loadbuffer`），在一个**单独新建**的 `lua_State` 里做，不碰游戏里的 Lua 环境，所以不开游戏也能查。`file` / `files` 是磁盘路径，相对路径按项目目录算；一次最多 500 个文件。回包里不用 `ok` 字段（和外层的 `ok` 冲突），用 `passed`。
-- `lua.reload {"modules": ["UI.BagPanel", ...]}` 或 `{"changed": true}` → `{"items": [{"module", "ok", "mode": "reloader|require|file", "file"?, "error"?, "functions"?, "changed"?, "patched"?, "source"?, "truncated"?}], "note"?}`；2.27 起可带 `"sources": {"模块名": "文件路径"}`：
+- `lua.reload {"modules": ["UI.BagPanel", ...]}` 或 `{"changed": true}` → `{"items": [{"module", "ok", "mode": "reloader|require|file", "file"?, "error"?, "functions"?, "changed"?, "patched"?, "tables"?, "source"?}], "failed", "ms", "walk"?: {"nodes", "ms", "truncated"}, "note"?}`；2.27 起可带 `"sources": {"模块名": "文件路径"}`：
   - 项目调了 `FAgentPanelLua::SetReloader` 时，每个模块交给它重载（`mode: "reloader"`）。UnLua 二次开发版的热重载入口各家不同，桥接不猜。
-  - 没接时用 `require` 兜底（`mode: "require"`）：清掉 `package.loaded[模块]` 再 `require`，然后把新模块表里的**函数**拷回旧表、旧表放回 `package.loaded`。UnLua 的实例表通过元表指向模块表，这样已经绑定的对象也会用上新函数；旧表上的数据字段不动，新加的字段补上。模块顶部 `local` 存的状态会重新初始化（新函数用新的 upvalue），回包 `note` 里说明。
-  - 2.27 起 require 兜底拷回之后，再从注册表出发走一遍 Lua 堆，把所有指向旧函数的引用（表里的值、元表链上的类表、函数的 upvalue）换成同一个键的新函数；模块里套着的子表（最多三层）同样配对。回包每项多 `functions`（配上对的函数数）、`changed`（其中和已加载的不一样的函数数，比去掉调试信息的字节码，函数体或起止行变了都算；0 说明加载回来的和原来一模一样，luac 项目多半是没先编译）、`source`（新模块函数的来源，看加载的是哪份文件）、`patched`（换掉的引用数）、`truncated`（堆太大没走完，上限是 `lua.config` 的 `maxVisit` 的 5 倍，最少 20 万、最多 200 万）。项目把方法再包一层闭包的换不到，要项目自己的重载（SetReloader，或面板挂的重载工具）。
+  - 没接时用 `require` 兜底（`mode: "require"`）：重新执行模块文件，新函数接到**原来那张模块表**上、旧表放回 `package.loaded`，再从注册表出发走一遍 Lua 堆，把所有指向旧函数的引用（表里的值和键、类表、回调表、函数的 upvalue）换成同一个键的新函数。项目把方法再包一层闭包的换不到，要项目自己的重载（SetReloader，或面板挂的重载工具）。
+  - 新表换回旧表（2.28）：重新执行文件会得到一张新的模块表，新函数里写的 `M.count` 用的是它；所以凡是指向新表（模块表、里面的子表、模块自己的元表，套多深都算）的地方也换回旧表，外面 `require` 到的和模块自己读写的是同一份。只换这次执行里新建的表，新代码引用的别的模块的表、全局表不动。以前（2.27.x）只换函数，模块状态会分成两份：外面看是旧值，模块函数里读写的是初始值。
+    - **保留**：模块表和子表里已有的数据字段（新文件里改了初值、常量不会生效，要重开游戏；旧表没有的键按新文件补上）、已经绑定的对象和类实例。
+    - **重置**：模块顶部的 `local`（没挂到模块表上的）重新初始化。顶部的代码会重新执行一遍，在那里注册的回调会再注册一次；执行到一半报错时，它已经写进全局的东西不会退回。
+    - 元表：`__index` 指的基类以新代码为准；UE 类的元表（`__index` 是 C 函数）不动；认不出是同一处来的（类库共用的元表、运行中换上去的别的类的对象）不并。
+    - 模块返回的是函数时，存着旧函数的地方都换成新函数（2.28，以前不换）。
+    - 同一个键上的旧函数是别的模块的（运行中换上去的回调 `M.OnDone = UI.OnDone`、别名 `M.Log = Util.Info` 改成 `Util.Debug`）时，只把这张表的字段换成新文件里写的，那个函数在别处的引用不动（2.28，以前会把 `UI.OnDone` 自己也换掉）。运行中换上去的回调因此会回到新文件里写的那个，要重新设一次。按函数写在哪个来源里认，和重载的是不是同一个文件无关。
+  - 一次重载多个（2.28）：逐个重新执行、配好对，最后**只走一遍堆**（以前一个模块走一遍，20 万张表的堆重载 20 个模块要 0.7 秒，现在和重载 1 个差不多）。某个模块报错时它的旧模块原样留着，别的照常重载。
+  - 回包每项：`functions`（配上对的函数数）、`changed`（其中和已加载的不一样的函数数，比去掉调试信息的字节码，函数体或起止行变了都算；0 说明加载回来的和原来一模一样，luac 项目多半是没先编译）、`source`（新模块函数的来源，看加载的是哪份文件）、`patched`（堆里换掉的旧函数引用数）、`tables`（2.28，接回旧表的新表数，含模块表本身）。顶层：`failed`（失败几个）、`ms`（2.28，这次重载一共用了多久，在游戏线程上）、`walk`（2.28，走的那一遍堆：`nodes` 走了多少个表和函数、`ms`、`truncated` 堆太大没走完，上限是 `lua.config` 的 `maxVisit` 的 5 倍，最少 20 万、最多 200 万；2.27 是每项一个 `truncated`）、`note`（哪些保留、哪些重置）。
   - `changed: true` 重载 `lua.modules` 里 `stale` 的那些。
-  - 2.27 起 `sources`（模块名 → 文件，相对项目目录或绝对路径）里的模块按这个文件加载（`mode: "file"`，`.lua` 源码和 luac 字节码都认，`luaL_loadbufferx` 模式 `bt`），不走 `require` 也不走 `SetReloader`；拿到模块表的约定和 `require` 一样（文件返回值，没返回看 `package.loaded`），之后同样拷回旧表、换掉旧函数引用。给面板挂的「重载取脚本」项目工具用：项目先编 luac 或另有产物时由工具准备好文件。luac 要和游戏里的 Lua 版本、编译选项一致，加了密的要先解出来。
+  - 2.27 起 `sources`（模块名 → 文件，相对项目目录或绝对路径）里的模块按这个文件加载（`mode: "file"`，`.lua` 源码和 luac 字节码都认，`luaL_loadbufferx` 模式 `bt`），不走 `require` 也不走 `SetReloader`；拿到模块表的约定和 `require` 一样（文件返回值，没返回看 `package.loaded`），之后同样接回旧表、换掉旧引用。给面板挂的「重载取脚本」项目工具用：项目先编 luac 或另有产物时由工具准备好文件。luac 要和游戏里的 Lua 版本、编译选项一致，加了密的要先解出来。
 - `lua.modules {"filter"?, "limit"?}` → `{"items": [{"name", "file"?, "objects", "loadedAt"?, "modifiedAt"?, "stale"}], "total", "root"}`：`package.loaded` 里键是字符串、值是表的模块。`file` 先取模块里第一个 Lua 函数的定义文件，取不到时按模块名在脚本根目录（`root`，默认 `Content/Script`）下找 `A/B/C.lua`。`objects` 是绑定这个模块的对象数。`loadedAt` 是桥接重载它的时间，没重载过时是桥接第一次碰到这个 Lua 环境的时间（2.27 起；以前是第一次列出这个模块的时间，偏晚，改完文件才第一次查会漏判；回包里 `loadedAtGuess: true`）；`stale` = 文件修改时间晚于 `loadedAt`。时间都是 ISO 8601。
 - `lua.errors {"since"?, "limit"?, "clear"?}` → `{"items": [{"id", "message", "where"?, "count", "first", "last", "stack": [行], "locals"?: [{"name", "t", "v"?}], "source": "capture|log", "seq"}], "seq"}`：最近的 Lua 报错，按「消息 + 出错位置」归并（同一处反复报只占一条，`count` 加一）。`since` 是上次回包的 `seq`，只给这之后变过的。`clear: true` 清空。
   - 来源一 `capture`：项目在自己的 Lua 报错处理里调 `FAgentPanelLua::CaptureError(L, 消息)`（错误处理函数里栈还在，能拿到出错那一帧的局部变量）。
@@ -365,20 +372,23 @@
 | 命令 | 回复 |
 | --- | --- |
 | `{"cmd":"ping","protocol":2}` | `{"ok":true,"project","engine","protocol":2,"plugin":"2.0.0","name":"UELink","features":[...]}` |
-| `{"cmd":"openAsset","path":"/Game/..."}`、`browseAsset` | `{"ok":true}`，没有编辑器的资源会附 `"message":"shown in Content Browser"` |
-| `{"cmd":"liveCoding"}` | `{"ok":true}`，已在编译时附 `"message":"already compiling"` |
-| `{"cmd":"runTests","id":"r1","filter":"Project.Foo"}` | `{"ok":true,"id":"r1"}`，结果按 `tests` 事件推 |
 | 不认识的命令 | `{"ok":false,"message":"unknown command: ..."}`（旧客户端按这个开头判断插件太旧，不改） |
 
-订阅：`{"cmd":"subscribe","protocol":2,"topics":["log","tests","liveCoding"]}` → 先回 `{"ok":true,"protocol":2,"plugin":...}`，然后连接一直开着，推事件行。同一个连接上再发 `subscribe` 可以换主题（回 `{"event":"subscribed","topics":[...]}`）。最多 8 个订阅者。
+订阅：`{"cmd":"subscribe","protocol":2,"topics":["forge.job","gt.record","uelink.job"]}` → 先回 `{"ok":true,"protocol":2,"plugin":...}`，然后连接一直开着，推事件行 `{"event":"<主题>", ...事件字段}`。同一个连接上再发 `subscribe` 可以换主题（回 `{"event":"subscribed","topics":[...]}`）。最多 8 个订阅者。
 
-| 事件 | 字段 |
+主题都带「前缀.」：UELink 自己的 `uelink.*`、`lua.snap` 在第 2 节各操作旁边写着，扩展的见第 6 节和各扩展的文档。客户端不读时，发送缓冲超过 16 MB 就断开。
+
+**2.28 起去掉的**（给旧版 UEToVS 留的，已经没有客户端在用）：
+
+| 旧的 | 改用（HTTP `/rpc`） |
 | --- | --- |
-| `log` | `dropped`（被丢的行数）、`lines: [{"t": 相对秒数, "c": 分类, "v": ELogVerbosity 数值, "m": 文字}]` |
-| `tests` | `phase`：`runStarted`（`id`、`filter`）、`testStarted`（`name`）、`testFinished`（`name`、`result`、`durationMs`、`errors`、`warnings`、`logs`）、`runFinished`（`passed`、`failed`、`durationMs`、`message`?） |
-| `liveCoding` | `phase`：`started`、`output`（`lines`，`source:"console"` 表示来自 LiveCodingConsole 日志）、`finished`（`result`、`durationMs`、`message`?） |
+| 命令 `openAsset` | `asset.open {"path"}` |
+| 命令 `browseAsset` | `editor.select {"assets": [路径]}` |
+| 命令 `liveCoding`、主题 `liveCoding` | `livecoding`，结果用 `livecoding.status` |
+| 命令 `runTests`、主题 `tests` | `tests.run {"filter"}`，结果用 `tests.status` |
+| 主题 `log` | `log.tail` |
 
-客户端不读时：发送缓冲超过 4 MB 丢日志批次（计入下一批的 `dropped`），超过 16 MB 断开。
+发旧命令回 `{"ok":false,"message":"…改用 HTTP /rpc 的 …"}`，不会执行。订阅里带旧主题照样成功（其他主题不受影响），回执附一句 `message` 说改用哪个；`features` 里也没有 `log` / `tests` / `liveCoding` 了。
 
 **协议号**：推送通道沿用 UEToVSLink 的协议 2。只有不兼容的格式变化才加协议号；加事件、加命令只往 `features` 里加名字。两边都忽略不认识的字段和事件。
 
@@ -435,7 +445,7 @@ UEKit 里的其他插件（AssetForge、GameTest）是 UELink 的扩展：不自
   这是**这个进程里实际加载了**的扩展和版本；装了新版还没重编时，和项目 `Plugins/` 里磁盘上的版本不同。
 - 操作用 `AddExtensionOp("前缀.名字", 处理函数)` 登记：名字必须带前缀（AssetForge 用 `forge.`，GameTest 用 `gt.`），和已有操作重名时拒绝。客户端调用方式和 UELink 自己的操作完全一样。
 - 长任务（批量导入、跑测试场景）马上返回作业号，客户端用 `forge.job` / `gt.job` 查进度和最终结果。
-- **推送事件**（2.2 起，`features` 里有 `extEvents`）：扩展用 `FAgentPanelBridge::Get().PublishEvent("前缀.主题", 事件)` 推实时状态（在游戏线程调用）。客户端在推送通道订阅时把主题写进 `topics`（如 `["log","forge.job","gt.record"]`），收到的事件行是 `{"event":"forge.job", ...事件字段}`。没人订阅时扩展推事件几乎没有开销。事件只是实时提示，客户端中途连上会漏掉之前的，最终结果以 `*.job` 为准。
+- **推送事件**（2.2 起，`features` 里有 `extEvents`）：扩展用 `FAgentPanelBridge::Get().PublishEvent("前缀.主题", 事件)` 推实时状态（在游戏线程调用）。客户端在推送通道订阅时把主题写进 `topics`（如 `["forge.job","gt.record"]`），收到的事件行是 `{"event":"forge.job", ...事件字段}`。没人订阅时扩展推事件几乎没有开销。事件只是实时提示，客户端中途连上会漏掉之前的，最终结果以 `*.job` 为准。
 - **读 Lua 字段**（2.8 起）：扩展要看对象 Lua 实例表上的数据时用 C++ 接口 `FAgentPanelLua::ReadFields(对象, 层数, 字段上限, 错误)`，返回 JSON 对象（标量原样、子表展开，函数和 userdata 跳过，超过上限带 `"__more": true`）。只用 `lua_next` 原样读，不触发元方法、不调 Lua 函数；对象没绑 Lua、没有 UnLua 时返回空并写原因。GameTest 1.4 录制列表条目时用它。
 - **进程内调操作**（2.12 起）：扩展用 `FAgentPanelBridge::Get().CallOp(操作名, 参数, 返回, 错误)` 在游戏线程直接调一个已登记的同步操作，参数和返回和经 `/rpc` 调时一样；`HasOp(名字)` 看这个进程有没有这个操作（`lua.*` 只在编进了 Lua 支持时有）。GameTest 1.9 读 Lua 模块、调 Lua 函数、取 Lua 报错走它（`lua.get` / `lua.call` / `lua.errors`），不另写 Lua 读写。GameTest 2.1 的引用 `in: "lua"`、`class: "lua:模块"` 和 `gt.classes lua=true` 也走它（`lua.objects` / `lua.inspect` / `lua.modules`）。
 - 扩展各自的操作列表见 `docs/asset-forge.md`、`docs/game-test.md`。

@@ -375,14 +375,19 @@ bool GameTestEventWatch::WatchLog(const FString& InName, const TArray<FGameTestL
 			return false;
 		}
 	}
-	FScopeLock Guard(&Detail::GEventLock);
-	Detail::FWatch* Watch = Detail::Find(InName);
-	if (Watch == nullptr)
 	{
-		OutError = FString::Printf(TEXT("监听 %s 还没开（内部错误：先 Open）"), *InName);
-		return false;
+		FScopeLock Guard(&Detail::GEventLock);
+		Detail::FWatch* Watch = Detail::Find(InName);
+		if (Watch == nullptr)
+		{
+			OutError = FString::Printf(TEXT("监听 %s 还没开（内部错误：先 Open）"), *InName);
+			return false;
+		}
+		Watch->LogPatterns = InPatterns;
 	}
-	Watch->LogPatterns = InPatterns;
+	// 出了自己的锁再挂日志设备（2.21.0，和 FGameTestLogTap、UELink 的 FAgentPanelLog 一样）：摘挂要动 GLog 的设备表，
+	// 别的线程正在写日志时它占着设备表、在 Serialize 里等 GEventLock；我们握着 GEventLock 去等设备表，两边就互等，编辑器再也不响应。
+	// 挂上之前打出来的行收不到，和以前一样：监听从这一刻开始算。
 	if (!Detail::GEventLogAttached && GLog != nullptr)
 	{
 		GLog->AddOutputDevice(&Detail::GEventLogTap);
@@ -636,6 +641,14 @@ void GameTestEventWatch::Reset()
 {
 	namespace Detail = GameTestEventWatchDetail;
 	GameTestEventSources::UnbindAll();
+	// 先摘日志设备、再拿自己的锁清表（2.21.0）：反过来会和正在写日志的线程互等，见 WatchLog。
+	// 已经取到设备表的线程在摘掉以后还可能再调一次 Serialize：Tap 是静态对象，不会悬空；它要拿 GEventLock 才看得到监听表，
+	// 清表之前到的记进马上要清掉的那一卷，清表之后到的看到空表，什么都不做。
+	if (Detail::GEventLogAttached && GLog != nullptr)
+	{
+		GLog->RemoveOutputDevice(&Detail::GEventLogTap);
+		Detail::GEventLogAttached = false;
+	}
 	FScopeLock Guard(&Detail::GEventLock);
 	for (TPair<FString, Detail::FWatch>& Pair : Detail::GEventWatches)
 	{
@@ -643,9 +656,4 @@ void GameTestEventWatch::Reset()
 	}
 	Detail::GEventWatches.Reset();
 	Detail::GEventStep.Reset();
-	if (Detail::GEventLogAttached && GLog != nullptr)
-	{
-		GLog->RemoveOutputDevice(&Detail::GEventLogTap);
-		Detail::GEventLogAttached = false;
-	}
 }

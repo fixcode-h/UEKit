@@ -6,7 +6,7 @@
 #include "Misc/OutputDevice.h"
 #include "Dom/JsonObject.h"
 
-/** 进程里唯一的日志缓冲：HTTP 的 log.tail 和推送通道（UEToVS 的日志窗口、测试、Live Coding）都从这里取，GLog 只挂这一个 */
+/** 进程里唯一的日志缓冲：HTTP 的 log.tail、自动化测试和 Live Coding 的跟踪都从这里取，GLog 只挂这一个 */
 class UELINKCORE_API FAgentPanelLog : public FOutputDevice
 {
 public:
@@ -34,7 +34,7 @@ public:
 	/** 正在写的日志文件 */
 	FString FilePath() const;
 
-	/** 一行日志的原样数据（推送通道按序号增量取，自己拼 JSON，不经过 FJsonObject） */
+	/** 一行日志的原样数据（自动化测试和 Live Coding 的跟踪按序号增量取，不经过 FJsonObject） */
 	struct FEntry
 	{
 		uint64 Seq = 0;
