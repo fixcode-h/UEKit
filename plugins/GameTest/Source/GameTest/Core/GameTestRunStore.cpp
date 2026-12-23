@@ -123,6 +123,12 @@ TSharedPtr<FJsonObject> GameTestRunStore::MakeSummary(const FJsonObject& InRepor
 	{
 		Summary->SetStringField(TEXT("outcome"), Text);
 	}
+	// 人为停止的（2.21.0）：outcome 是 aborted，另带 cancelled，列表写「已停止」而不是「游戏被停止」
+	bool bCancelled = false;
+	if (GameTestJson::TryGetBool(InReportJson, TEXT("cancelled"), bCancelled) && bCancelled)
+	{
+		Summary->SetBoolField(TEXT("cancelled"), true);
+	}
 
 	double Number = 0.0;
 	if (GameTestJson::TryGetNumber(InReportJson, TEXT("revision"), Number))

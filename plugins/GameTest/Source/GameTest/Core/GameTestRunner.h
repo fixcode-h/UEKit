@@ -233,7 +233,7 @@ public:
 
 	void Tick(double InNowSeconds);
 
-	/** 请求取消：当前步标失败，余下步骤标跳过，然后收尾。 */
+	/** 请求取消（人按了停止）：当前步标失败，余下步骤标跳过，然后收尾；结论 aborted 并带 cancelled（2.21.0），不算测试失败、不自动重跑。 */
 	void Cancel(const FString& InReason);
 
 	/**

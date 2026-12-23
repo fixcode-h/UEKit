@@ -17,8 +17,10 @@ struct FGameTestBatchItem
 	TSharedPtr<FJsonObject> Params;
 	FString Name;
 	FString RunId;
-	/** pending / running / passed / failed / flaky（2.13.0 重跑才过）/ error（没能开始：文件坏了、解析没过）/ skipped（被取消）。 */
+	/** pending / running / passed / failed / blocked / aborted / flaky（2.13.0 重跑才过）/ error（没能开始：文件坏了、解析没过）/ skipped（被取消，没轮到）。 */
 	FString Status = TEXT("pending");
+	/** 跑到一半被人停掉的（2.21.0）：Status 是 aborted，面板按它显示「已停止」。 */
+	bool bCancelled = false;
 	FString Message;
 	int32 FailedStep = 0;
 	double DurationMs = 0.0;
@@ -66,7 +68,7 @@ public:
 	/** 一次 run 结束：记到正在跑的那一项上。不是批量里的 run 忽略。 */
 	void OnRunFinished(const FGameTestReport& InReport);
 
-	/** 取消：正在跑的由执行器标失败，没轮到的标 skipped，批量结束。 */
+	/** 取消：正在跑的等执行器收尾后记 aborted（带 cancelled，不算失败），没轮到的标 skipped，批量结束。 */
 	void Cancel();
 
 	/** 都跑完了就结束批量；返回这一下是否刚结束。 */

@@ -302,6 +302,62 @@ TEST_CLASS_WITH_FLAGS(GameTestScriptFlowTest, "GameTest.Script",
 		ASSERT_THAT(AreEqual(1, CountById(Report, TEXT("off"), EGameTestStepStatus::Disabled), DescribeReport(Report)));
 		ASSERT_THAT(AreEqual(1, CountById(Report, TEXT("on"), EGameTestStepStatus::Succeeded), DescribeReport(Report)));
 	}
+
+	/**
+	 * 停止时照样先跑收尾段（2.7.0），结论是「已停止」、不自动重跑（2.21.0）：
+	 * 主流程跑到一半按停止、已经失败转进收尾段后再按停止，两种都一样。
+	 */
+	TEST_METHOD(Cancel_WithTeardownIsStoppedAndNeverReruns)
+	{
+		using namespace GameTestScriptFlowTestLocal;
+		const auto Start = [](FGameTestRunner& InRunner, const TSharedRef<FGameTestScript>& InScript, FString& OutError)
+		{
+			FGameTestRunRequest Request;
+			Request.Name = TEXT("cancel-test");
+			Request.RunId = TEXT("cancel-test-1");
+			Request.Script = InScript;
+			const FGameTestRuntimeState RuntimeState;
+			if (InRunner.StartRun(Request, RuntimeState, nullptr, OutError))
+			{
+				InRunner.Tick(0.0);
+			}
+		};
+
+		// 主流程里停：先跑收尾段，跑完才结束
+		FGameTestDiagSink Sink;
+		const TSharedRef<FGameTestScript> Script = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t",
+			"steps":[{"id":"hold","action":"wait","until":"pieReady","timeoutMs":60000},{"id":"never","action":"mark","text":"不该跑"}],
+			"teardown":[{"id":"clean","action":"mark","text":"收尾"}]})"), Sink);
+		ASSERT_THAT(IsFalse(Sink.HasErrors(), DescribeDiags(Sink)));
+		FGameTestRunner Runner;
+		FString Error;
+		Start(Runner, Script, Error);
+		ASSERT_THAT(IsTrue(Error.IsEmpty(), Error));
+		Runner.Cancel(TEXT("测试取消"));
+		ASSERT_THAT(IsTrue(Runner.IsBusy(), TEXT("有收尾段时先把它跑完")));
+		Runner.Tick(0.1);
+		const FGameTestReport& Report = Runner.GetReport();
+		ASSERT_THAT(IsFalse(Runner.IsBusy(), DescribeReport(Report)));
+		ASSERT_THAT(AreEqual(1, CountById(Report, TEXT("clean"), EGameTestStepStatus::Succeeded), DescribeReport(Report)));
+		ASSERT_THAT(IsTrue(Report.Outcome == TEXT("aborted") && Report.bCancelled, Report.Outcome));
+		ASSERT_THAT(IsFalse(Report.ShouldRerun(3)));
+
+		// 主流程已经失败、收尾段里停：人要停就停，不重跑
+		FGameTestDiagSink Sink2;
+		const TSharedRef<FGameTestScript> Script2 = ParseText(TEXT(R"({"kind":"gametest-scenario","schemaVersion":5,"name":"t",
+			"steps":[{"id":"bad","action":"fail","message":"故意失败"}],
+			"teardown":[{"id":"hold","action":"wait","until":"pieReady","timeoutMs":60000}]})"), Sink2);
+		ASSERT_THAT(IsFalse(Sink2.HasErrors(), DescribeDiags(Sink2)));
+		FGameTestRunner Runner2;
+		Start(Runner2, Script2, Error);
+		ASSERT_THAT(IsTrue(Runner2.IsBusy(), TEXT("前提：停在收尾段里")));
+		Runner2.Cancel(TEXT("测试取消"));
+		const FGameTestReport& Report2 = Runner2.GetReport();
+		ASSERT_THAT(IsFalse(Runner2.IsBusy(), TEXT("收尾段里再停就立刻结束")));
+		ASSERT_THAT(IsTrue(Report2.Outcome == TEXT("aborted") && Report2.bCancelled, Report2.Outcome));
+		ASSERT_THAT(IsFalse(Report2.ShouldRerun(3)));
+	}
+
 	/** gm.run：args 在 run 里当 $参数名，出了这一步看不到；缺 run 时加载就报错。 */
 	TEST_METHOD(Run_GmRunArgsAreLocal)
 	{

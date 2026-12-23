@@ -373,6 +373,8 @@
 
 **PIE 停了，run 跟着停**：run 进行中 PIE 结束了，而正在执行的不是 `pie.start` / `pie.stop` / `pie.ensure` / `level.load`（也就是不是脚本自己停的），GameTest 在下一帧中止这次 run：当前步记失败「游戏被停止：…」，余下步骤跳过，**收尾段不跑**（它要的世界已经没了），结论 `outcome: "aborted"`、`abortedReason` 写原因。`aborted` 和 `blocked` 一样不算测试失败（`succeeded` 仍是 false），重跑就好。批量运行中整批停（不然下一份又把游戏开起来）。`pie: "none"` 的 run 不中止。
 
+**人为停止（2.21.0）**：`gt.stop`（面板的「停止」、运行窗的停止按钮）停掉的 run 结论也是 `aborted`，另带 `cancelled: true`，`abortedReason` 写「测试被人为停止，没跑完：…」，靠这个字段和「游戏被停止」分开。当前步记失败、余下跳过，收尾段照跑；收尾段里再停一次就马上结束。它不算测试失败：不按 `rerunOnFail` 自动重跑，历史和批量记「已停止」、不写第几步失败，也没有失败类别（`failCategory`）。以前（2.20.x）停止记成 `failed`，写了 `rerunOnFail` 时停完又自动从头跑。
+
 **环境事件**：run 期间 PIE 开始 / 结束、编辑器整个失焦 / 回焦都记进报告的 `environment`（`[{kind, atMs, step?, note?}]`，`kind` = `pieStarted` / `pieEnded` / `focusLost` / `focusBack` / `focusPulled` / `aborted` / `artifacts` / `codeStale`，最多 100 条），也挂到当时那一步的 `payload.environment`。有的项目在应用失活时自己退出玩法，失败步骤上看到 `focusLost` 就知道是环境问题。运行配置 `focus: "hold"` 时失焦 1 秒后把游戏视口所在的窗口拉回前台（系统不让抢前台时只记一笔）。
 
 **步骤期间的报错**：每步结束时比一下这一步执行期间新出的错误日志和 Lua 报错，有就写进 `payload.scriptErrors`（`{log, lua, last}`），步骤照常；运行配置 `scriptErrors: "fail"` 时这一步判失败。
@@ -438,7 +440,7 @@
 
 `uiLint`：`true` 或 `{ "rules": [...], "ignore": [...] }`（写法同 `ui.lint` 步骤）。打开后跑测试时每 0.5 秒看一眼画面，每个界面第一次出现时做一次界面规范检查，结果写进报告的 `uiLint`（`screens` 查过的界面、`total`、前 20 条 `issues`，全部在 run 目录的 `ui-lint.json`），只记录、不让步骤失败。
 
-`rerunOnFail`（0–3，没写时批量和夜间回归按 1、单跑按 0）：一个场景失败后原样再跑几次（同一个随机种子）。再跑通过的结论记 `flaky`「时好时坏」，算不通过（先修等待条件、动画这类不稳定）；还失败记 `failed`。只算最后一次进历史和批量，前几次的报告在 `gt.runs` 里，最后一次的报告带 `attempt`（第几次）和 `firstRunId`。临时步骤、调试跑法（`from` / `to` / `through` / `breakpoints` / `pauseOnFail`）不重跑。`gt.run rerunOnFail` 盖过它。
+`rerunOnFail`（0–3，没写时批量和夜间回归按 1、单跑按 0）：一个场景失败后原样再跑几次（同一个随机种子）。再跑通过的结论记 `flaky`「时好时坏」，算不通过（先修等待条件、动画这类不稳定）；还失败记 `failed`。只算最后一次进历史和批量，前几次的报告在 `gt.runs` 里，最后一次的报告带 `attempt`（第几次）和 `firstRunId`。临时步骤、调试跑法（`from` / `to` / `through` / `breakpoints` / `pauseOnFail`）不重跑；只有结论是 `failed` 才重跑，人为停止、游戏被停止（`aborted`）和前置不满足（`blocked`）都不重跑。`gt.run rerunOnFail` 盖过它。
 
 `replay`（默认 `true`）：**失败前回放**。跑着时按 `fps`（默认 2）截游戏画面（宽不超过 `maxWidth`，默认 640）放进内存里的环形缓冲，只留最近 `seconds`（默认 10）秒，一步失败才写盘到失败证据的 `replay/`（`frame-NN.jpg` 和 `frames.json`：每帧的时间、在跑哪一步、点在哪、描的框），面板报告里逐帧回看「失败前发生了什么」。写 `false` 关掉，或写 `{enabled, fps 1–5, seconds 2–30, maxWidth 160–1920}`。画面没变时不重复编码；一次 run 最多落 5 份。
 
@@ -540,12 +542,12 @@
 | `gt.scenarios` | `query`、`offset`、`limit`（默认 200） | `scenarios: [{name, relativePath, _note, steps, revision, tags, parseError?}]`、`total` |
 | `gt.run` | `scenario`（相对场景根）或 `steps` + `name`、`stepDelayMs`、`ignoreSkipIf`（全部照做）、`seed`（固定随机种子，报告里的 `seed` 原样传回来重跑同一次）；批量：`tag`（场景的 `tags` 里有它的全部场景）或 `scenarios`（路径数组），可带 `name`；自测：`selftest: true`（插件自带的全部自测场景，见「自测场景」）；按表跑：`scenario` + `rows: [{label?, params}]`（最多 200 行，每行一组参数，行名没写用「第 N 行」，`#` 换成 `-`）；`rerunOnFail`（0–3，失败后原样再跑几次，见「运行配置」） | 单个：`runId`、`steps`、`scenario`、`finished`；批量：`batchId`、`scenarios`（个数）；按表跑：`batchId`、`rows`（行数），`batch.items` 每项带 `row`。都在后台跑 |
 | `gt.step` | `step: {action, ...}`、`objects?`（名字 → 引用或来源字符串，步骤里可以写名字和 `{"$obj": 名}`） | 这一步的结果：`ok`、`status`、`message`、`payload` |
-| `gt.job` | `steps`（只回最后几步，默认 50） | 当前 / 最近一次 run：`status`、`busy`、`total`（已完成）、`planned`、`failed`、`steps`；`phase`（跑着时：`setup` / `steps` / `teardown`）、`phases`（`{setup|steps|teardown: {done, total}}`，只数该段顶层节点（块算一步，group 这类块也算），同一节点只算一次）；段里所有记录（块里的、子脚本里的）都带 `setup` / `teardown`，子脚本里的叶子也带 `calls`；推送事件 `gt.job` 的 `phase` 是作业进度（`progress` / `finished`），跑到哪段放在 `section`、`outcome`（`passed` / `failed` / `flaky` / `blocked` / `aborted`）；批量运行时多 `batch`（见下）；`game`（`{running, map?, startedAtUtc?, stale?, staleReason?}`，推送事件也带）；跑着时 `current`（2.16.0，推送事件也带）：正在跑的那一步 `{key, id?, path?, block?, calls?, setup?, teardown?, step, stack?}`，`step` 是这一步的字段（不含数组），`stack` 是外面开着的块和调用 `[{key, path?, step}]`（外到内），面板卡片按它标出「正在跑」的那一行 |
-| `gt.runs` | — | 本次会话最近的 run 摘要（含 `outputDir`；前置不满足、游戏被停止时带 `outcome`：`blocked` / `aborted`） |
-| `gt.report` | `runId` | 完整报告（每步的状态、消息、payload、耗时；跑的是场景文件时有 `scenario`；失败的步骤 `payload.evidence` 是失败证据的路径）。还在跑的 run 也能查：回当前快照，带 `running: true`、`phase`、`at`；报告带 `pie`、`environment`、`abortedReason`（`outcome: aborted` 时） |
+| `gt.job` | `steps`（只回最后几步，默认 50） | 当前 / 最近一次 run：`status`、`busy`、`total`（已完成）、`planned`、`failed`、`steps`；`phase`（跑着时：`setup` / `steps` / `teardown`）、`phases`（`{setup|steps|teardown: {done, total}}`，只数该段顶层节点（块算一步，group 这类块也算），同一节点只算一次）；段里所有记录（块里的、子脚本里的）都带 `setup` / `teardown`，子脚本里的叶子也带 `calls`；推送事件 `gt.job` 的 `phase` 是作业进度（`progress` / `finished`），跑到哪段放在 `section`、`outcome`（`passed` / `failed` / `flaky` / `blocked` / `aborted`）、人为停止时 `cancelled: true`；批量运行时多 `batch`（见下）；`game`（`{running, map?, startedAtUtc?, stale?, staleReason?}`，推送事件也带）；跑着时 `current`（2.16.0，推送事件也带）：正在跑的那一步 `{key, id?, path?, block?, calls?, setup?, teardown?, step, stack?}`，`step` 是这一步的字段（不含数组），`stack` 是外面开着的块和调用 `[{key, path?, step}]`（外到内），面板卡片按它标出「正在跑」的那一行 |
+| `gt.runs` | — | 本次会话最近的 run 摘要（含 `outputDir`；前置不满足、被停止时带 `outcome`：`blocked` / `aborted`，人为停止的另带 `cancelled: true`） |
+| `gt.report` | `runId` | 完整报告（每步的状态、消息、payload、耗时；跑的是场景文件时有 `scenario`；失败的步骤 `payload.evidence` 是失败证据的路径）。还在跑的 run 也能查：回当前快照，带 `running: true`、`phase`、`at`；报告带 `pie`、`environment`、`abortedReason`（`outcome: aborted` 时）、`cancelled`（人为停止的，见「人为停止」） |
 | `gt.artifacts` | `kind`（`lua` / `tables` / 别的）、`atUtc`（ISO 8601，可省 = 现在） | 面板编译 Lua、导表完成后告诉 GameTest 项目产物更新了，下次 run 的「确保游戏在跑」在 `fresh=code` 时据此重开 PIE。不带 `kind` 只读状态。有 run 在跑时同时记进这次报告的 `environment`。回 `pie: {running, startedAtUtc?, artifactsAtUtc?, artifactsKind?, stale?, staleReason?}`（`gt.health` 也带这一段） |
-| `gt.stop` | — | 取消当前 run；批量运行中时整批取消（没轮到的标 `skipped`） |
-| `gt.history` | `scenario`（可省） | 按场景文件的运行历史（跨编辑器会话，每个场景最近 30 次）。给 `scenario`：`runs: [{runId, succeeded, startedAtUtc, durationMs, total, failed, failedStep?, failedPath?（块里的步骤失败时的路径）, message?, outputDir, revision?}]`，最新在前；不给：`scenarios: {路径: "pfpp…"}`（最新在前，`p` 通过、`f` 失败、`b` 前置不满足、`a` 游戏被停止、`k` 时好时坏），`runs` 的每项也带 `outcome`、`abortedReason`，列表上画历史条用 |
+| `gt.stop` | — | 取消当前 run（结论 `aborted` + `cancelled: true`，不自动重跑，见「人为停止」）；批量运行中时整批取消（没轮到的标 `skipped`） |
+| `gt.history` | `scenario`（可省） | 按场景文件的运行历史（跨编辑器会话，每个场景最近 30 次）。给 `scenario`：`runs: [{runId, succeeded, startedAtUtc, durationMs, total, failed, failedStep?, failedPath?（块里的步骤失败时的路径）, message?, outputDir, revision?}]`，最新在前；不给：`scenarios: {路径: "pfpp…"}`（最新在前，`p` 通过、`f` 失败、`b` 前置不满足、`a` 被停止（游戏停了或人为停止）、`k` 时好时坏），`runs` 的每项也带 `outcome`、`abortedReason`、`cancelled`，列表上画历史条用 |
 | `gt.config` | `config`（可省）、`dryRun` | 运行配置（场景根的 `_settings.json`，见「运行配置和阻挡界面」）。不给 `config` 是读：`{path, exists, config, settingsUiWaitTimeoutMs}`；给 `config` 是校验后整份写回（`dryRun: true` 只校验不写），另带 `message`。格式错时报哪一条错了 |
 | `gt.resolve` | `targets`（部件写法 / 引用的数组，；可带 `objects`）和 / 或 `scenario`（核对它每一步的 `target`、`toTarget`、`widget`）；`refs`（`[{id?, ref, show?}]`，见 game-test-ref.md 7.6） | 只解析不执行：`results: [{target, step?, field?, found, path?, class?, text?, visible?, enabled?, error?}]`（`error` 里是候选）、`checked`、`found`、`missing`、`map`。没有游戏世界时报错（这时什么都核对不了）。只看这一刻的界面：后面步骤才打开的界面现在找不到是正常的。`checks`（带 `skipIf` 的步骤数组，最多 50 个）：只判断跳过条件此刻成不成立，回 `checks: [{index, holds, say, actual?, error?}]`，和回放同一套判断 |
 | `gt.inspect` | `x`、`y`（视口归一化坐标 0–1，可省，省略时用当前光标位置） | `supported`（这个进程能不能拿到处理者）、`handlerSource`、`path`（光标下的命中路径，从外到内，每项含 Slate 类型和对应的 UMG 控件名 / 类，最多 30 项）、`target`（最深的 UMG 控件写出的选择器）、`verified`（这个选择器回解析是否唯一命中它）、`hint`、`lastHandler`（最近一次鼠标按下被谁接住，描述字符串）；多 `widgetClass`、`kind`（`button` / `check` / `text` / `other`）、`rect`（控件在视口里的归一化 `[x, y, w, h]`）、`screen` / `screenClass`（控件所在界面的选择器和类）。只读，不动光标、不发输入 |
@@ -626,7 +628,7 @@
             { "scenario": "smoke/bag.json", "status": "pending" }] }
 ```
 
-`status`：`pending`、`running`、`passed`、`failed`（带 `failedStep`、`message`）、`blocked`（预备段没通过，带 `message`；汇总 `blocked` 计数）、`aborted`（游戏被停止，带 `message`；汇总 `aborted` 计数）、`flaky`（失败后自动重跑才通过，见运行配置 `rerunOnFail`；汇总 `flaky` 计数）、`error`（没能开始，例如解析失败）、`skipped`（被取消）。批量运行时作业的 `busy` 一直为真（两个场景之间也是），`gt.step` 和单独的 `gt.run` 会被拒绝。
+`status`：`pending`、`running`、`passed`、`failed`（带 `failedStep`、`message`）、`blocked`（预备段没通过，带 `message`；汇总 `blocked` 计数）、`aborted`（被停止，带 `message`；人为停止的那项另带 `cancelled: true`；汇总 `aborted` 计数，其中人为停止的个数写 `cancelled`）、`flaky`（失败后自动重跑才通过，见运行配置 `rerunOnFail`；汇总 `flaky` 计数）、`error`（没能开始，例如解析失败）、`skipped`（被取消）。批量运行时作业的 `busy` 一直为真（两个场景之间也是），`gt.step` 和单独的 `gt.run` 会被拒绝。
 
 ### 自测场景（`@selftest/`）
 

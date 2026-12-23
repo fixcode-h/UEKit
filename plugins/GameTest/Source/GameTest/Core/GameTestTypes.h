@@ -183,6 +183,11 @@ struct GAMETEST_API FGameTestReport
 	 * 和 blocked 一样不算测试失败：要么用户停了游戏，要么环境出了事，重跑就好，不用改脚本。
 	 */
 	FString AbortedReason;
+	/**
+	 * 2.21.0：人为停止的（gt.stop、运行窗的停止按钮）。Outcome 仍写 aborted，和「游戏被停止」一样不算测试失败、也不自动重跑——
+	 * 不另加一种 Outcome：旧面板不认识的取值会当成失败。面板按这个标记显示「已停止」，AbortedReason 是谁停的。
+	 */
+	bool bCancelled = false;
 	/** 这次 run 的 PIE 计划和结果（2.10.0，`{mode, why, map, fresh, result}`）；不管 PIE 的 run 为空。 */
 	TSharedPtr<FJsonObject> Pie;
 	/** 脚本快照（2.15.0，GameTestRunSnapshot）：`{dir（相对项目根）, files: [{path, sha1, bytes}], skipped?}`；临时步骤为空。 */
@@ -200,7 +205,7 @@ struct GAMETEST_API FGameTestReport
 	TArray<TSharedPtr<FJsonValue>> Environment;
 	/**
 	 * 失败类别（2.13.0，第一个算数的失败步骤的 payload.triage.category）：env / locate / timeout / value / script / crash / other。
-	 * 通过的 run 为空；aborted 记 env。
+	 * 通过的 run、人为停止的 run 为空；其余 aborted 记 env。
 	 */
 	FString FailCategory;
 	/** 第几次跑（2.13.0，rerunOnFail）：1 = 第一次；大于 1 时 FirstRunId 是第一次那份报告。 */
@@ -210,6 +215,12 @@ struct GAMETEST_API FGameTestReport
 	TArray<FString> Patched;
 
 	int32 CountByStatus(EGameTestStepStatus InStatus) const;
+
+	/**
+	 * 失败后要不要自动原样再跑（rerunOnFail）：只有测试真的没过才重跑。人为停止的（2.21.0）、前置不满足、游戏被停止的都不重跑，
+	 * 以前停止也记 failed，点了停止下一帧又从第一步跑起来。
+	 */
+	bool ShouldRerun(int32 InRerunsLeft) const;
 
 	TSharedPtr<FJsonObject> ToJson() const;
 };

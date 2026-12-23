@@ -516,7 +516,8 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 			RunHistory.Add(Summary);
 			// 失败了还能自动重跑（2.13.0）：这一次不进历史、不记批量的账，下一帧原样再跑；以重跑的结论为准
 			// （再跑通过记 flaky「时好时坏」，还失败记 failed），两次的报告都留在 gt.runs 里
-			if (Reruns > 0 && InReport.Outcome == TEXT("failed"))
+			// 人为停止的不重跑（2.21.0）：以前停止也算失败，点了停止下一帧又自动从头跑一遍
+			if (InReport.ShouldRerun(Reruns))
 			{
 				FGameTestScenarioRun Next = RunCopy;
 				Next.Attempt = RunCopy.Attempt + 1;

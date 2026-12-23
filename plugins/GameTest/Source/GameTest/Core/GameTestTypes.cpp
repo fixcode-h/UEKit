@@ -135,6 +135,11 @@ int32 FGameTestReport::CountByStatus(EGameTestStepStatus InStatus) const
 	return Count;
 }
 
+bool FGameTestReport::ShouldRerun(int32 InRerunsLeft) const
+{
+	return InRerunsLeft > 0 && !bCancelled && Outcome == TEXT("failed");
+}
+
 TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 {
 	const TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
@@ -162,6 +167,10 @@ TSharedPtr<FJsonObject> FGameTestReport::ToJson() const
 	if (!AbortedReason.IsEmpty())
 	{
 		Json->SetStringField(TEXT("abortedReason"), AbortedReason);
+	}
+	if (bCancelled)
+	{
+		Json->SetBoolField(TEXT("cancelled"), true);
 	}
 	if (Pie.IsValid())
 	{
