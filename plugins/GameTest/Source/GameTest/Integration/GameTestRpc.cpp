@@ -13,6 +13,7 @@
 #include "Core/GameTestScenario.h"
 #include "Core/GameTestWorld.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/Run/GameTestRunCleanup.h"
 #include "Core/SelfTest/GameTestSelfTests.h"
 #include "Editor/GameTestEditorApi.h"
 #include "Observe/GameTestInspect.h"
@@ -100,8 +101,10 @@ namespace
 	/**
 	 * 返回体超长时整份写进文件，只回路径和几项摘要。
 	 * 摘要挑的是调用方最先要看的字段（成没成、状态、说了什么），不用打开文件就能判断下一步。
+	 * InFixedName（2.21.0）：反复读的快照（等作业时面板每秒读一次 gt.job）写固定文件名覆盖，不然一次等待就写几十份；
+	 * 不给的每次一个文件，只留最近几十份（项目设置 MaxResponseFiles）。
 	 */
-	TSharedPtr<FJsonObject> Capped(const TSharedPtr<FJsonObject>& InJson, const TCHAR* InLabel, const int32 InMaxChars)
+	TSharedPtr<FJsonObject> Capped(const TSharedPtr<FJsonObject>& InJson, const TCHAR* InLabel, const int32 InMaxChars, const FString& InFixedName = FString())
 	{
 		const FString Text = GameTestJson::ToCompactString(InJson);
 		if (Text.Len() <= InMaxChars)
@@ -109,10 +112,9 @@ namespace
 			return InJson;
 		}
 
-		const FString Path = FPaths::Combine(GameTestShot::GetOutputRootDir(), TEXT("responses"),
-			FString::Printf(TEXT("%s-%s.json"), InLabel, *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S-%s"))));
-		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), /*Tree=*/true);
-		FFileHelper::SaveStringToFile(GameTestJson::ToPrettyString(InJson), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		const UGameTestSettings* Settings = GetDefault<UGameTestSettings>();
+		const FString Path = GameTestResponseFiles::Save(FPaths::Combine(GameTestShot::GetOutputRootDir(), TEXT("responses")),
+			GameTestJson::ToPrettyString(InJson), InLabel, InFixedName, Settings != nullptr ? Settings->MaxResponseFiles : 0);
 
 		const TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
 		for (const TCHAR* Field : { TEXT("ok"), TEXT("finished"), TEXT("status"), TEXT("message"), TEXT("action"), TEXT("runId"),
@@ -135,8 +137,14 @@ namespace
 			Out->SetObjectField(TEXT("batch"), Counts);
 		}
 		Out->SetBoolField(TEXT("truncated"), true);
-		Out->SetStringField(TEXT("file"), GameTestShot::ToProjectRelative(Path));
 		Out->SetNumberField(TEXT("chars"), Text.Len());
+		if (Path.IsEmpty())
+		{
+			Out->SetStringField(TEXT("hint"), FString::Printf(
+				TEXT("完整结果有 %d 字，超过 %d 字的上限，而且写不进产物目录的 responses/（磁盘满了或目录只读？），这里只有摘要"), Text.Len(), InMaxChars));
+			return Out;
+		}
+		Out->SetStringField(TEXT("file"), GameTestShot::ToProjectRelative(Path));
 		Out->SetStringField(TEXT("hint"), FString::Printf(
 			TEXT("完整结果有 %d 字，超过 %d 字的上限，已写进 file（相对项目根），需要细节时读这个文件"), Text.Len(), InMaxChars));
 		return Out;
@@ -186,7 +194,7 @@ namespace
 		{
 			return false;
 		}
-		Out = Capped(Subsystem->BuildActionsJson(), TEXT("actions"), GStructureMaxChars);
+		Out = Capped(Subsystem->BuildActionsJson(), TEXT("actions"), GStructureMaxChars, TEXT("actions"));
 		return true;
 	}
 
@@ -586,7 +594,7 @@ namespace
 			return false;
 		}
 		const int32 Keep = FMath::Clamp(Int(Args, TEXT("steps"), GDefaultJobSteps), 0, 500);
-		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), GStructureMaxChars);
+		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), GStructureMaxChars, TEXT("job"));
 		if (Out.IsValid())
 		{
 			// 浅拷一层再加：TrimSteps 没裁时返回的就是子系统里共用的作业快照，不往它身上写
@@ -603,7 +611,7 @@ namespace
 		{
 			return false;
 		}
-		Out = Capped(Subsystem->BuildRunsJson(), TEXT("runs"), GDefaultMaxChars);
+		Out = Capped(Subsystem->BuildRunsJson(), TEXT("runs"), GDefaultMaxChars, TEXT("runs"));
 		return true;
 	}
 
@@ -642,7 +650,8 @@ namespace
 			Error = FString::Printf(TEXT("运行 %s 还没有报告，稍后再查"), *RunId);
 			return false;
 		}
-		Out = Capped(*ReportJson, TEXT("report"), GStructureMaxChars);
+		// 还在跑的 run 面板会反复查：一个 run 一个文件
+		Out = Capped(*ReportJson, TEXT("report"), GStructureMaxChars, TEXT("report-") + RunId.Left(80));
 		return true;
 	}
 

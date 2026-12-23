@@ -137,6 +137,9 @@ private:
 	 */
 	void WriteReportFile(const FGameTestReport& InReport, const FString& InOutputDir);
 
+	/** 清掉超出份数的旧 run 目录（2.21.0，GameTestRunCleanup，后台线程做）。run 结束、历史记完以后调。 */
+	void PruneOldRuns() const;
+
 	/** 一步/一次 run 的结果 → 返回体。 */
 	TSharedPtr<FJsonObject> BuildOutcomeJson(bool bInAlreadyFinished) const;
 
@@ -228,6 +231,8 @@ private:
 	TOptional<FGameTestScenarioRun> PendingRerun;
 	/** 等重跑的那一次的报告：重跑没能开始或被停掉时按它收账（历史、批量）。 */
 	FGameTestReport PendingRerunReport;
+	/** 那一次的产物目录（相对项目根，2.21.0）：按它收账时历史也要指得到报告，清理旧目录时才知道它还有人引用。 */
+	FString PendingRerunOutputDir;
 	/** 起上面那份重跑（Tick 里、执行器空了才调）。 */
 	void DrivePendingRerun();
 };

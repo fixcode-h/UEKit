@@ -16,6 +16,7 @@
 #include "Core/GameTestWorld.h"
 #include "Core/Pie/GameTestCodeFreshness.h"
 #include "Core/Pie/GameTestPie.h"
+#include "Core/Run/GameTestRunCleanup.h"
 #include "Core/Run/GameTestRunFiles.h"
 #include "Core/Run/GameTestRunSnapshot.h"
 #include "Editor/GameTestEditorApi.h"
@@ -531,6 +532,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 				}
 				PendingRerun = MoveTemp(Next);
 				PendingRerunReport = InReport;
+				PendingRerunOutputDir = OutputRelative;
 				UE_LOG(LogGameTest, Display, TEXT("run '%s' 失败，按 rerunOnFail 原样再跑一次（第 %d 次）"), *InReport.Name, RunCopy.Attempt + 1);
 			}
 			else
@@ -539,6 +541,7 @@ bool UGameTestSubsystem::StartRunOnGameThread(const FGameTestScenarioRun& InRun,
 				GameTestHistory::Record(InReport, OutputRelative);
 				Batch.OnRunFinished(InReport);
 			}
+			PruneOldRuns();
 			LogFinishedSteps();
 			UE_LOG(LogGameTest, Display, TEXT("run '%s' 结束：ok=%d，步骤 %d 条"),
 				*InReport.Name, InReport.bSucceeded ? 1 : 0, InReport.Steps.Num());
@@ -726,7 +729,7 @@ void UGameTestSubsystem::DrivePendingRerun()
 		FString Reason;
 		UE_LOG(LogGameTest, Warning, TEXT("自动重跑没能开始（%s），按第一次的失败算"),
 			Result.IsValid() && Result->TryGetStringField(TEXT("error"), Reason) ? *Reason : TEXT("原因不明"));
-		GameTestHistory::Record(PendingRerunReport, FString());
+		GameTestHistory::Record(PendingRerunReport, PendingRerunOutputDir);
 		Batch.OnRunFinished(PendingRerunReport);
 		return;
 	}
@@ -815,7 +818,7 @@ void UGameTestSubsystem::CancelCurrentRun()
 	if (PendingRerun.IsSet())
 	{
 		PendingRerun.Reset();
-		GameTestHistory::Record(PendingRerunReport, FString());
+		GameTestHistory::Record(PendingRerunReport, PendingRerunOutputDir);
 		Batch.OnRunFinished(PendingRerunReport);
 	}
 	// 先停批量再停当前 run：不然当前 run 一收尾，下一帧批量又起下一个
@@ -1130,4 +1133,15 @@ void UGameTestSubsystem::WriteReportFile(const FGameTestReport& InReport, const 
 	{
 		Runner->NoteReportError(Error);
 	}
+}
+
+void UGameTestSubsystem::PruneOldRuns() const
+{
+	const UGameTestSettings* Settings = GetDefault<UGameTestSettings>();
+	if (Settings == nullptr || Settings->MaxRunDirs <= 0)
+	{
+		return;
+	}
+	// 内存里还能回看的那几次（gt.runs）总要留着：它们的截图、证据在磁盘上
+	GameTestRunCleanup::PruneRunsInBackground(GameTestShot::GetOutputRootDir(), GameTestHistory::FilePath(), FMath::Max(Settings->MaxRunDirs, Settings->MaxRunHistory));
 }
