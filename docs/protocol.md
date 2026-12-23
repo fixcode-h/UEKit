@@ -2,7 +2,7 @@
 
 给客户端（Agent 面板的 UE 插件）看：怎么找到 UE 进程、怎么调用、怎么订阅、怎么查更新和安装。**改协议先改这份文档。**
 
-> UEToVS 0.7.0 起不再连 UE（日志、Live Coding、测试结果不经过 VS）。下面推送通道里的一次性命令和 `tests` / `liveCoding` 主题是给旧版 UEToVS 留的，面板用 HTTP 的 `tests.*`、`livecoding.*` 和扩展事件。
+> UEToVS 0.7.0 起不再连 UE（日志、Live Coding、测试结果不经过 VS）。推送通道里给旧版 UEToVS 留的一次性命令和 `log` / `tests` / `liveCoding` 主题 2.28 起去掉了，都有对应的 HTTP 操作，见第 3 节。
 
 ## 1. 名片：找到 UE 进程
 
@@ -26,7 +26,7 @@
   "stream": 51234,             // 推送通道端口；只有编辑器进程有
   "alivePort": 51300,          // 2.25 起：心跳端口，见下；拿不到端口时没有这个字段
   "protocol": 2,               // 推送通道协议号
-  "features": ["log", "tests", "liveCoding"],
+  "features": ["extEvents", "selection", "editorReady", "jobs"],   // 能力名（这里只列几个），客户端按有没有判断支持不支持
   "token": "…",                // 本次启动随机生成，HTTP 和推送通道都用它
   "startedAt": "2026-11-14T02:00:00.000Z",
   "ready": true,               // 2.7 起只有编辑器进程有：编辑器可用了没有，见下
@@ -371,20 +371,23 @@
 | 命令 | 回复 |
 | --- | --- |
 | `{"cmd":"ping","protocol":2}` | `{"ok":true,"project","engine","protocol":2,"plugin":"2.0.0","name":"UELink","features":[...]}` |
-| `{"cmd":"openAsset","path":"/Game/..."}`、`browseAsset` | `{"ok":true}`，没有编辑器的资源会附 `"message":"shown in Content Browser"` |
-| `{"cmd":"liveCoding"}` | `{"ok":true}`，已在编译时附 `"message":"already compiling"` |
-| `{"cmd":"runTests","id":"r1","filter":"Project.Foo"}` | `{"ok":true,"id":"r1"}`，结果按 `tests` 事件推 |
 | 不认识的命令 | `{"ok":false,"message":"unknown command: ..."}`（旧客户端按这个开头判断插件太旧，不改） |
 
-订阅：`{"cmd":"subscribe","protocol":2,"topics":["log","tests","liveCoding"]}` → 先回 `{"ok":true,"protocol":2,"plugin":...}`，然后连接一直开着，推事件行。同一个连接上再发 `subscribe` 可以换主题（回 `{"event":"subscribed","topics":[...]}`）。最多 8 个订阅者。
+订阅：`{"cmd":"subscribe","protocol":2,"topics":["forge.job","gt.record","uelink.job"]}` → 先回 `{"ok":true,"protocol":2,"plugin":...}`，然后连接一直开着，推事件行 `{"event":"<主题>", ...事件字段}`。同一个连接上再发 `subscribe` 可以换主题（回 `{"event":"subscribed","topics":[...]}`）。最多 8 个订阅者。
 
-| 事件 | 字段 |
+主题都带「前缀.」：UELink 自己的 `uelink.*`、`lua.snap` 在第 2 节各操作旁边写着，扩展的见第 6 节和各扩展的文档。客户端不读时，发送缓冲超过 16 MB 就断开。
+
+**2.28 起去掉的**（给旧版 UEToVS 留的，已经没有客户端在用）：
+
+| 旧的 | 改用（HTTP `/rpc`） |
 | --- | --- |
-| `log` | `dropped`（被丢的行数）、`lines: [{"t": 相对秒数, "c": 分类, "v": ELogVerbosity 数值, "m": 文字}]` |
-| `tests` | `phase`：`runStarted`（`id`、`filter`）、`testStarted`（`name`）、`testFinished`（`name`、`result`、`durationMs`、`errors`、`warnings`、`logs`）、`runFinished`（`passed`、`failed`、`durationMs`、`message`?） |
-| `liveCoding` | `phase`：`started`、`output`（`lines`，`source:"console"` 表示来自 LiveCodingConsole 日志）、`finished`（`result`、`durationMs`、`message`?） |
+| 命令 `openAsset` | `asset.open {"path"}` |
+| 命令 `browseAsset` | `editor.select {"assets": [路径]}` |
+| 命令 `liveCoding`、主题 `liveCoding` | `livecoding`，结果用 `livecoding.status` |
+| 命令 `runTests`、主题 `tests` | `tests.run {"filter"}`，结果用 `tests.status` |
+| 主题 `log` | `log.tail` |
 
-客户端不读时：发送缓冲超过 4 MB 丢日志批次（计入下一批的 `dropped`），超过 16 MB 断开。
+发旧命令回 `{"ok":false,"message":"…改用 HTTP /rpc 的 …"}`，不会执行。订阅里带旧主题照样成功（其他主题不受影响），回执附一句 `message` 说改用哪个；`features` 里也没有 `log` / `tests` / `liveCoding` 了。
 
 **协议号**：推送通道沿用 UEToVSLink 的协议 2。只有不兼容的格式变化才加协议号；加事件、加命令只往 `features` 里加名字。两边都忽略不认识的字段和事件。
 
@@ -441,7 +444,7 @@ UEKit 里的其他插件（AssetForge、GameTest）是 UELink 的扩展：不自
   这是**这个进程里实际加载了**的扩展和版本；装了新版还没重编时，和项目 `Plugins/` 里磁盘上的版本不同。
 - 操作用 `AddExtensionOp("前缀.名字", 处理函数)` 登记：名字必须带前缀（AssetForge 用 `forge.`，GameTest 用 `gt.`），和已有操作重名时拒绝。客户端调用方式和 UELink 自己的操作完全一样。
 - 长任务（批量导入、跑测试场景）马上返回作业号，客户端用 `forge.job` / `gt.job` 查进度和最终结果。
-- **推送事件**（2.2 起，`features` 里有 `extEvents`）：扩展用 `FAgentPanelBridge::Get().PublishEvent("前缀.主题", 事件)` 推实时状态（在游戏线程调用）。客户端在推送通道订阅时把主题写进 `topics`（如 `["log","forge.job","gt.record"]`），收到的事件行是 `{"event":"forge.job", ...事件字段}`。没人订阅时扩展推事件几乎没有开销。事件只是实时提示，客户端中途连上会漏掉之前的，最终结果以 `*.job` 为准。
+- **推送事件**（2.2 起，`features` 里有 `extEvents`）：扩展用 `FAgentPanelBridge::Get().PublishEvent("前缀.主题", 事件)` 推实时状态（在游戏线程调用）。客户端在推送通道订阅时把主题写进 `topics`（如 `["forge.job","gt.record"]`），收到的事件行是 `{"event":"forge.job", ...事件字段}`。没人订阅时扩展推事件几乎没有开销。事件只是实时提示，客户端中途连上会漏掉之前的，最终结果以 `*.job` 为准。
 - **读 Lua 字段**（2.8 起）：扩展要看对象 Lua 实例表上的数据时用 C++ 接口 `FAgentPanelLua::ReadFields(对象, 层数, 字段上限, 错误)`，返回 JSON 对象（标量原样、子表展开，函数和 userdata 跳过，超过上限带 `"__more": true`）。只用 `lua_next` 原样读，不触发元方法、不调 Lua 函数；对象没绑 Lua、没有 UnLua 时返回空并写原因。GameTest 1.4 录制列表条目时用它。
 - **进程内调操作**（2.12 起）：扩展用 `FAgentPanelBridge::Get().CallOp(操作名, 参数, 返回, 错误)` 在游戏线程直接调一个已登记的同步操作，参数和返回和经 `/rpc` 调时一样；`HasOp(名字)` 看这个进程有没有这个操作（`lua.*` 只在编进了 Lua 支持时有）。GameTest 1.9 读 Lua 模块、调 Lua 函数、取 Lua 报错走它（`lua.get` / `lua.call` / `lua.errors`），不另写 Lua 读写。GameTest 2.1 的引用 `in: "lua"`、`class: "lua:模块"` 和 `gt.classes lua=true` 也走它（`lua.objects` / `lua.inspect` / `lua.modules`）。
 - 扩展各自的操作列表见 `docs/asset-forge.md`、`docs/game-test.md`。

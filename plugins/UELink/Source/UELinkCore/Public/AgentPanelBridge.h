@@ -110,7 +110,7 @@ public:
 
 	/**
 	 * 往名片里加一个字段（编辑器模块用它登记推送通道的端口 stream、features）并立刻重写名片。
-	 * HTTP 服务没起来时（-NoAgentPanel、端口没拿到）也写名片，只是没有 port / http：推送通道的客户端（UEToVS）只认名片找端口和令牌
+	 * HTTP 服务没起来时（-NoAgentPanel、端口没拿到）也写名片，只是没有 port / http：推送通道的客户端只认名片找端口和令牌
 	 */
 	void SetCardField(const FString& Name, const TSharedPtr<FJsonValue>& Value);
 

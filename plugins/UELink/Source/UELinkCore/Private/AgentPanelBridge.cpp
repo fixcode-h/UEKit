@@ -79,7 +79,7 @@ void FAgentPanelBridge::RemoveOp(const FString& Name)
 
 void FAgentPanelBridge::PublishEvent(const FString& Topic, const TSharedRef<FJsonObject>& Event)
 {
-	// 主题和操作名同一套前缀规则：没有前缀的主题会和 UELink 自己的 log / tests / liveCoding 混在一起
+	// 主题和操作名同一套前缀规则：推送通道只认带「前缀.」的主题，没有前缀的推了也没人收得到
 	int32 Dot = INDEX_NONE;
 	if (!Topic.FindChar(TEXT('.'), Dot) || Dot <= 0 || Dot == Topic.Len() - 1)
 	{

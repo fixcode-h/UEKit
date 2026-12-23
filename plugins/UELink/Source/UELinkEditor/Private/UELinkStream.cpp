@@ -5,16 +5,11 @@
 #include "AgentPanelBridge.h"
 #include "AgentPanelLua.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Common/TcpListener.h"
-#include "ContentBrowserModule.h"
 #include "Dom/JsonValue.h"
-#include "Editor.h"
-#include "Framework/Docking/TabManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
-#include "IContentBrowserSingleton.h"
 #include "Interfaces/IPv4/IPv4Address.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/App.h"
@@ -28,8 +23,6 @@
 #include "Serialization/JsonWriter.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Widgets/SWindow.h"
 
 #if AGENT_PANEL_LIVE_CODING
 #include "ILiveCodingModule.h"
@@ -41,21 +34,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogUELinkStream, Log, All);
 
 namespace
 {
-	void BringEditorToFront()
-	{
-		TSharedPtr<SWindow> Root = FGlobalTabmanager::Get()->GetRootWindow();
-		if (Root.IsValid())
-		{
-			Root->HACK_ForceToFront();
-		}
-	}
-
-	FAssetData FindAsset(const FString& ObjectPath)
-	{
-		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		return Registry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-	}
-
 	TArray<FString> ReadTopics(const TSharedPtr<FJsonObject>& Request)
 	{
 		TArray<FString> Topics;
@@ -88,11 +66,56 @@ namespace
 		return Line.TrimStartAndEnd();
 	}
 
-	/** 2.1 起每个请求都要带名片里的令牌（2.0 还放行不带令牌的旧 UEToVS）：别的本机进程读不到项目 Saved 目录就连不上 */
+	/** 每个请求都要带名片里的令牌：别的本机进程读不到项目 Saved 目录就连不上 */
 	bool TokenOk(const TSharedPtr<FJsonObject>& Request)
 	{
 		FString Token;
 		return Request->TryGetStringField(TEXT("token"), Token) && !Token.IsEmpty() && Token == FAgentPanelBridge::Get().GetToken();
+	}
+
+	/** 2.28 去掉的一次性命令（给旧版 UEToVS 留的）该改用哪个 HTTP 操作；不是这几个返回空 */
+	FString RemovedCommandHint(const FString& Cmd)
+	{
+		if (Cmd == TEXT("openAsset"))
+		{
+			return TEXT("openAsset 从 UELink 2.28.0 起去掉了，改用 HTTP /rpc 的 asset.open {path}");
+		}
+		if (Cmd == TEXT("browseAsset"))
+		{
+			return TEXT("browseAsset 从 UELink 2.28.0 起去掉了，改用 HTTP /rpc 的 editor.select {assets: [路径]}");
+		}
+		if (Cmd == TEXT("liveCoding"))
+		{
+			return TEXT("liveCoding 从 UELink 2.28.0 起去掉了，改用 HTTP /rpc 的 livecoding，结果用 livecoding.status 查");
+		}
+		if (Cmd == TEXT("runTests"))
+		{
+			return TEXT("runTests 从 UELink 2.28.0 起去掉了，改用 HTTP /rpc 的 tests.run {filter}，结果用 tests.status 查");
+		}
+		return FString();
+	}
+
+	/** 订阅里带了 2.28 去掉的三个主题时，回执里附一句改用哪个；没带返回空。订阅本身照常成功，其他主题不受影响 */
+	FString RemovedTopicsHint(const TArray<FString>& Topics)
+	{
+		TArray<FString> Hints;
+		if (Topics.Contains(TEXT("log")))
+		{
+			Hints.Add(TEXT("log 改用 log.tail"));
+		}
+		if (Topics.Contains(TEXT("tests")))
+		{
+			Hints.Add(TEXT("tests 改用 tests.status"));
+		}
+		if (Topics.Contains(TEXT("liveCoding")))
+		{
+			Hints.Add(TEXT("liveCoding 改用 livecoding.status"));
+		}
+		if (Hints.Num() == 0)
+		{
+			return FString();
+		}
+		return FString::Printf(TEXT("这些主题从 UELink 2.28.0 起不再推送，用 HTTP /rpc 查：%s"), *FString::Join(Hints, TEXT("；")));
 	}
 }
 
@@ -109,15 +132,12 @@ TArray<FString> FUELinkStream::Features()
 	// editorReady：名片 ready 字段和 uelink.ready 事件（2.7）；jobs：job.* 操作和 uelink.job 事件（2.13）
 	// umg.design / umg.render / umg.anims：控件蓝图的设计树、离屏预览、动画（2.17），网页按它判断桥接新旧
 	// asset.preview：资源离屏预览（2.18）；bp.layout：bp.graph 的 layout 参数和 bp.outline 补的字段（2.18）
-	TArray<FString> Out = {TEXT("log"), TEXT("tests"), TEXT("extEvents"), TEXT("selection"), TEXT("luaDecl"), TEXT("editorReady"), TEXT("jobs"),
+	TArray<FString> Out = {TEXT("extEvents"), TEXT("selection"), TEXT("luaDecl"), TEXT("editorReady"), TEXT("jobs"),
 		TEXT("umg.design"), TEXT("umg.render"), TEXT("umg.anims"), TEXT("asset.preview"), TEXT("bp.layout")};
 	if (FAgentPanelLua::IsCompiledIn())
 	{
 		Out.Add(TEXT("luaErrors"));
 	}
-#if AGENT_PANEL_LIVE_CODING
-	Out.Add(TEXT("liveCoding"));
-#endif
 	return Out;
 }
 
@@ -156,7 +176,6 @@ void FUELinkStream::Start()
 	// 日志统一从 UELinkCore 的缓冲取；带 -NoAgentPanel 启动时 HTTP 服务不起、缓冲也没挂上，这里补挂（重复挂不会挂两次）
 	FAgentPanelLog::Get().Attach();
 	LogCursor = FAgentPanelLog::Get().LastSeq();
-	StartSeconds = FPlatformTime::Seconds();
 
 	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
 	TestStartHandle = Framework.OnTestStartEvent.AddRaw(this, &FUELinkStream::OnTestStart);
@@ -171,7 +190,7 @@ void FUELinkStream::Start()
 
 void FUELinkStream::PublishPort()
 {
-	// 客户端只读名片里的 stream（2.0 还写 Saved/UEToVSLink/port.txt 给旧 UEToVS，已去掉）
+	// 客户端只读名片里的 stream
 	FAgentPanelBridge& Bridge = FAgentPanelBridge::Get();
 	Bridge.SetCardField(TEXT("stream"), MakeShared<FJsonValueNumber>(Port));
 	Bridge.SetCardField(TEXT("protocol"), MakeShared<FJsonValueNumber>(UELINK_STREAM_PROTOCOL));
@@ -298,11 +317,11 @@ bool FUELinkStream::Tick(float DeltaTime)
 		Clients.RemoveAt(i);
 	}
 
-	// 只在有人要（日志订阅、测试运行中、Live Coding 编译中）时才从缓冲拷行
+	// 只在用得上（测试运行中、Live Coding 编译中）时才从缓冲拷行
 	TArray<FAgentPanelLog::FEntry> Entries;
-	int64 Dropped = 0;
-	if (WantsLogs() || bTestRunActive || bLiveCodingCompiling)
+	if (bTestRunActive || bLiveCodingCompiling)
 	{
+		int64 Dropped = 0;
 		LogCursor = FAgentPanelLog::Get().EntriesSince(LogCursor, 20000, Entries, Dropped);
 	}
 	else
@@ -311,7 +330,6 @@ bool FUELinkStream::Tick(float DeltaTime)
 	}
 
 	TickTests(Entries);
-	ProcessLogs(Entries, Dropped);
 	TickLiveCoding(Entries);
 	TickSubscribers();
 	return true;
@@ -366,48 +384,18 @@ FString FUELinkStream::Handle(const FString& Line, bool& bOutSubscribe, TArray<F
 		Obj->SetBoolField(TEXT("ok"), true);
 		Obj->SetNumberField(TEXT("protocol"), UELINK_STREAM_PROTOCOL);
 		Obj->SetStringField(TEXT("plugin"), UELINK_VERSION);
+		const FString Hint = RemovedTopicsHint(OutTopics);
+		if (!Hint.IsEmpty())
+		{
+			Obj->SetStringField(TEXT("message"), Hint);
+		}
 		return UELinkStream::ToJson(Obj);
 	}
 
-	if (Cmd == TEXT("runTests"))
+	const FString Removed = RemovedCommandHint(Cmd);
+	if (!Removed.IsEmpty())
 	{
-		FString RunId;
-		FString Filter;
-		Request->TryGetStringField(TEXT("id"), RunId);
-		Request->TryGetStringField(TEXT("filter"), Filter);
-		FString Error;
-		if (!StartTests(RunId, Filter, Error))
-		{
-			return UELinkStream::Result(false, Error);
-		}
-		TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
-		Obj->SetBoolField(TEXT("ok"), true);
-		Obj->SetStringField(TEXT("id"), RunId);
-		return UELinkStream::ToJson(Obj);
-	}
-
-	if (Cmd == TEXT("openAsset") || Cmd == TEXT("browseAsset"))
-	{
-		FString Path;
-		Request->TryGetStringField(TEXT("path"), Path);
-		FString Message;
-		FString Error;
-		if (!OpenAsset(Path, Cmd == TEXT("browseAsset"), Message, Error))
-		{
-			return UELinkStream::Result(false, Error);
-		}
-		return UELinkStream::Result(true, Message);
-	}
-
-	if (Cmd == TEXT("liveCoding"))
-	{
-		FString Message;
-		FString Error;
-		if (!TriggerLiveCoding(Message, Error))
-		{
-			return UELinkStream::Result(false, Error);
-		}
-		return UELinkStream::Result(true, Message);
+		return UELinkStream::Result(false, Removed);
 	}
 
 	// 旧 UEToVS 靠 "unknown command" 开头判断插件太旧，这句不能改
@@ -415,45 +403,7 @@ FString FUELinkStream::Handle(const FString& Line, bool& bOutSubscribe, TArray<F
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 一次性命令的实现（HTTP 操作也调这几个）
-
-bool FUELinkStream::OpenAsset(const FString& Path, bool bBrowse, FString& Message, FString& Error)
-{
-	// 这几句报错是英文：旧 UEToVS 原样显示 UEToVSLink 的英文报错，保持一致
-	if (Path.IsEmpty())
-	{
-		Error = TEXT("missing path");
-		return false;
-	}
-	FAssetData Asset = FindAsset(Path);
-	if (!Asset.IsValid())
-	{
-		Error = FString::Printf(TEXT("asset not found: %s"), *Path);
-		return false;
-	}
-	BringEditorToFront();
-	FContentBrowserModule& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	if (bBrowse)
-	{
-		ContentBrowser.Get().SyncBrowserToAssets(TArray<FAssetData>{Asset});
-		return true;
-	}
-	UObject* Object = Asset.GetAsset();
-	if (Object == nullptr || GEditor == nullptr)
-	{
-		Error = TEXT("could not load asset");
-		return false;
-	}
-	UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	const bool bOpened = Editors != nullptr && Editors->OpenEditorForAsset(Object);
-	if (!bOpened)
-	{
-		// 关卡、没有编辑器的资源：至少在内容浏览器里定位出来
-		ContentBrowser.Get().SyncBrowserToAssets(TArray<FAssetData>{Asset});
-		Message = TEXT("shown in Content Browser");
-	}
-	return true;
-}
+// 触发 Live Coding（HTTP 的 livecoding 操作用）
 
 bool FUELinkStream::TriggerLiveCoding(FString& Message, FString& Error)
 {
@@ -496,9 +446,6 @@ bool FUELinkStream::TriggerLiveCoding(FString& Message, FString& Error)
 
 void FUELinkStream::ApplyTopics(FSubscriber& Sub, const TArray<FString>& Topics)
 {
-	Sub.bLog = Topics.Contains(TEXT("log"));
-	Sub.bTests = Topics.Contains(TEXT("tests"));
-	Sub.bLiveCoding = Topics.Contains(TEXT("liveCoding"));
 	Sub.ExtTopics.Reset();
 	for (const FString& Topic : Topics)
 	{
@@ -555,14 +502,14 @@ void FUELinkStream::HandleSubscriberLine(FSubscriber& Sub, const FString& Line)
 	Request->TryGetStringField(TEXT("cmd"), Cmd);
 	if (Cmd != TEXT("subscribe"))
 	{
-		return; // 一次性命令走自己的连接
+		return; // ping 走自己的连接
 	}
 	const TArray<FString> Topics = ReadTopics(Request);
 	ApplyTopics(Sub, Topics);
-	FString Json = TEXT("{\"event\":\"subscribed\",\"topics\":");
-	UELinkStream::AppendJsonStringArray(Json, Topics);
-	Json.AppendChar(TEXT('}'));
-	Enqueue(Sub, Json);
+	const TSharedRef<FJsonObject> Ack = MakeShared<FJsonObject>();
+	Ack->SetStringField(TEXT("event"), TEXT("subscribed"));
+	Ack->SetArrayField(TEXT("topics"), UELinkStream::StringValues(Topics));
+	Enqueue(Sub, UELinkStream::ToJson(Ack));
 }
 
 void FUELinkStream::Enqueue(FSubscriber& Sub, const FString& JsonLine)
@@ -578,40 +525,6 @@ void FUELinkStream::Enqueue(FSubscriber& Sub, const FString& JsonLine)
 	{
 		// 客户端不读了：断开它，不让缓冲无限长
 		Sub.bDead = true;
-	}
-}
-
-void FUELinkStream::Broadcast(const FString& JsonLine, bool bTestsTopic, bool bLiveCodingTopic)
-{
-	for (FSubscriber& Sub : Subscribers)
-	{
-		if ((bTestsTopic && Sub.bTests) || (bLiveCodingTopic && Sub.bLiveCoding))
-		{
-			Enqueue(Sub, JsonLine);
-		}
-	}
-}
-
-void FUELinkStream::BroadcastLogs(const FString& LinesJson, int32 LineCount, int64 Dropped)
-{
-	for (FSubscriber& Sub : Subscribers)
-	{
-		if (!Sub.bLog || Sub.bDead)
-		{
-			continue;
-		}
-		if (Sub.Out.Num() - Sub.OutOffset > UELinkStream::SoftOutCap)
-		{
-			Sub.Dropped += LineCount + Dropped;
-			continue;
-		}
-		FString Json = TEXT("{\"event\":\"log\",\"dropped\":");
-		Json.AppendInt(static_cast<int32>(FMath::Min<int64>(Sub.Dropped + Dropped, MAX_int32)));
-		Json.Append(TEXT(",\"lines\":"));
-		Json.Append(LinesJson);
-		Json.AppendChar(TEXT('}'));
-		Sub.Dropped = 0;
-		Enqueue(Sub, Json);
 	}
 }
 
@@ -699,46 +612,4 @@ void FUELinkStream::TickSubscribers()
 			UE_LOG(LogUELinkStream, Verbose, TEXT("UELink：订阅者断开（还剩 %d 个）"), Subscribers.Num());
 		}
 	}
-}
-
-bool FUELinkStream::WantsLogs() const
-{
-	for (const FSubscriber& Sub : Subscribers)
-	{
-		if (Sub.bLog && !Sub.bDead)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-void FUELinkStream::ProcessLogs(const TArray<FAgentPanelLog::FEntry>& Entries, int64 Dropped)
-{
-	if (!WantsLogs() || (Entries.Num() == 0 && Dropped == 0))
-	{
-		return;
-	}
-	// 一次涌进来太多时只推最新的一批
-	const int32 First = FMath::Max(0, Entries.Num() - UELinkStream::MaxLogLinesPerTick);
-	const int64 TotalDropped = Dropped + First;
-	FString Lines;
-	Lines.Reserve((Entries.Num() - First) * 96);
-	Lines.AppendChar(TEXT('['));
-	for (int32 i = First; i < Entries.Num(); ++i)
-	{
-		const FAgentPanelLog::FEntry& Entry = Entries[i];
-		if (i > First)
-		{
-			Lines.AppendChar(TEXT(','));
-		}
-		// 字段名和 UEToVSLink 一样：t 相对秒数，c 分类，v 级别（ELogVerbosity 的数值），m 文字
-		Lines.Appendf(TEXT("{\"t\":%.3f,\"c\":"), Entry.Time - StartSeconds);
-		UELinkStream::AppendJsonString(Lines, Entry.Category.ToString());
-		Lines.Appendf(TEXT(",\"v\":%d,\"m\":"), static_cast<int32>(Entry.Verbosity));
-		UELinkStream::AppendJsonString(Lines, Entry.Text);
-		Lines.AppendChar(TEXT('}'));
-	}
-	Lines.AppendChar(TEXT(']'));
-	BroadcastLogs(Lines, Entries.Num() - First, TotalDropped);
 }

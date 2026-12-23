@@ -1,5 +1,5 @@
 // 编辑器模块的操作：DataTable 行编辑、资源保存 / 放弃改动 / 列出改过的、PIE、Live Coding、在编辑器里打开资源、编辑器视口截图。
-// 推送通道（UEToVS 用的日志 / 测试 / Live Coding 推送）在 UELinkStream*.cpp，它的 HTTP 操作在 UELinkStreamOps.cpp。
+// 推送通道（扩展和 UELink 的实时事件）、自动化测试和 Live Coding 的跟踪在 UELinkStream*.cpp，HTTP 操作在 UELinkStreamOps.cpp。
 // 资源通用层和蓝图读写在同目录的 AgentPanelAssetOps.cpp、AgentPanelBlueprint*.cpp（共用的东西在 AgentPanelEditorShared.h）。
 // 后台编辑器（-run=AgentPanel，见 AgentPanelCommandlet）也加载这个模块，所以资源写入在编辑器没开时同样可用。
 #include "AgentPanelBridge.h"
@@ -345,7 +345,7 @@ static void RegisterEditorOps()
 	// ---------- Live Coding ----------
 	B.AddOp(TEXT("livecoding"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
-		// 和 UEToVS 共用一份触发逻辑；编译结果用 livecoding.status 查，或订阅推送通道的 liveCoding 事件
+		// 编译结果用 livecoding.status 查
 		if (IsRunningCommandlet())
 		{
 			Error = TEXT("Live Coding 不可用（后台编辑器里没有）");

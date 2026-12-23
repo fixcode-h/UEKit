@@ -1,5 +1,5 @@
-// 自动化测试：用控制台命令 Automation RunTests 在本进程里跑，测试框架的开始 / 结束回调逐条推 tests 事件，
-// 结果同时记下来给 HTTP 的 tests.status（面板的 Agent 拿它当测试步骤）。从 UEToVSLink 搬过来。
+// 自动化测试：用控制台命令 Automation RunTests 在本进程里跑，测试框架的开始 / 结束回调逐条记下来，
+// 结果给 HTTP 的 tests.status（面板的 Agent 拿它当测试步骤）。从 UEToVSLink 搬过来。
 #include "UELinkStream.h"
 #include "UELinkStreamJson.h"
 
@@ -46,7 +46,6 @@ namespace
 
 bool FUELinkStream::StartTests(const FString& RunId, const FString& Filter, FString& Error)
 {
-	// 报错用英文：旧 UEToVS 原样显示
 	const FString Clean = SanitizeTestFilter(Filter);
 	if (Clean.IsEmpty())
 	{
@@ -79,15 +78,7 @@ bool FUELinkStream::StartTests(const FString& RunId, const FString& Filter, FStr
 	bTestInProgress = false;
 	TestsPassed = 0;
 	TestsFailed = 0;
-	RunLogs.Reset();
 	FinishedTests.Reset();
-
-	FString Json = TEXT("{\"event\":\"tests\",\"phase\":\"runStarted\",\"id\":");
-	UELinkStream::AppendJsonString(Json, TestRunId);
-	Json.Append(TEXT(",\"filter\":"));
-	UELinkStream::AppendJsonString(Json, TestFilter);
-	Json.AppendChar(TEXT('}'));
-	Broadcast(Json, true, false);
 
 	UWorld* World = GEditor != nullptr ? GEditor->GetEditorWorldContext().World() : nullptr;
 	const FString Command = FString::Printf(TEXT("Automation RunTests %s"), *Clean);
@@ -150,8 +141,6 @@ void FUELinkStream::QueueTestEvent(FAutomationTestBase* Test, bool bStart)
 	FTestEvent Event;
 	Event.bStart = bStart;
 	Event.Name = TestName(Test);
-	// 下一行日志会拿到的序号：开始事件之后、结束事件之前的日志算这条测试的
-	Event.Seq = FAgentPanelLog::Get().LastSeq() + 1;
 	Event.Time = FPlatformTime::Seconds();
 	if (!bStart)
 	{
@@ -163,10 +152,6 @@ void FUELinkStream::QueueTestEvent(FAutomationTestBase* Test, bool bStart)
 			{
 				Event.Errors.Add(UELinkStream::Clip(Entry.Event.Message, UELinkStream::MaxTestMessageChars));
 			}
-			else if (Entry.Event.Type == EAutomationEventType::Warning)
-			{
-				Event.Warnings.Add(UELinkStream::Clip(Entry.Event.Message, UELinkStream::MaxTestMessageChars));
-			}
 		}
 	}
 	TestEvents.Enqueue(MoveTemp(Event));
@@ -174,15 +159,6 @@ void FUELinkStream::QueueTestEvent(FAutomationTestBase* Test, bool bStart)
 
 void FUELinkStream::TickTests(const TArray<FAgentPanelLog::FEntry>& Entries)
 {
-	if (bTestRunActive)
-	{
-		RunLogs.Append(Entries);
-		if (RunLogs.Num() > UELinkStream::MaxRunLogs)
-		{
-			RunLogs.RemoveAt(0, RunLogs.Num() - UELinkStream::MaxRunLogs);
-		}
-	}
-
 	FTestEvent Event;
 	while (TestEvents.Dequeue(Event))
 	{
@@ -192,14 +168,7 @@ void FUELinkStream::TickTests(const TArray<FAgentPanelLog::FEntry>& Entries)
 			bTestStarted = true;
 			bTestInProgress = true;
 			CurrentTestName = Event.Name;
-			CurrentTestStartSeq = Event.Seq;
 			CurrentTestStartTime = Event.Time;
-			FString Json = TEXT("{\"event\":\"tests\",\"phase\":\"testStarted\",\"id\":");
-			UELinkStream::AppendJsonString(Json, TestRunId);
-			Json.Append(TEXT(",\"name\":"));
-			UELinkStream::AppendJsonString(Json, Event.Name);
-			Json.AppendChar(TEXT('}'));
-			Broadcast(Json, true, false);
 			continue;
 		}
 
@@ -214,35 +183,11 @@ void FUELinkStream::TickTests(const TArray<FAgentPanelLog::FEntry>& Entries)
 			++TestsFailed;
 		}
 
-		TArray<FString> Logs;
-		const uint64 StartSeq = Event.Name == CurrentTestName ? CurrentTestStartSeq : Event.Seq;
-		for (const FAgentPanelLog::FEntry& Entry : RunLogs)
-		{
-			if (Entry.Seq >= StartSeq && Entry.Seq < Event.Seq && Logs.Num() < UELinkStream::MaxTestLogs)
-			{
-				Logs.Add(FString::Printf(TEXT("%s: %s"), *Entry.Category.ToString(), *UELinkStream::Clip(Entry.Text, UELinkStream::MaxTestMessageChars)));
-			}
-		}
-		RunLogs.RemoveAll([&Event](const FAgentPanelLog::FEntry& Entry) { return Entry.Seq < Event.Seq; });
-
 		const double DurationMs = Event.Name == CurrentTestName ? (Event.Time - CurrentTestStartTime) * 1000.0 : 0.0;
 		if (FinishedTests.Num() < UELinkStream::MaxFinishedTests)
 		{
 			FinishedTests.Add({Event.Name, bPassed, DurationMs, Event.Errors});
 		}
-		FString Json = TEXT("{\"event\":\"tests\",\"phase\":\"testFinished\",\"id\":");
-		UELinkStream::AppendJsonString(Json, TestRunId);
-		Json.Append(TEXT(",\"name\":"));
-		UELinkStream::AppendJsonString(Json, Event.Name);
-		Json.Append(bPassed ? TEXT(",\"result\":\"passed\"") : TEXT(",\"result\":\"failed\""));
-		Json.Appendf(TEXT(",\"durationMs\":%.1f,\"errors\":"), DurationMs);
-		UELinkStream::AppendJsonStringArray(Json, Event.Errors);
-		Json.Append(TEXT(",\"warnings\":"));
-		UELinkStream::AppendJsonStringArray(Json, Event.Warnings);
-		Json.Append(TEXT(",\"logs\":"));
-		UELinkStream::AppendJsonStringArray(Json, Logs);
-		Json.AppendChar(TEXT('}'));
-		Broadcast(Json, true, false);
 	}
 
 	if (!bTestRunActive)
@@ -278,14 +223,6 @@ void FUELinkStream::TickTests(const TArray<FAgentPanelLog::FEntry>& Entries)
 						Record.Errors.Add(Entry.Text);
 						--TestsPassed;
 						++TestsFailed;
-						FString Json = TEXT("{\"event\":\"tests\",\"phase\":\"testFinished\",\"id\":");
-						UELinkStream::AppendJsonString(Json, TestRunId);
-						Json.Append(TEXT(",\"name\":"));
-						UELinkStream::AppendJsonString(Json, Record.Name);
-						Json.Append(TEXT(",\"result\":\"failed\",\"errors\":"));
-						UELinkStream::AppendJsonStringArray(Json, {Entry.Text});
-						Json.AppendChar(TEXT('}'));
-						Broadcast(Json, true, false);
 						break;
 					}
 				}
@@ -319,20 +256,9 @@ void FUELinkStream::FinishTestRun(const FString& Message)
 {
 	TestRunEnd = FPlatformTime::Seconds();
 	TestRunMessage = Message;
-	FString Json = TEXT("{\"event\":\"tests\",\"phase\":\"runFinished\",\"id\":");
-	UELinkStream::AppendJsonString(Json, TestRunId);
-	Json.Appendf(TEXT(",\"passed\":%d,\"failed\":%d,\"durationMs\":%.0f"), TestsPassed, TestsFailed, (TestRunEnd - TestRunStart) * 1000.0);
-	if (!Message.IsEmpty())
-	{
-		Json.Append(TEXT(",\"message\":"));
-		UELinkStream::AppendJsonString(Json, Message);
-	}
-	Json.AppendChar(TEXT('}'));
-	Broadcast(Json, true, false);
 
 	UE_LOG(LogUELinkTests, Log, TEXT("UELink：测试运行 %s 结束（%d 通过，%d 失败）"), *TestRunId, TestsPassed, TestsFailed);
 	bTestRunActive = false;
 	bTestInProgress = false;
 	// TestRunId、FinishedTests 留着给 tests.status 查最近一次的结果，下次开跑时再清
-	RunLogs.Empty();
 }

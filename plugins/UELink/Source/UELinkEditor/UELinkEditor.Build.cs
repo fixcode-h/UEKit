@@ -1,5 +1,5 @@
 // UELink 的编辑器模块：资源读写和保存、蓝图图表读写和编译、PIE、Live Coding（触发和结果）、自动化测试、打开资源、
-// 推送通道（UEToVS 的日志窗口用），以及后台编辑器（-run=AgentPanel）
+// 推送通道（扩展和 UELink 的实时事件），以及后台编辑器（-run=AgentPanel）
 using UnrealBuildTool;
 
 public class UELinkEditor : ModuleRules
@@ -15,8 +15,10 @@ public class UELinkEditor : ModuleRules
 			"AssetTools", "BlueprintGraph",
 			// trace 分析（性能页二期）：Unreal Insights 读 trace 用的同一套模块
 			"TraceAnalysis", "TraceServices",
-			// 推送通道（从 UEToVSLink 合进来）：本机 TCP 服务、在内容浏览器里定位资源
-			"Sockets", "Networking", "ContentBrowser",
+			// 推送通道（从 UEToVSLink 合进来）：本机 TCP 服务
+			"Sockets", "Networking",
+			// 在内容浏览器里定位资源、读选中（UELinkSelectionOps.cpp）
+			"ContentBrowser",
 			// 编辑器选中同步（2.4）：读蓝图编辑器里选中的节点（FBlueprintEditor）
 			"Kismet",
 			// 后台生成 Lua 声明（2.5）：找 UnLua 插件目录拷它自带的静态声明
