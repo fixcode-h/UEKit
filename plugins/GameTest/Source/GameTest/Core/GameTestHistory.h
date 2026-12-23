@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 
 class FJsonObject;
 struct FGameTestReport;
@@ -36,4 +37,10 @@ public:
 	static TSharedPtr<FJsonObject> Compact(const FJsonObject& InAll);
 
 	static FString FilePath();
+
+	/**
+	 * 读写 history.json 时拿着。后台清理旧产物（GameTestRunCleanup）也要读它：Windows 上有人开着读时写不进去，
+	 * 那一次 run 就不在历史里了。只在读写文件那一小段拿，拿着时不再拿别的锁。
+	 */
+	static FCriticalSection& FileLock();
 };

@@ -2,6 +2,7 @@
 
 #include "Core/Run/GameTestRunCleanup.h"
 
+#include "Core/GameTestHistory.h"
 #include "Core/GameTestJson.h"
 #include "GameTest.h"
 
@@ -12,6 +13,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 
 #include <atomic>
 
@@ -178,7 +180,8 @@ int32 GameTestRunCleanup::PruneRuns(const FString& InRoot, const FString& InHist
 	TSet<FString> Referenced;
 	if (Files.FileExists(*InHistoryFile))
 	{
-		// 历史读不出来（正好在写、文件坏了）就不知道哪些还引用着：这次不清，下次 run 结束再来
+		// 历史读不出来（文件坏了、被别的程序占着）就不知道哪些还引用着：这次不清，下次 run 结束再来
+		FScopeLock Guard(&GameTestHistory::FileLock());
 		FString Error;
 		const TSharedPtr<FJsonObject> History = GameTestJson::ParseObjectFromFile(InHistoryFile, Error);
 		if (!History.IsValid())

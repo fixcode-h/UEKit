@@ -13,6 +13,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 
 namespace
 {
@@ -23,6 +24,12 @@ namespace
 FString GameTestHistory::FilePath()
 {
 	return FPaths::Combine(GameTestShot::GetOutputRootDir(), TEXT("history.json"));
+}
+
+FCriticalSection& GameTestHistory::FileLock()
+{
+	static FCriticalSection Lock;
+	return Lock;
 }
 
 void GameTestHistory::Append(FJsonObject& InOutAll, const FString& InScenario, const TSharedPtr<FJsonObject>& InEntry)
@@ -146,6 +153,7 @@ void GameTestHistory::Record(const FGameTestReport& InReport, const FString& InO
 		return;
 	}
 
+	FScopeLock Guard(&FileLock());
 	const TSharedPtr<FJsonObject> All = Load();
 	// 按表跑的一行单独一条历史（场景#行）：几行参数各有成败，混进脚本自己的历史条会被当成时好时坏
 	const FString Key = InReport.Row.IsEmpty() ? InReport.Scenario : FString::Printf(TEXT("%s#%s"), *InReport.Scenario, *InReport.Row);
