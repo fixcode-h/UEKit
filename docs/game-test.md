@@ -533,7 +533,7 @@
 
 ## 操作（UELink `/rpc`）
 
-全部在游戏线程执行。返回默认不超过 4000 字，读结构的（快照、报告、动作清单）不超过 12000 字；超了整份写进 `Saved/GameTest/responses/`，只回 `file`（相对项目根）和几项摘要。反复读的写固定文件名、后一份盖掉前一份（2.21.0）：`gt.job` 是 `job.json`、`gt.runs` 是 `runs.json`、`gt.actions` 是 `actions.json`、`gt.report` 是 `report-<runId>.json`，要留某一刻的内容自己另存；别的每次一个文件，只留最近 50 份（项目设置「保留的超长返回文件数」，`0` = 不清理）。写不进去时没有 `file`，`hint` 说明。
+全部在游戏线程执行。返回默认不超过 4000 字，读结构的（快照、报告、动作清单）不超过 12000 字；超了整份写进 `Saved/GameTest/responses/`，只回 `file`（相对项目根）和几项摘要。反复读的写固定文件名、后一份盖掉前一份（2.21.0）：`gt.job` 是 `job-<steps>.json`、`gt.runs` 是 `runs.json`、`gt.actions` 是 `actions.json`、`gt.report` 是 `report-<runId>.json`，要留某一刻的内容自己另存；别的每次一个文件，只留最近 50 份（项目设置「保留的超长返回文件数」，`0` = 不清理）。写不进去时没有 `file`，`hint` 说明。
 
 | 操作 | 参数 | 返回 |
 | --- | --- | --- |

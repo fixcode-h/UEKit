@@ -594,7 +594,8 @@ namespace
 			return false;
 		}
 		const int32 Keep = FMath::Clamp(Int(Args, TEXT("steps"), GDefaultJobSteps), 0, 500);
-		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), GStructureMaxChars, TEXT("job"));
+		// Agent 等作业时面板的卡片也在读，两边要的步数不一样：各写各的，不然一边刚拿到路径、还没读就被另一边步数少的盖掉
+		Out = Capped(TrimSteps(Subsystem->BuildJobJson(), Keep), TEXT("job"), GStructureMaxChars, FString::Printf(TEXT("job-%d"), Keep));
 		if (Out.IsValid())
 		{
 			// 浅拷一层再加：TrimSteps 没裁时返回的就是子系统里共用的作业快照，不往它身上写
