@@ -197,12 +197,18 @@
 2.4.0 起的 Lua 改完能验、对象检视（都在「装了 UnLua 时」才有，`/info` 的 `ops` 里能看到）：
 
 - `lua.check {"code"? | "file"? | "files"?: [...], "name"?}` → `{"passed", "checked", "errors": [{"file", "line", "message"}]}`：只编译不执行（`luaL_loadbuffer`），在一个**单独新建**的 `lua_State` 里做，不碰游戏里的 Lua 环境，所以不开游戏也能查。`file` / `files` 是磁盘路径，相对路径按项目目录算；一次最多 500 个文件。回包里不用 `ok` 字段（和外层的 `ok` 冲突），用 `passed`。
-- `lua.reload {"modules": ["UI.BagPanel", ...]}` 或 `{"changed": true}` → `{"items": [{"module", "ok", "mode": "reloader|require|file", "file"?, "error"?, "functions"?, "changed"?, "patched"?, "source"?, "truncated"?}], "note"?}`；2.27 起可带 `"sources": {"模块名": "文件路径"}`：
+- `lua.reload {"modules": ["UI.BagPanel", ...]}` 或 `{"changed": true}` → `{"items": [{"module", "ok", "mode": "reloader|require|file", "file"?, "error"?, "functions"?, "changed"?, "patched"?, "tables"?, "source"?}], "failed", "ms", "walk"?: {"nodes", "ms", "truncated"}, "note"?}`；2.27 起可带 `"sources": {"模块名": "文件路径"}`：
   - 项目调了 `FAgentPanelLua::SetReloader` 时，每个模块交给它重载（`mode: "reloader"`）。UnLua 二次开发版的热重载入口各家不同，桥接不猜。
-  - 没接时用 `require` 兜底（`mode: "require"`）：清掉 `package.loaded[模块]` 再 `require`，然后把新模块表里的**函数**拷回旧表、旧表放回 `package.loaded`。UnLua 的实例表通过元表指向模块表，这样已经绑定的对象也会用上新函数；旧表上的数据字段不动，新加的字段补上。模块顶部 `local` 存的状态会重新初始化（新函数用新的 upvalue），回包 `note` 里说明。
-  - 2.27 起 require 兜底拷回之后，再从注册表出发走一遍 Lua 堆，把所有指向旧函数的引用（表里的值、元表链上的类表、函数的 upvalue）换成同一个键的新函数；模块里套着的子表（最多三层）同样配对。回包每项多 `functions`（配上对的函数数）、`changed`（其中和已加载的不一样的函数数，比去掉调试信息的字节码，函数体或起止行变了都算；0 说明加载回来的和原来一模一样，luac 项目多半是没先编译）、`source`（新模块函数的来源，看加载的是哪份文件）、`patched`（换掉的引用数）、`truncated`（堆太大没走完，上限是 `lua.config` 的 `maxVisit` 的 5 倍，最少 20 万、最多 200 万）。项目把方法再包一层闭包的换不到，要项目自己的重载（SetReloader，或面板挂的重载工具）。
+  - 没接时用 `require` 兜底（`mode: "require"`）：重新执行模块文件，新函数接到**原来那张模块表**上、旧表放回 `package.loaded`，再从注册表出发走一遍 Lua 堆，把所有指向旧函数的引用（表里的值和键、类表、回调表、函数的 upvalue）换成同一个键的新函数。项目把方法再包一层闭包的换不到，要项目自己的重载（SetReloader，或面板挂的重载工具）。
+  - 新表换回旧表（2.28）：重新执行文件会得到一张新的模块表，新函数里写的 `M.count` 用的是它；所以凡是指向新表（模块表、里面的子表、模块自己的元表，套多深都算）的地方也换回旧表，外面 `require` 到的和模块自己读写的是同一份。只换这次执行里新建的表，新代码引用的别的模块的表、全局表不动。以前（2.27.x）只换函数，模块状态会分成两份：外面看是旧值，模块函数里读写的是初始值。
+    - **保留**：模块表和子表里已有的数据字段（新文件里改了初值、常量不会生效，要重开游戏；旧表没有的键按新文件补上）、已经绑定的对象和类实例。
+    - **重置**：模块顶部的 `local`（没挂到模块表上的）重新初始化。顶部的代码会重新执行一遍，在那里注册的回调会再注册一次；执行到一半报错时，它已经写进全局的东西不会退回。
+    - 元表：`__index` 指的基类以新代码为准；UE 类的元表（`__index` 是 C 函数）不动；认不出是同一处来的（类库共用的元表、运行中换上去的别的类的对象）不并。
+    - 模块返回的是函数时，存着旧函数的地方都换成新函数（2.28，以前不换）。
+  - 一次重载多个（2.28）：逐个重新执行、配好对，最后**只走一遍堆**（以前一个模块走一遍，20 万张表的堆重载 20 个模块要 0.7 秒，现在和重载 1 个差不多）。某个模块报错时它的旧模块原样留着，别的照常重载。
+  - 回包每项：`functions`（配上对的函数数）、`changed`（其中和已加载的不一样的函数数，比去掉调试信息的字节码，函数体或起止行变了都算；0 说明加载回来的和原来一模一样，luac 项目多半是没先编译）、`source`（新模块函数的来源，看加载的是哪份文件）、`patched`（堆里换掉的旧函数引用数）、`tables`（2.28，接回旧表的新表数，含模块表本身）。顶层：`failed`（失败几个）、`ms`（2.28，这次重载一共用了多久，在游戏线程上）、`walk`（2.28，走的那一遍堆：`nodes` 走了多少个表和函数、`ms`、`truncated` 堆太大没走完，上限是 `lua.config` 的 `maxVisit` 的 5 倍，最少 20 万、最多 200 万；2.27 是每项一个 `truncated`）、`note`（哪些保留、哪些重置）。
   - `changed: true` 重载 `lua.modules` 里 `stale` 的那些。
-  - 2.27 起 `sources`（模块名 → 文件，相对项目目录或绝对路径）里的模块按这个文件加载（`mode: "file"`，`.lua` 源码和 luac 字节码都认，`luaL_loadbufferx` 模式 `bt`），不走 `require` 也不走 `SetReloader`；拿到模块表的约定和 `require` 一样（文件返回值，没返回看 `package.loaded`），之后同样拷回旧表、换掉旧函数引用。给面板挂的「重载取脚本」项目工具用：项目先编 luac 或另有产物时由工具准备好文件。luac 要和游戏里的 Lua 版本、编译选项一致，加了密的要先解出来。
+  - 2.27 起 `sources`（模块名 → 文件，相对项目目录或绝对路径）里的模块按这个文件加载（`mode: "file"`，`.lua` 源码和 luac 字节码都认，`luaL_loadbufferx` 模式 `bt`），不走 `require` 也不走 `SetReloader`；拿到模块表的约定和 `require` 一样（文件返回值，没返回看 `package.loaded`），之后同样接回旧表、换掉旧引用。给面板挂的「重载取脚本」项目工具用：项目先编 luac 或另有产物时由工具准备好文件。luac 要和游戏里的 Lua 版本、编译选项一致，加了密的要先解出来。
 - `lua.modules {"filter"?, "limit"?}` → `{"items": [{"name", "file"?, "objects", "loadedAt"?, "modifiedAt"?, "stale"}], "total", "root"}`：`package.loaded` 里键是字符串、值是表的模块。`file` 先取模块里第一个 Lua 函数的定义文件，取不到时按模块名在脚本根目录（`root`，默认 `Content/Script`）下找 `A/B/C.lua`。`objects` 是绑定这个模块的对象数。`loadedAt` 是桥接重载它的时间，没重载过时是桥接第一次碰到这个 Lua 环境的时间（2.27 起；以前是第一次列出这个模块的时间，偏晚，改完文件才第一次查会漏判；回包里 `loadedAtGuess: true`）；`stale` = 文件修改时间晚于 `loadedAt`。时间都是 ISO 8601。
 - `lua.errors {"since"?, "limit"?, "clear"?}` → `{"items": [{"id", "message", "where"?, "count", "first", "last", "stack": [行], "locals"?: [{"name", "t", "v"?}], "source": "capture|log", "seq"}], "seq"}`：最近的 Lua 报错，按「消息 + 出错位置」归并（同一处反复报只占一条，`count` 加一）。`since` 是上次回包的 `seq`，只给这之后变过的。`clear: true` 清空。
   - 来源一 `capture`：项目在自己的 Lua 报错处理里调 `FAgentPanelLua::CaptureError(L, 消息)`（错误处理函数里栈还在，能拿到出错那一帧的局部变量）。

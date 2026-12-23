@@ -312,30 +312,6 @@ namespace AgentPanelLuaImpl
 	/** 表的 __mode（弱表）；不是弱表为空 */
 	FString WeakMode(lua_State* L, int T);
 
-	// 热重载补丁（2.27，AgentPanelLuaReload.cpp）
-	struct FReloadPatch
-	{
-		/** 新旧模块里配上对的函数数（同一个键旧的、新的都是 Lua 函数且不是同一个） */
-		int32 Functions = 0;
-		/**
-		 * 其中和已加载的不一样的函数数（比去掉调试信息的字节码，函数体或起止行变了都算）：重新加载总会得到新的函数对象，
-		 * Functions 不能说明代码变了；这个为 0 说明加载回来的和原来一模一样（luac 项目没先编译、名字对错了文件）
-		 */
-		int32 Changed = 0;
-		/** 新模块第一个函数的来源（chunkname，@ 后面的文件），看加载的是 .lua 还是 luac、是哪份 */
-		FString Source;
-		/** 堆里换掉的旧函数引用数（类表、子类拷的、实例上存的、回调表里存的、upvalue） */
-		int32 Patched = 0;
-		/** 堆太大没走完 */
-		bool bTruncated = false;
-	};
-	/**
-	 * Old、New 是栈上的旧 / 新模块表：新表的函数拷回旧表（子表照办，最多 3 层），数据字段只补旧表没有的；
-	 * 再从注册表出发走一遍 Lua 堆，把所有指向旧函数的引用换成新函数。以前只拷回模块表，类框架把方法拷进子类或实例、
-	 * 回调表里存着旧函数的，重载后照样跑旧代码（2026-12-05 用户报 reload 不生效）
-	 */
-	FReloadPatch PatchReloadedModule(lua_State* L, int Old, int New);
-
 	/** 从 _G 和注册表出发广度优先走一遍 Lua 堆，记下每个表 / 函数第一次是从哪条路走到的 */
 	struct FHeapWalk
 	{
