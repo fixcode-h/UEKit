@@ -713,7 +713,8 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 
 	// 编译会重建生成类与「变量名 → GUID」映射。不编译就保存出去的是半成品蓝图，
 	// 而 UMG 的变量 GUID 只在编译时补齐；漏了它，下次加载会重新生成，动画引用随之断掉。
-	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	// SkipSave：存盘统一走下面的 SavePackage（存不进去会报错），用户开着「编译时保存」时不在编译里悄悄写盘
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
 
 	UPackage* Package = Blueprint->GetOutermost();
 	Package->MarkPackageDirty();

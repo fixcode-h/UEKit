@@ -29,8 +29,9 @@ namespace
 		Results.bLogInfoOnly = false;
 		Results.bAnnotateMentionedNodes = false;
 
+		// SkipSave：体检只看结果，用户开着「编译时保存」时也不能替他写盘
 		FKismetEditorUtilities::CompileBlueprint(
-			InBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, &Results);
+			InBlueprint, EBlueprintCompileOptions::SkipGarbageCollection | EBlueprintCompileOptions::SkipSave, &Results);
 
 		for (const TSharedRef<FTokenizedMessage>& Message : Results.Messages)
 		{

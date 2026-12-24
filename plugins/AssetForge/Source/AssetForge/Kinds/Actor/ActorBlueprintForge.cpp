@@ -546,7 +546,8 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 
 	// 组件树 / 类默认变了要通知蓝图重建，否则生成类里不会带上这些改动。
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	// SkipSave：存盘统一走下面的 SaveAssetPackage（存不进去会报错），用户开着「编译时保存」时不在编译里悄悄写盘
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
 
 	FString SaveError;
 	if (!SaveAssetPackage(Blueprint, SaveError))
