@@ -1,12 +1,12 @@
-// 资源通用层（和具体资源类型无关）：摘要、整份导出、引用关系、数据校验、新建、复制、改名 / 移动、删除、撤回一步。
-// 写入都只改内存并标脏，保存另走 asset.save；面板服务端负责权限、确认、操作记录和 P4。
+// 资源通用层（和具体资源类型无关）：摘要、整份导出、引用关系、数据校验、新建、复制。改名 / 移动、删除、撤回在 UELinkAssetMove.cpp。
+// 新建和复制只改内存并标脏，保存另走 asset.save；面板服务端负责权限、确认、操作记录和 P4。
 #include "UELinkCompat.h"
 #include "AgentPanelEditorShared.h"
+#include "UELinkAssetPaths.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "AssetToolsModule.h"
 #include "Curves/CurveBase.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
@@ -17,7 +17,6 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "HAL/FileManager.h"
-#include "IAssetTools.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/DataValidation.h"
@@ -37,54 +36,6 @@ using namespace AgentPanelEd;
 
 namespace
 {
-	IAssetRegistry& Registry()
-	{
-		return FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	}
-
-	/** /Game/Dir/Name 或 /Game/Dir/Name.Name → 包名和资源名 */
-	bool SplitAssetPath(const FString& Path, FString& Package, FString& Name, FString& Error)
-	{
-		Package = Path;
-		int32 Dot = INDEX_NONE;
-		if (Package.FindChar(TEXT('.'), Dot))
-		{
-			Package = Package.Left(Dot);
-		}
-		FText Why;
-		if (!FPackageName::IsValidLongPackageName(Package, false, &Why))
-		{
-			Error = FString::Printf(TEXT("资源路径不对：%s（%s）。要写成 /Game/目录/名字"), *Path, *Why.ToString());
-			return false;
-		}
-		Name = FPackageName::GetShortName(Package);
-		return true;
-	}
-
-	bool PackageExists(const FString& Package)
-	{
-		return FindPackage(nullptr, *Package) != nullptr || FPackageName::DoesPackageExist(Package);
-	}
-
-	/** 引用关系：bReferencers 为真是「谁用了它」，否则是「它用了谁」；只算包之间的引用 */
-	void Related(const FName Package, bool bReferencers, bool bHardOnly, TArray<FName>& Out)
-	{
-		UE::AssetRegistry::FDependencyQuery Query;
-		if (bHardOnly)
-		{
-			Query.Required = UE::AssetRegistry::EDependencyProperty::Hard;
-		}
-		if (bReferencers)
-		{
-			Registry().GetReferencers(Package, Out, UE::AssetRegistry::EDependencyCategory::Package, Query);
-		}
-		else
-		{
-			Registry().GetDependencies(Package, Out, UE::AssetRegistry::EDependencyCategory::Package, Query);
-		}
-		Out.Remove(Package);
-	}
-
 	/** 逐层往外查，最多 Depth 层、Limit 个；每项带是第几层 */
 	TArray<TSharedPtr<FJsonValue>> RelatedTree(const FName Root, bool bReferencers, bool bHardOnly, int32 Depth, int32 Limit, int32& Total)
 	{
@@ -100,7 +51,7 @@ namespace
 			for (const FName From : Layer)
 			{
 				TArray<FName> Found;
-				Related(From, bReferencers, bHardOnly, Found);
+				UELinkAssetPaths::Related(From, bReferencers, bHardOnly, Found);
 				for (const FName Pkg : Found)
 				{
 					if (Seen.Contains(Pkg))
@@ -345,7 +296,7 @@ void AgentPanelEd::RegisterAssetOps()
 
 		// 资源注册表里的标签（不用加载资源就能搜的那些）
 		TSharedPtr<FJsonObject> Tags = MakeShared<FJsonObject>();
-		const FAssetData Data = Registry().GetAssetByObjectPath(FSoftObjectPath(Obj));
+		const FAssetData Data = UELinkAssetPaths::AssetReg().GetAssetByObjectPath(FSoftObjectPath(Obj));
 		if (Data.IsValid())
 		{
 			Data.TagsAndValues.ForEach([&Tags](const TPair<FName, FAssetTagValueRef>& Pair)
@@ -376,8 +327,8 @@ void AgentPanelEd::RegisterAssetOps()
 
 		TArray<FName> Deps;
 		TArray<FName> Refs;
-		Related(Pkg->GetFName(), false, false, Deps);
-		Related(Pkg->GetFName(), true, false, Refs);
+		UELinkAssetPaths::Related(Pkg->GetFName(), false, false, Deps);
+		UELinkAssetPaths::Related(Pkg->GetFName(), true, false, Refs);
 		Out->SetNumberField(TEXT("dependencies"), Deps.Num());
 		Out->SetNumberField(TEXT("referencers"), Refs.Num());
 		return true;
@@ -388,11 +339,11 @@ void AgentPanelEd::RegisterAssetOps()
 	{
 		FString Package;
 		FString Name;
-		if (!SplitAssetPath(Str(A, TEXT("path")), Package, Name, Error))
+		if (!UELinkAssetPaths::SplitAssetPath(Str(A, TEXT("path")), Package, Name, Error))
 		{
 			return false;
 		}
-		if (!PackageExists(Package))
+		if (!UELinkAssetPaths::PackageExists(Package))
 		{
 			Error = FString::Printf(TEXT("找不到资源 %s"), *Package);
 			return false;
@@ -534,11 +485,11 @@ void AgentPanelEd::RegisterAssetOps()
 	{
 		FString Package;
 		FString Name;
-		if (!SplitAssetPath(Str(A, TEXT("path")), Package, Name, Error))
+		if (!UELinkAssetPaths::SplitAssetPath(Str(A, TEXT("path")), Package, Name, Error) || UELinkAssetPaths::RejectEnginePath(Package, Error))
 		{
 			return false;
 		}
-		if (PackageExists(Package))
+		if (UELinkAssetPaths::PackageExists(Package))
 		{
 			Error = FString::Printf(TEXT("%s 已经存在"), *Package);
 			return false;
@@ -592,7 +543,12 @@ void AgentPanelEd::RegisterAssetOps()
 			Out->SetBoolField(TEXT("dryRun"), true);
 			return true;
 		}
+		if (!RequireNoActiveTx(Error))
+		{
+			return false;
+		}
 
+		RememberOthersDirty();
 		UPackage* Pkg = CreatePackage(*Package);
 		UObject* Created = nullptr;
 		if (bBlueprint)
@@ -630,11 +586,11 @@ void AgentPanelEd::RegisterAssetOps()
 		}
 		FString Package;
 		FString Name;
-		if (!SplitAssetPath(Str(A, TEXT("to")), Package, Name, Error))
+		if (!UELinkAssetPaths::SplitAssetPath(Str(A, TEXT("to")), Package, Name, Error) || UELinkAssetPaths::RejectEnginePath(Package, Error))
 		{
 			return false;
 		}
-		if (PackageExists(Package))
+		if (UELinkAssetPaths::PackageExists(Package))
 		{
 			Error = FString::Printf(TEXT("%s 已经存在"), *Package);
 			return false;
@@ -645,6 +601,11 @@ void AgentPanelEd::RegisterAssetOps()
 			Out->SetBoolField(TEXT("dryRun"), true);
 			return true;
 		}
+		if (!RequireNoActiveTx(Error))
+		{
+			return false;
+		}
+		RememberOthersDirty();
 		ObjectTools::FPackageGroupName PGN;
 		PGN.PackageName = Package;
 		PGN.GroupName = FString();
@@ -661,139 +622,6 @@ void AgentPanelEd::RegisterAssetOps()
 		Out->SetStringField(TEXT("path"), Copy->GetPathName());
 		Out->SetStringField(TEXT("package"), Copy->GetOutermost()->GetName());
 		Out->SetStringField(TEXT("file"), PackageFile(Copy->GetOutermost()));
-		return true;
-	});
-
-	// ---------- 改名 / 移动：引擎会把引用它的资源一起改掉，改不到的留重定向器 ----------
-	B.AddOp(TEXT("asset.rename"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		UObject* Obj = LoadAsset(Str(A, TEXT("path")), Error);
-		if (!Obj)
-		{
-			return false;
-		}
-		FString Package;
-		FString Name;
-		if (!SplitAssetPath(Str(A, TEXT("to")), Package, Name, Error))
-		{
-			return false;
-		}
-		if (PackageExists(Package))
-		{
-			Error = FString::Printf(TEXT("%s 已经存在"), *Package);
-			return false;
-		}
-		const FName OldPackage = Obj->GetOutermost()->GetFName();
-		TArray<FName> Refs;
-		Related(OldPackage, true, false, Refs);
-		TArray<TSharedPtr<FJsonValue>> RefList;
-		for (const FName R : Refs)
-		{
-			if (RefList.Num() < 100)
-			{
-				RefList.Add(JStr(R.ToString()));
-			}
-		}
-		Out->SetArrayField(TEXT("referencers"), RefList);
-		Out->SetNumberField(TEXT("referencerTotal"), Refs.Num());
-		Out->SetStringField(TEXT("path"), Package + TEXT(".") + Name);
-		Out->SetStringField(TEXT("oldFile"), PackageFile(Obj->GetOutermost()));
-		if (Bool(A, TEXT("dryRun"), false))
-		{
-			Out->SetBoolField(TEXT("dryRun"), true);
-			return true;
-		}
-		const TSet<UPackage*> Before = DirtyNow();
-		IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		TArray<FAssetRenameData> Renames;
-		Renames.Emplace(Obj, FPackageName::GetLongPackagePath(Package), Name);
-		if (!Tools.RenameAssets(Renames))
-		{
-			Error = TEXT("引擎没有改名成功（详细原因在 UE 的输出日志里，用 ue_log 看）");
-			return false;
-		}
-		NoteDirty(Obj);
-		TrackNewDirty(Before, Out);
-		Out->SetStringField(TEXT("path"), Obj->GetPathName());
-		Out->SetStringField(TEXT("package"), Obj->GetOutermost()->GetName());
-		Out->SetStringField(TEXT("file"), PackageFile(Obj->GetOutermost()));
-		// 旧包里还有东西说明留了重定向器（有引用方没改到），保存后旧文件还在
-		Out->SetBoolField(TEXT("redirector"), FindPackage(nullptr, *OldPackage.ToString()) != nullptr);
-		return true;
-	});
-
-	// ---------- 删除：有引用方时默认拒绝并列出来；force=true 强删（引用方会断开） ----------
-	B.AddOp(TEXT("asset.delete"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		UObject* Obj = LoadAsset(Str(A, TEXT("path")), Error);
-		if (!Obj)
-		{
-			return false;
-		}
-		UPackage* Pkg = Obj->GetOutermost();
-		const FString PackageName = Pkg->GetName();
-		const FString File = PackageFile(Pkg);
-		TArray<FName> Refs;
-		Related(Pkg->GetFName(), true, false, Refs);
-		TArray<TSharedPtr<FJsonValue>> RefList;
-		TArray<FString> RefNames;
-		for (const FName R : Refs)
-		{
-			if (RefList.Num() < 100)
-			{
-				RefList.Add(JStr(R.ToString()));
-				RefNames.Add(R.ToString());
-			}
-		}
-		Out->SetStringField(TEXT("package"), PackageName);
-		Out->SetStringField(TEXT("file"), File);
-		Out->SetBoolField(TEXT("onDisk"), IFileManager::Get().FileExists(*File));
-		Out->SetArrayField(TEXT("referencers"), RefList);
-		Out->SetNumberField(TEXT("referencerTotal"), Refs.Num());
-		const bool bForce = Bool(A, TEXT("force"), false);
-		if (Bool(A, TEXT("dryRun"), false))
-		{
-			Out->SetBoolField(TEXT("dryRun"), true);
-			Out->SetBoolField(TEXT("blocked"), Refs.Num() > 0 && !bForce);
-			return true;
-		}
-		if (Refs.Num() && !bForce)
-		{
-			Error = FString::Printf(TEXT("%s 还被 %d 个资源引用，没有删：%s%s。先改掉引用，或确认后用 force=true 强删"), *PackageName, Refs.Num(), *FString::Join(RefNames.Num() > 10 ? TArray<FString>(RefNames.GetData(), 10) : RefNames, TEXT("、")), RefNames.Num() > 10 ? TEXT(" …") : TEXT(""));
-			return false;
-		}
-		const TSet<UPackage*> Before = DirtyNow();
-		TArray<UObject*> List;
-		List.Add(Obj);
-		const int32 Deleted = bForce ? ObjectTools::ForceDeleteObjects(List, false) : ObjectTools::DeleteObjects(List, false);
-		if (Deleted < 1)
-		{
-			Error = TEXT("引擎没有删成功（资源可能正在被使用，详细原因在 UE 的输出日志里）");
-			return false;
-		}
-		DirtyPackages().Remove(PackageName);
-		TrackNewDirty(Before, Out);
-		Out->SetBoolField(TEXT("fileRemoved"), !IFileManager::Get().FileExists(*File));
-		return true;
-	});
-
-	// ---------- 撤回一步（事务 id 是写入时回的 tx）；蓝图撤回后重新编译，让生成的类跟上 ----------
-	B.AddOp(TEXT("asset.undo"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		if (!UndoTx(Str(A, TEXT("tx")), Error))
-		{
-			return false;
-		}
-		const FString Path = Str(A, TEXT("path"));
-		if (!Path.IsEmpty())
-		{
-			FString Ignored;
-			if (UBlueprint* BP = Cast<UBlueprint>(LoadAsset(Path, Ignored)))
-			{
-				Out->SetObjectField(TEXT("compile"), CompileReport(BP, true));
-			}
-		}
-		Out->SetBoolField(TEXT("undone"), true);
 		return true;
 	});
 }

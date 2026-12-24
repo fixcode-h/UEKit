@@ -2,6 +2,7 @@
 #include "UELinkPropEdit.h"
 #include "AgentPanelAssetTree.h"
 #include "AgentPanelBridgeUtil.h"
+#include "UELinkPropJson.h"
 
 #include "GameFramework/Actor.h"
 #include "Misc/PackageName.h"
@@ -14,26 +15,12 @@ namespace AgentPanel
 	// 不用匿名命名空间：单体编译时和别的文件的同名小函数会撞
 	namespace PropEdit
 	{
-		/** 键、值的临时存放：按属性大小分配、构造和析构（和 ResolvePath 里取映射的键一样） */
-		struct FTempValue
-		{
-			FProperty* Prop;
-			TArray<uint8> Buf;
-
-			explicit FTempValue(FProperty* InProp) : Prop(InProp)
-			{
-				Buf.SetNumZeroed(Prop->GetSize());
-				Prop->InitializeValue(Buf.GetData());
-			}
-			~FTempValue() { Prop->DestroyValue(Buf.GetData()); }
-			void* Get() { return Buf.GetData(); }
-		};
-
 		/** 类名或路径：原生类名、/Script 路径，蓝图类没加载时按资源路径加载（/Game/BP_Foo、/Game/BP_Foo.BP_Foo 都换成 BP_Foo_C） */
 		UClass* ResolveClass(const FString& Name)
 		{
 			UClass* C = FindClassByName(Name);
-			if (C || !Name.StartsWith(TEXT("/")))
+			FString Ignored;
+			if (C || !Name.StartsWith(TEXT("/")) || !SafeObjectPath(Name, Ignored))
 			{
 				return C;
 			}
@@ -60,7 +47,7 @@ namespace AgentPanel
 		 * 新元素的内容：给了 class 且元素是对象就建一个子对象放进去，否则给了 value 就按值写；都没给保持默认值。
 		 * Elem 已经构造好（默认值），失败时调用方负责把元素删掉
 		 */
-		bool FillElement(FProperty* ElemProp, void* Elem, UObject* Owner, const TSharedPtr<FJsonObject>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
+		bool FillElement(FProperty* ElemProp, void* Elem, UObject* Owner, const TSharedPtr<FJsonObject>& Args, bool bCheckOnly, TSharedPtr<FJsonObject>& Out, FString& Error)
 		{
 			const FString ClassName = Str(Args, TEXT("class"));
 			if (!ClassName.IsEmpty())
@@ -70,6 +57,10 @@ namespace AgentPanel
 				{
 					Error = FString::Printf(TEXT("元素类型是 %s，不是对象，不能按 class 新建子对象：去掉 class，用 value 写值"), *TypeOf(ElemProp));
 					return false;
+				}
+				if (bCheckOnly)
+				{
+					return CheckInstanceClass(OP, Owner, ClassName, Error) != nullptr;
 				}
 				UObject* Created = NewInstance(OP, Owner, ClassName, Error);
 				if (!Created)
@@ -84,7 +75,7 @@ namespace AgentPanel
 			return !V.IsValid() || FromJson(ElemProp, Elem, V, Error);
 		}
 
-		bool EditArray(FArrayProperty* AP, void* Value, UObject* Owner, const FString& Op, const TSharedPtr<FJsonObject>& Args, EPropertyChangeType::Type& Change, TSharedPtr<FJsonObject>& Out, FString& Error)
+		bool EditArray(FArrayProperty* AP, void* Value, UObject* Owner, const FString& Op, const TSharedPtr<FJsonObject>& Args, bool bCheckOnly, EPropertyChangeType::Type& Change, TSharedPtr<FJsonObject>& Out, FString& Error)
 		{
 			FScriptArrayHelper H(AP, Value);
 			const int32 Index = Int(Args, TEXT("index"), -1);
@@ -102,7 +93,7 @@ namespace AgentPanel
 			if (Op == TEXT("add"))
 			{
 				const int32 At = H.AddValue();
-				if (!FillElement(AP->Inner, H.GetRawPtr(At), Owner, Args, Out, Error))
+				if (!FillElement(AP->Inner, H.GetRawPtr(At), Owner, Args, bCheckOnly, Out, Error))
 				{
 					H.RemoveValues(At, 1);
 					return false;
@@ -119,7 +110,7 @@ namespace AgentPanel
 			if (Op == TEXT("insert"))
 			{
 				H.InsertValues(Index, 1);
-				if (!FillElement(AP->Inner, H.GetRawPtr(Index), Owner, Args, Out, Error))
+				if (!FillElement(AP->Inner, H.GetRawPtr(Index), Owner, Args, bCheckOnly, Out, Error))
 				{
 					H.RemoveValues(Index, 1);
 					return false;
@@ -139,7 +130,8 @@ namespace AgentPanel
 				H.InsertValues(Index + 1, 1);
 				AP->Inner->CopyCompleteValue(H.GetRawPtr(Index + 1), H.GetRawPtr(Index));
 				// 实例化子对象：复制出一个新对象，不让两个元素指向同一个（和编辑器里「复制」一样）
-				if (FObjectProperty* OP = CastField<FObjectProperty>(AP->Inner))
+				FObjectProperty* OP = bCheckOnly ? nullptr : CastField<FObjectProperty>(AP->Inner);
+				if (OP)
 				{
 					if (OP->HasAnyPropertyFlags(CPF_InstancedReference | CPF_PersistentInstance) || AP->HasAnyPropertyFlags(CPF_ContainsInstancedReference))
 					{
@@ -210,7 +202,7 @@ namespace AgentPanel
 			return true;
 		}
 
-		bool EditMap(FMapProperty* MP, void* Value, UObject* Owner, const FString& Op, const TSharedPtr<FJsonObject>& Args, EPropertyChangeType::Type& Change, TSharedPtr<FJsonObject>& Out, FString& Error)
+		bool EditMap(FMapProperty* MP, void* Value, UObject* Owner, const FString& Op, const TSharedPtr<FJsonObject>& Args, bool bCheckOnly, EPropertyChangeType::Type& Change, TSharedPtr<FJsonObject>& Out, FString& Error)
 		{
 			FScriptMapHelper H(MP, Value);
 			if (Op == TEXT("clear"))
@@ -248,7 +240,7 @@ namespace AgentPanel
 			}
 			// 值先在临时区填好（新建的子对象也先放这里），全部成功才加进映射，失败时映射不留半个元素
 			FTempValue Val(MP->ValueProp);
-			if (!FillElement(MP->ValueProp, Val.Get(), Owner, Args, Out, Error))
+			if (!FillElement(MP->ValueProp, Val.Get(), Owner, Args, bCheckOnly, Out, Error))
 			{
 				return false;
 			}
@@ -258,13 +250,13 @@ namespace AgentPanel
 		}
 	}
 
-	bool EditContainer(FProperty* Prop, void* Value, UObject* Owner, const TSharedPtr<FJsonObject>& Args, EPropertyChangeType::Type& Change, TSharedPtr<FJsonObject>& Out, FString& Error)
+	bool EditContainer(FProperty* Prop, void* Value, UObject* Owner, const TSharedPtr<FJsonObject>& Args, bool bCheckOnly, EPropertyChangeType::Type& Change, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		using namespace PropEdit;
 		const FString Op = Str(Args, TEXT("array"));
 		if (FArrayProperty* AP = CastField<FArrayProperty>(Prop))
 		{
-			return EditArray(AP, Value, Owner, Op, Args, Change, Out, Error);
+			return EditArray(AP, Value, Owner, Op, Args, bCheckOnly, Change, Out, Error);
 		}
 		if (FSetProperty* SP = CastField<FSetProperty>(Prop))
 		{
@@ -272,13 +264,13 @@ namespace AgentPanel
 		}
 		if (FMapProperty* MP = CastField<FMapProperty>(Prop))
 		{
-			return EditMap(MP, Value, Owner, Op, Args, Change, Out, Error);
+			return EditMap(MP, Value, Owner, Op, Args, bCheckOnly, Change, Out, Error);
 		}
 		Error = FString::Printf(TEXT("%s 不是数组、集合或映射，不能 %s"), *Prop->GetName(), *Op);
 		return false;
 	}
 
-	UObject* NewInstance(FObjectPropertyBase* Prop, UObject* Owner, const FString& ClassName, FString& Error)
+	UClass* CheckInstanceClass(FObjectPropertyBase* Prop, UObject* Owner, const FString& ClassName, FString& Error)
 	{
 		if (!Prop || !Owner)
 		{
@@ -317,6 +309,16 @@ namespace AgentPanel
 		if (!bInstanced && !Cls->HasAnyClassFlags(CLASS_EditInlineNew))
 		{
 			Error = FString::Printf(TEXT("%s 不是实例化（Instanced）属性，%s 也不是 EditInlineNew 类：这里只能引用已有对象，用 value 写对象路径"), *Prop->GetName(), *Cls->GetName());
+			return nullptr;
+		}
+		return Cls;
+	}
+
+	UObject* NewInstance(FObjectPropertyBase* Prop, UObject* Owner, const FString& ClassName, FString& Error)
+	{
+		UClass* Cls = CheckInstanceClass(Prop, Owner, ClassName, Error);
+		if (!Cls)
+		{
 			return nullptr;
 		}
 		// 标志照细节面板：Owner 是类默认值或原型时子对象也是原型（RF_ArchetypeObject、RF_Public 随 RF_PropagateToSubObjects 传下去）

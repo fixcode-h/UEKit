@@ -156,6 +156,33 @@ static TSharedPtr<FJsonObject> ErrorObject(const FString& Error)
 	return O;
 }
 
+/** 操作失败时的回包：已经填好的字段（存成了哪几个、谁挡住了）一起带回，不只剩一句话（2.29.0） */
+static TSharedPtr<FJsonObject> FailedObject(const TSharedPtr<FJsonObject>& Out, const FString& Error)
+{
+	TSharedPtr<FJsonObject> O = Out;
+	if (!O.IsValid())
+	{
+		O = MakeShared<FJsonObject>();
+	}
+	O->SetBoolField(TEXT("ok"), false);
+	O->SetStringField(TEXT("error"), Error.IsEmpty() ? FString(TEXT("执行失败")) : Error);
+	return O;
+}
+
+/**
+ * 请求带了 expiresAt（UTC 毫秒）而且已经过了：面板那边已经按超时报给 Agent 了，这时再执行，Agent 重试就会做两遍（2.29.0）。
+ * 游戏线程卡住时请求在排队，恢复后会一口气处理完，所以在入口查
+ */
+static bool RequestExpired(const TSharedPtr<FJsonObject>& Body)
+{
+	double ExpiresAt = 0;
+	if (!Body.IsValid() || !Body->TryGetNumberField(TEXT("expiresAt"), ExpiresAt) || ExpiresAt <= 0)
+	{
+		return false;
+	}
+	return (FDateTime::UtcNow() - FDateTime(1970, 1, 1)).GetTotalMilliseconds() > ExpiresAt;
+}
+
 /** 请求头不区分大小写 */
 static FString Header(const FHttpServerRequest& Req, const FString& Name)
 {
@@ -351,7 +378,7 @@ TSharedPtr<FJsonObject> FAgentPanelBridge::Dispatch(const TSharedPtr<FJsonObject
 	const bool bBatch = BatchInfo && (Args->HasField(TEXT("paths")) || Args->HasField(TEXT("items")));
 	if (!(bBatch ? AgentPanel::StartBatch(Op, *BatchInfo, Args, Out, Error) : (*Fn)(Args, Out, Error)))
 	{
-		return ErrorObject(Error.IsEmpty() ? TEXT("执行失败") : Error);
+		return FailedObject(Out, Error);
 	}
 	// 操作可能把 Out 换成一个取不到的对象（如 GetObjectField 缺字段时返回空指针），
 	// 这里兜底成空对象，免得扩展的一处疏忽直接让编辑器崩溃
@@ -434,7 +461,7 @@ bool FAgentPanelBridge::DispatchAsync(const TSharedPtr<FJsonObject>& Body, const
 		}
 		else
 		{
-			Res = ErrorObject(Error.IsEmpty() ? TEXT("执行失败") : Error);
+			Res = FailedObject(Res, Error);
 		}
 		auto Send = [Live, Callback, Res]()
 		{
@@ -573,6 +600,13 @@ bool FAgentPanelBridge::Start(const FString& InKind)
 			if (!FJsonSerializer::Deserialize(Reader, Body) || !Body.IsValid())
 			{
 				Done(JsonResponse(ErrorObject(TEXT("请求不是 JSON")), EHttpServerResponseCodes::BadRequest));
+				return true;
+			}
+			if (RequestExpired(Body))
+			{
+				TSharedPtr<FJsonObject> Late = ErrorObject(TEXT("UE 刚才卡住太久，轮到这个请求时面板已经不等了，没有执行"));
+				Late->SetBoolField(TEXT("expired"), true);
+				Done(JsonResponse(Late));
 				return true;
 			}
 			// 异步操作（2.11，trace 分析）：回复稍后由操作自己发

@@ -299,13 +299,11 @@ namespace AgentPanelLuaImpl
 		FReloadBirths* Watch = Births.Get();
 		Watch->Prev = lua_getallocf(State, &Watch->PrevUd);
 		lua_setallocf(State, &FReloadBirths::Alloc, Watch);
-		lua_Hook OldHook = lua_gethook(State);
-		const int OldMask = lua_gethookmask(State);
-		const int OldCount = lua_gethookcount(State);
-		GDeadline = FPlatformTime::Seconds() + 10.0;
-		lua_sethook(State, TimeoutHook, LUA_MASKCOUNT, 10000);
-		const int Status = lua_pcall(State, 1, 1, Msgh);
-		RestoreHookAfterTimeout(State, OldHook, OldMask, OldCount);
+		int Status = LUA_OK;
+		{
+			const FTimeoutGuard Limit(State, 10.0);
+			Status = lua_pcall(State, 1, 1, Msgh);
+		}
 		Watch->bOn = false;
 		void* CurrentUd = nullptr;
 		if (lua_getallocf(State, &CurrentUd) == &FReloadBirths::Alloc && CurrentUd == Watch)

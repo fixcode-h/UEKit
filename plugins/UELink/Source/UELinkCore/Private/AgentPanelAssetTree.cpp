@@ -116,7 +116,7 @@ namespace AgentPanel
 			}
 
 			int32 Dot = INDEX_NONE;
-			if (!Path.StartsWith(TEXT("/")) || Path.FindChar(TEXT('.'), Dot) || !FPackageName::IsValidPath(Path))
+			if (!Path.StartsWith(TEXT("/")) || Path.FindChar(TEXT('.'), Dot) || SafeName(Path).IsNone() || !FPackageName::IsValidPath(Path))
 			{
 				Error = FString::Printf(TEXT("文件夹路径不对：%s。要写成挂载点下的目录，如 /Game/Characters；不知道有哪些挂载点时先传 path=\"/\""), *Path);
 				return false;

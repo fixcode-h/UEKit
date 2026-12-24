@@ -1,5 +1,6 @@
 #include "UELinkAssetFilter.h"
 #include "AgentPanelAssetTree.h"
+#include "AgentPanelBridgeUtil.h"
 #include "UELinkCompat.h"
 
 #include "AssetRegistry/ARFilter.h"
@@ -163,7 +164,7 @@ namespace AgentPanel
 					continue;
 				}
 				FString Value;
-				if (!D.GetTagValue(FName(*UELINK_JSON_KEY(Pair.Key)), Value))
+				if (!D.GetTagValue(SafeName(UELINK_JSON_KEY(Pair.Key)), Value))
 				{
 					return true;
 				}

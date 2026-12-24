@@ -34,6 +34,7 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge&) {}
 #include "AgentPanelLuaReload.h"
 #include "AgentPanelLuaShared.h"
 #include "AgentPanelLuaTrace.h"
+#include "UELinkCompat.h"
 #include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Regex.h"
@@ -763,18 +764,16 @@ namespace AgentPanelLuaDev
 		}
 	}
 
-	/** 执行期间临时换掉 print（收进输出）、挂超时钩子；析构时都放回去（和 lua.exec 同一套） */
+	/** 执行期间临时换掉 print（收进输出）、限时；析构时都放回去（和 lua.exec 同一套） */
 	struct FRunGuard
 	{
 		lua_State* L;
+		FTimeoutGuard Limit;
 		int G = 0;
 		int OldPrint = 0;
-		lua_Hook OldHook;
-		int OldMask;
-		int OldCount;
 		TArray<FString> Printed;
 
-		FRunGuard(lua_State* InL, double TimeoutSec) : L(InL)
+		FRunGuard(lua_State* InL, double TimeoutSec) : L(InL), Limit(InL, TimeoutSec)
 		{
 			lua_pushglobaltable(L);
 			G = lua_gettop(L);
@@ -784,17 +783,11 @@ namespace AgentPanelLuaDev
 			lua_pushstring(L, "print");
 			lua_pushcfunction(L, PrintFn);
 			lua_rawset(L, G);
-			OldHook = lua_gethook(L);
-			OldMask = lua_gethookmask(L);
-			OldCount = lua_gethookcount(L);
-			GDeadline = FPlatformTime::Seconds() + TimeoutSec;
 			GPrintSink = &Printed;
-			lua_sethook(L, TimeoutHook, LUA_MASKCOUNT, 10000);
 		}
 
 		~FRunGuard()
 		{
-			RestoreHookAfterTimeout(L, OldHook, OldMask, OldCount);
 			GPrintSink = nullptr;
 			lua_pushstring(L, "print");
 			lua_pushvalue(L, OldPrint);
@@ -1057,13 +1050,14 @@ void AgentPanelRegisterLuaDevOps(FAgentPanelBridge& B)
 		const TSharedPtr<FJsonObject>* SrcObj = nullptr;
 		if (A->TryGetObjectField(TEXT("sources"), SrcObj) && SrcObj != nullptr && SrcObj->IsValid())
 		{
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*SrcObj)->Values)
+			for (const auto& Pair : (*SrcObj)->Values)
 			{
 				FString Path;
 				if (Pair.Value.IsValid() && Pair.Value->TryGetString(Path) && !Path.TrimStartAndEnd().IsEmpty())
 				{
-					Sources.Add(Pair.Key, Path.TrimStartAndEnd());
-					Names.AddUnique(Pair.Key);
+					const FString Module = UELINK_JSON_KEY(Pair.Key);
+					Sources.Add(Module, Path.TrimStartAndEnd());
+					Names.AddUnique(Module);
 				}
 			}
 		}

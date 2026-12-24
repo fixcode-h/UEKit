@@ -7,9 +7,11 @@
 // 权限确认、P4 签出由面板服务端做。
 #include "UELinkCompat.h"
 #include "AgentPanelEditorShared.h"
+#include "UELinkWrite.h"
 
 #include "AssetImportTask.h"
 #include "AssetToolsModule.h"
+#include "CoreGlobals.h"
 #include "EditorReimportHandler.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
@@ -17,7 +19,9 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 
 using namespace AgentPanel;
@@ -66,7 +70,7 @@ namespace UELinkImportCall
 			Path.LeftChopInline(1);
 		}
 		int32 Dot = INDEX_NONE;
-		if (!Path.StartsWith(TEXT("/")) || Path == TEXT("/") || Path.FindChar(TEXT('.'), Dot) || !FPackageName::IsValidPath(Path))
+		if (!Path.StartsWith(TEXT("/")) || Path == TEXT("/") || Path.FindChar(TEXT('.'), Dot) || SafeName(Path).IsNone() || !FPackageName::IsValidPath(Path) || !FPackageName::IsValidLongPackageName(Path + TEXT("/Asset")))
 		{
 			Error = FString::Printf(TEXT("dest 要写成挂载点下的目录，如 /Game/Meshes，收到「%s」"), *In);
 			return false;
@@ -93,13 +97,29 @@ namespace UELinkImportCall
 		return bOk;
 	}
 
-	TSharedPtr<FJsonObject> FunctionJson(const UClass* Class, const UFunction* F)
+	/** 从参数说明里取某个参数的默认值，没有就是空 */
+	TSharedPtr<FJsonValue> DefaultOf(const TArray<TSharedPtr<FJsonValue>>& Described, const FString& Param)
+	{
+		for (const TSharedPtr<FJsonValue>& V : Described)
+		{
+			const TSharedPtr<FJsonObject>* O = nullptr;
+			if (V.IsValid() && V->TryGetObject(O) && O && O->IsValid() && Str(*O, TEXT("name")) == Param)
+			{
+				return (*O)->TryGetField(TEXT("default"));
+			}
+		}
+		return nullptr;
+	}
+
+	TSharedPtr<FJsonObject> FunctionJson(const UClass* Class, UFunction* F)
 	{
 		TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
 		O->SetStringField(TEXT("class"), Class->GetName());
 		O->SetStringField(TEXT("name"), F->GetName());
 		TArray<TSharedPtr<FJsonValue>> Params;
 		FProperty* Ret = nullptr;
+		// 默认值从 functions 操作的同一份参数说明里取，和真正调用时补的一致
+		const TArray<TSharedPtr<FJsonValue>> Described = ParamsOf(F);
 		for (TFieldIterator<FProperty> It(F); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
 		{
 			if (It->HasAnyPropertyFlags(CPF_ReturnParm))
@@ -114,12 +134,23 @@ namespace UELinkImportCall
 			{
 				P->SetBoolField(TEXT("out"), true);
 			}
+			const TSharedPtr<FJsonValue> Default = DefaultOf(Described, It->GetName());
+			if (Default.IsValid())
+			{
+				P->SetField(TEXT("default"), Default);
+			}
 			Params.Add(JObj(P));
 		}
 		O->SetArrayField(TEXT("params"), Params);
 		if (Ret)
 		{
 			O->SetStringField(TEXT("ret"), Ret->GetCPPType());
+		}
+		// 列出来时就说清楚不能从 editor.call 调、改用什么，不用等调了才知道
+		const FString Instead = UseInstead(F);
+		if (!Instead.IsEmpty())
+		{
+			O->SetStringField(TEXT("instead"), Instead);
 		}
 #if WITH_EDITORONLY_DATA
 		const FString Tip = F->GetMetaData(TEXT("ToolTip")).Left(200);
@@ -158,6 +189,11 @@ void AgentPanelEd::RegisterImportCallOps()
 			Error = TEXT("name 只能在导入一个文件时用：多个文件按各自的文件名命名");
 			return false;
 		}
+		if (IsEnginePackage(Dest + TEXT("/Asset")))
+		{
+			Error = FString::Printf(TEXT("%s 是引擎自带的内容目录，导入进去会影响本机所有项目：dest 换成 /Game 下的目录"), *Dest);
+			return false;
+		}
 		const bool bReplace = Bool(A, TEXT("replace"), false);
 		// 先把计划列出来：每个文件导入成哪个资源、是不是已经有了；有问题整批不导入
 		TArray<TSharedPtr<FJsonValue>> Plan;
@@ -169,7 +205,7 @@ void AgentPanelEd::RegisterImportCallOps()
 			Full.Add(F);
 			const FString Asset = ObjectTools::SanitizeObjectName(Name.IsEmpty() ? FPaths::GetBaseFilename(F) : Name);
 			const FString Package = Dest + TEXT("/") + Asset;
-			const bool bExists = PackageThere(Package);
+			const bool bExists = !SafeName(Package).IsNone() && PackageThere(Package);
 			TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
 			O->SetStringField(TEXT("file"), F);
 			O->SetStringField(TEXT("path"), Package + TEXT(".") + Asset);
@@ -180,6 +216,10 @@ void AgentPanelEd::RegisterImportCallOps()
 			if (!IFileManager::Get().FileExists(*F))
 			{
 				Problems.Add(FString::Printf(TEXT("文件不存在：%s"), *F));
+			}
+			else if (Asset.IsEmpty() || SafeName(Package).IsNone())
+			{
+				Problems.Add(FString::Printf(TEXT("%s 导入后的资源名不对或太长：用 name 起一个"), *F));
 			}
 			else if (bExists && !bReplace)
 			{
@@ -198,23 +238,37 @@ void AgentPanelEd::RegisterImportCallOps()
 			Out->SetBoolField(TEXT("dryRun"), true);
 			return true;
 		}
+		// 覆盖正在运行的游戏在用的资源，编辑器可能直接崩
+		if (!RequireNoPIE(TEXT("导入资源"), Error) || !RequireNoActiveTx(Error))
+		{
+			return false;
+		}
 
+		// 导入器中途可能触发垃圾回收：任务对象没人引用会被回收，后面再读 ImportedObjectPaths 就崩
+		TArray<TStrongObjectPtr<UAssetImportTask>> Held;
 		TArray<UAssetImportTask*> Tasks;
 		for (const FString& F : Full)
 		{
 			UAssetImportTask* Task = NewObject<UAssetImportTask>();
 			Task->Filename = F;
 			Task->DestinationPath = Dest;
-			Task->DestinationName = Name;
+			// 和上面计划里的名字一样先清掉非法字符：带斜杠的名字原样交给引擎，建包时会直接 Fatal
+			Task->DestinationName = Name.IsEmpty() ? FString() : ObjectTools::SanitizeObjectName(Name);
 			Task->bReplaceExisting = bReplace;
 			// 不弹导入选项对话框、不自己保存：保存走面板的 ue_save（确认、P4 签出）
 			Task->bAutomated = true;
 			Task->bSave = false;
+			Held.Emplace(Task);
 			Tasks.Add(Task);
 		}
+		RememberOthersDirty();
 		const TSet<UPackage*> Before = DirtyNow();
 		IAssetTools& Tools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		Tools.ImportAssetTasks(Tasks);
+		{
+			// 缺贴图、版本不对这类提示框没人点，编辑器会一直卡着
+			TGuardValue<bool> Unattended(GIsRunningUnattendedScript, true);
+			Tools.ImportAssetTasks(Tasks);
+		}
 
 		TArray<TSharedPtr<FJsonValue>> Results;
 		int32 Failed = 0;
@@ -268,22 +322,42 @@ void AgentPanelEd::RegisterImportCallOps()
 			Error = FString::Printf(TEXT("%s 不能重新导入：不是从外部文件导入的资源，或者没有对应的导入器"), *Obj->GetPathName());
 			return false;
 		}
+		if (RejectEngineContent(Obj, Error))
+		{
+			return false;
+		}
 		if (Bool(A, TEXT("dryRun"), false))
 		{
 			Out->SetBoolField(TEXT("dryRun"), true);
 			Out->SetStringField(TEXT("path"), Obj->GetPathName());
 			return true;
 		}
-		const TSet<UPackage*> Before = DirtyNow();
-		// 不问新文件、不弹通知、按自动化处理（不弹导入选项）
-		if (!Mgr->Reimport(Obj, false, false, TEXT(""), nullptr, INDEX_NONE, false, true))
+		if (!RequireNoPIE(TEXT("重新导入"), Error) || !RequireNoActiveTx(Error))
 		{
-			Error = FString::Printf(TEXT("%s 重新导入失败：源文件不在了或导入器报错，详细原因在 UE 的输出日志里"), *Obj->GetPathName());
 			return false;
 		}
-		NoteDirty(Obj);
+		// 导入器可能换掉这个对象再触发垃圾回收：路径先记下，导入完按路径重新找，不碰旧指针
+		const FString ObjPath = Obj->GetPathName();
+		RememberOthersDirty();
+		const TSet<UPackage*> Before = DirtyNow();
+		bool bDone = false;
+		{
+			TGuardValue<bool> Unattended(GIsRunningUnattendedScript, true);
+			// 不问新文件、不弹通知、按自动化处理（不弹导入选项）
+			bDone = Mgr->Reimport(Obj, false, false, TEXT(""), nullptr, INDEX_NONE, false, true);
+		}
+		if (!bDone)
+		{
+			TrackNewDirty(Before, Out);
+			Error = FString::Printf(TEXT("%s 重新导入失败：源文件不在了或导入器报错，详细原因在 UE 的输出日志里"), *ObjPath);
+			return false;
+		}
+		if (UObject* Fresh = StaticFindObject(UObject::StaticClass(), nullptr, *ObjPath))
+		{
+			NoteDirty(Fresh);
+		}
 		TrackNewDirty(Before, Out);
-		Out->SetStringField(TEXT("path"), Obj->GetPathName());
+		Out->SetStringField(TEXT("path"), ObjPath);
 		Out->SetBoolField(TEXT("reimported"), true);
 		return true;
 	});
@@ -358,15 +432,22 @@ void AgentPanelEd::RegisterImportCallOps()
 			return false;
 		}
 		const FString Name = Str(A, TEXT("function"));
-		UFunction* F = C->FindFunctionByName(FName(*Name));
+		UFunction* F = C->FindFunctionByName(SafeName(Name));
 		if (!F)
 		{
-			Error = FString::Printf(TEXT("%s 上没有函数 %s：先 editor.functions 看有哪些"), *C->GetName(), *Name);
+			Error = FString::Printf(TEXT("%s 上没有函数 %s：先 editor.functions 看有哪些"), *C->GetName(), *Name.Left(200));
 			return false;
 		}
 		if (!Callable(F))
 		{
 			Error = FString::Printf(TEXT("%s.%s 不是蓝图能调的静态函数，不开放调用；对象上的函数用 call"), *C->GetName(), *Name);
+			return false;
+		}
+		// 存盘、删除、改名、换地图这些有专门的操作，从这里调会绕过那边的检查（UELinkCallRules.cpp）
+		const FString Instead = UseInstead(F);
+		if (!Instead.IsEmpty())
+		{
+			Error = FString::Printf(TEXT("%s.%s 不从这里调：%s"), *C->GetName(), *Name, *Instead);
 			return false;
 		}
 		UObject* Cdo = C->GetDefaultObject();
@@ -375,18 +456,31 @@ void AgentPanelEd::RegisterImportCallOps()
 			Error = FString::Printf(TEXT("%s 没有类默认对象"), *C->GetName());
 			return false;
 		}
+		if (!RequireNoActiveTx(Error))
+		{
+			return false;
+		}
 		// 包进编辑器事务：函数里 Modify 过的对象 Ctrl+Z 能撤，ue_undo 按 tx 撤同一步；没 Modify 的改动事务记不下
 		const TSet<UPackage*> Before = DirtyNow();
 		FTx Tx(FString::Printf(TEXT("%s.%s"), *C->GetName(), *Name));
+		// 函数里弹的对话框没人点会卡住编辑器：走默认答案
+		TGuardValue<bool> Unattended(GIsRunningUnattendedScript, true);
 		if (!CallFunction(Cdo, F, A->TryGetField(TEXT("args")), Out, Error))
 		{
 			FString TxError;
-			Tx.Finish(false, TxError);
+			const bool bTx = Tx.IsValid();
+			// 函数跑到一半才失败、又没撤干净时要说清楚；参数没对上、根本没调的，没有事务也不算
+			if (!Tx.Finish(false, TxError) && bTx)
+			{
+				Error += TEXT("。") + TxError;
+			}
+			TrackNewDirty(Before, Out);
 			return false;
 		}
 		TrackNewDirty(Before, Out);
 		FString TxError;
-		if (Tx.IsValid() && Tx.Finish(true, TxError))
+		// 函数什么都没记进事务时 Id 会变空：不给一个撤不回的 tx
+		if (Tx.IsValid() && Tx.Finish(true, TxError) && !Tx.Id.IsEmpty())
 		{
 			Out->SetStringField(TEXT("tx"), Tx.Id);
 		}

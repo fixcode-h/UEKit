@@ -192,7 +192,7 @@ namespace AgentPanel
 		Bridge.AddOp(TEXT("tags.refs"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
 		{
 			const FString TagName = Str(A, TEXT("tag"));
-			const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*TagName), false);
+			const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(SafeName(TagName), false);
 			if (!Tag.IsValid())
 			{
 				Error = FString::Printf(TEXT("进程里没有登记 GameplayTag %s"), *TagName);

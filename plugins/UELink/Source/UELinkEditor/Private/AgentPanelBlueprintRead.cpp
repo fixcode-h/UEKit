@@ -1,10 +1,12 @@
 // 蓝图的只读操作，由粗到细三级：bp.outline（大纲）→ bp.graph（一张图：伪代码或节点 JSON）→ bp.graph 带 node（一个节点的全部引脚）；
 // 另有 bp.find 跨蓝图搜节点。蓝图资源本身的路径在这里不换成类默认对象。
 #include "AgentPanelEditorShared.h"
+#include "UELinkBpComponents.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Components/ActorComponent.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -12,6 +14,7 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/InheritableComponentHandler.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/TimelineTemplate.h"
@@ -378,6 +381,58 @@ namespace
 		}
 		return O;
 	}
+
+	/**
+	 * 父蓝图带来的组件，最上层的父蓝图在前。template 是现在生效的模板；owner 是这个模板存在哪个蓝图里：没有 overridden 时是父蓝图，
+	 * 直接改 template 会连它的其他子蓝图一起变，只改这个蓝图要用 set_component
+	 */
+	TArray<TSharedPtr<FJsonValue>> InheritedComponents(UBlueprint* BP)
+	{
+		TArray<TSharedPtr<FJsonValue>> Out;
+		TArray<const UBlueprintGeneratedClass*> Chain;
+		for (const UClass* C = BP->ParentClass; C; C = C->GetSuperClass())
+		{
+			if (const UBlueprintGeneratedClass* Gen = Cast<UBlueprintGeneratedClass>(C))
+			{
+				Chain.Insert(Gen, 0);
+			}
+		}
+		UBlueprintGeneratedClass* Mine = Cast<UBlueprintGeneratedClass>(BP->GeneratedClass.Get());
+		const UInheritableComponentHandler* Handler = Mine ? BP->GetInheritableComponentHandler(false) : nullptr;
+		for (const UBlueprintGeneratedClass* Gen : Chain)
+		{
+			if (!Gen->SimpleConstructionScript)
+			{
+				continue;
+			}
+			for (const USCS_Node* Node : Gen->SimpleConstructionScript->GetAllNodes())
+			{
+				// 父类很深、组件很多时只列前面的，免得大纲太长
+				if (!Node || Out.Num() >= 100)
+				{
+					continue;
+				}
+				const UActorComponent* Template = Mine ? Node->GetActualComponentTemplate(Mine) : Node->ComponentTemplate.Get();
+				TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
+				O->SetStringField(TEXT("name"), Node->GetVariableName().ToString());
+				O->SetStringField(TEXT("class"), Node->ComponentClass ? Node->ComponentClass->GetName() : FString());
+				if (Template)
+				{
+					const UClass* Holder = Template->GetTypedOuter<UClass>();
+					const UBlueprint* Owner = Holder ? UBlueprint::GetBlueprintFromClass(Holder) : nullptr;
+					O->SetStringField(TEXT("template"), Template->GetPathName());
+					O->SetStringField(TEXT("owner"), Owner ? Owner->GetPathName() : Template->GetOutermost()->GetName());
+				}
+				const FComponentKey Key(Node);
+				if (Handler && Key.IsValid() && Handler->GetOverridenComponentTemplate(Key))
+				{
+					O->SetBoolField(TEXT("overridden"), true);
+				}
+				Out.Add(JObj(O));
+			}
+		}
+		return Out;
+	}
 }
 
 void AgentPanelEd::RegisterBlueprintReadOps()
@@ -449,8 +504,21 @@ void AgentPanelEd::RegisterBlueprintReadOps()
 					Components.Add(JObj(ComponentJson(Root)));
 				}
 			}
+			// 从根走不到的也列出来：运行时不会创建它们，不列的话会以为没有而再加一遍
+			for (const USCS_Node* Orphan : UELinkBp::OrphanComponents(BP->SimpleConstructionScript))
+			{
+				const TSharedPtr<FJsonObject> One = ComponentJson(Orphan);
+				One->SetBoolField(TEXT("orphan"), true);
+				Components.Add(JObj(One));
+			}
 		}
 		Out->SetArrayField(TEXT("components"), Components);
+		// 单独一个字段：components 只有这个蓝图自己加的，用它的地方（删组件、改模板）不用再区分
+		const TArray<TSharedPtr<FJsonValue>> FromParents = InheritedComponents(BP);
+		if (FromParents.Num())
+		{
+			Out->SetArrayField(TEXT("inheritedComponents"), FromParents);
+		}
 
 		TArray<TSharedPtr<FJsonValue>> Graphs;
 		for (UEdGraph* G : AllGraphs(BP))
@@ -624,7 +692,7 @@ void AgentPanelEd::RegisterBlueprintReadOps()
 			FARFilter Filter;
 			Filter.bRecursivePaths = true;
 			Filter.bRecursiveClasses = true;
-			Filter.PackagePaths.Add(FName(*Str(A, TEXT("dir"), TEXT("/Game"))));
+			Filter.PackagePaths.Add(SafeName(Str(A, TEXT("dir"), TEXT("/Game"))));
 			Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 			TArray<FAssetData> Found;
 			AR.GetAssets(Filter, Found);

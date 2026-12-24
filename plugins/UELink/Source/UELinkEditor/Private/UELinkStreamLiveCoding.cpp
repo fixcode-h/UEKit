@@ -142,6 +142,21 @@ void FUELinkStream::ReadLiveCodingConsoleTail(TArray<FString>& OutLines) const
 	}
 }
 
+void FUELinkStream::BeginLiveCoding()
+{
+	++LiveCodingSerial;
+	bLiveCodingPatched = false;
+	bLiveCodingSawError = false;
+	LiveCodingHints.Reset();
+	LiveCodingOutput.Reset();
+	LiveCodingPhase = TEXT("compiling");
+	LiveCodingResult.Reset();
+	LiveCodingMessage.Reset();
+	LiveCodingStart = FPlatformTime::Seconds();
+	LiveCodingConsolePath = FindLiveCodingConsoleLog();
+	LiveCodingConsoleStartBytes = LiveCodingConsolePath.IsEmpty() ? 0 : FMath::Max<int64>(0, IFileManager::Get().FileSize(*LiveCodingConsolePath));
+}
+
 TSharedPtr<FJsonObject> FUELinkStream::LiveCodingStatus() const
 {
 	TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
@@ -150,6 +165,7 @@ TSharedPtr<FJsonObject> FUELinkStream::LiveCodingStatus() const
 #else
 	Out->SetBoolField(TEXT("available"), false);
 #endif
+	Out->SetNumberField(TEXT("serial"), LiveCodingSerial);
 	Out->SetStringField(TEXT("phase"), LiveCodingPhase);
 	if (!LiveCodingResult.IsEmpty())
 	{
@@ -160,7 +176,8 @@ TSharedPtr<FJsonObject> FUELinkStream::LiveCodingStatus() const
 	{
 		Out->SetStringField(TEXT("message"), LiveCodingMessage);
 	}
-	Out->SetNumberField(TEXT("durationMs"), bLiveCodingCompiling ? (FPlatformTime::Seconds() - LiveCodingStart) * 1000.0 : LiveCodingDurationMs);
+	const bool bRunning = bLiveCodingCompiling || bLiveCodingRequested;
+	Out->SetNumberField(TEXT("durationMs"), bRunning ? (FPlatformTime::Seconds() - LiveCodingStart) * 1000.0 : LiveCodingDurationMs);
 	Out->SetArrayField(TEXT("output"), UELinkStream::StringValues(LiveCodingOutput));
 	return Out;
 }
@@ -179,20 +196,16 @@ void FUELinkStream::TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries
 	if (bCompiling && !bLiveCodingCompiling)
 	{
 		bLiveCodingCompiling = true;
-		bLiveCodingPatched = false;
-		bLiveCodingSawError = false;
-		LiveCodingHints.Reset();
-		LiveCodingOutput.Reset();
-		LiveCodingPhase = TEXT("compiling");
-		LiveCodingResult.Reset();
-		LiveCodingMessage.Reset();
-		LiveCodingStart = FPlatformTime::Seconds();
-		LiveCodingConsolePath = FindLiveCodingConsoleLog();
-		LiveCodingConsoleStartBytes = LiveCodingConsolePath.IsEmpty() ? 0 : FMath::Max<int64>(0, IFileManager::Get().FileSize(*LiveCodingConsolePath));
-		// 这一 tick 的日志是在知道开始编译之前取的（Tick 里只在编译中才取），下一 tick 起才有 LogLiveCoding 的行
-		return;
+		// 面板触发的在 TriggerLiveCoding 里已经记过开始；编辑器里点按钮、按快捷键触发的到这里才知道
+		if (!bLiveCodingRequested)
+		{
+			BeginLiveCoding();
+			// 这一 tick 的日志是在知道开始编译之前取的（Tick 里只在编译中才取），下一 tick 起才有 LogLiveCoding 的行
+			return;
+		}
+		bLiveCodingRequested = false;
 	}
-	if (!bLiveCodingCompiling)
+	if (!bLiveCodingCompiling && !bLiveCodingRequested)
 	{
 		return;
 	}
@@ -212,9 +225,25 @@ void FUELinkStream::TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries
 	{
 		return;
 	}
+	bool bNeverStarted = false;
+	if (bLiveCodingRequested)
+	{
+		// 触发了但一直没看到开始编：再等几秒，打上补丁了说明已经编完
+		if (!bLiveCodingPatched && FPlatformTime::Seconds() - LiveCodingRequestTime < 10.0)
+		{
+			return;
+		}
+		bLiveCodingRequested = false;
+		bNeverStarted = !bLiveCodingPatched;
+	}
 
 	// 编完了：编译器的输出在 Live Coding 控制台的日志里，不在编辑器日志里
 	TArray<FString> Tail;
+	if (LiveCodingConsolePath.IsEmpty())
+	{
+		// 这台机器第一次用 Live Coding：触发那一刻控制台程序还没建日志，编完再找一次（从头读）
+		LiveCodingConsolePath = FindLiveCodingConsoleLog();
+	}
 	ReadLiveCodingConsoleTail(Tail);
 	bool bTailError = false;
 	for (const FString& Line : Tail)
@@ -259,6 +288,11 @@ void FUELinkStream::TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries
 	if (bTailError || (bLiveCodingSawError && Result == TEXT("unknown")))
 	{
 		Result = TEXT("failed");
+	}
+
+	if (bNeverStarted && Result == TEXT("unknown") && Message.IsEmpty())
+	{
+		Message = TEXT("触发后 10 秒没看到 Live Coding 开始编译：看一下 Live Coding 的控制台窗口和 UE 的输出日志");
 	}
 
 	LiveCodingDurationMs = (FPlatformTime::Seconds() - LiveCodingStart) * 1000.0;

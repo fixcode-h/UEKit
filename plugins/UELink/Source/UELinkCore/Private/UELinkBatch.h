@@ -18,7 +18,7 @@ namespace AgentPanel
 	{
 		struct FJob;
 
-		/** 批量作业的一步做完后调：演练失败就不真改，真改失败按 onError 回滚（改 Next、往后追加撤回步骤） */
+		/** 批量作业的一步做完后调：演练失败就不真改，真改失败按 onError 回滚（改 Next、往后追加撤回步骤），没改动的不编译（把那一步标成做完） */
 		void AfterBatchStep(FJob& Job, int32 Index);
 		/** 往回包里写 batch 汇总（每个资源的状态）；bFull 为 true 时写全部（结果文件），否则按预算截断 */
 		void DescribeBatch(const FJob& Job, const TSharedRef<FJsonObject>& O, bool bFull);

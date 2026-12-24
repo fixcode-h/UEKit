@@ -12,7 +12,8 @@ namespace AgentPanel
 	/**
 	 * 展开一条操作：不需要展开（name 是普通的单个名字）时 Out 只有它自己。
 	 * 能展开的：set_variable、remove_variable、remove_function、set_component、remove_component 的 name，remove_node 的 node；
-	 * 组件的两个操作另认 componentClass（含子类），name 不写时就是这个类的全部组件。一个都没匹配上返回 false 并写原因
+	 * 组件的两个操作另认 componentClass（含子类），name 不写时就是这个类的全部组件。一个都没匹配上返回 false 并写原因。
+	 * remove_node 的每一条带 _group（整组 id）：一起删的节点互相连着不算还有人在用；自带的图（构造脚本）不进通配候选
 	 */
 	bool ExpandBlueprintOp(UBlueprint* BP, const TSharedPtr<FJsonObject>& Op, TArray<TSharedPtr<FJsonObject>>& Out, FString& Error);
 	/**

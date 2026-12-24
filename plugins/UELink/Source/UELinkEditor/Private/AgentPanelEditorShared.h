@@ -13,6 +13,7 @@ class UEdGraph;
 class UEdGraphNode;
 class UEdGraphPin;
 class UPackage;
+class FCompilerResultsLog;
 struct FEdGraphPinType;
 struct FRequestPlaySessionParams;
 
@@ -23,14 +24,24 @@ namespace AgentPanelEd
 
 	/** 标脏并记进「面板改过没保存」的列表 */
 	void NoteDirty(UObject* Obj);
+	/** 模块启动时调一次：把事务、标脏、脏包比对填进 AgentPanel::EditHooks()，UELinkCore 里的 set 靠它进事务（2.29.0） */
+	void InstallEditHooks();
 	/** 包对应的磁盘文件（面板保存前按它签出 / 添加） */
 	FString PackageFile(UPackage* Pkg);
-	/** 这次操作新弄脏的包都记进列表：改名、删除、蓝图编译会连带弄脏别的包。Before 是操作前已经脏的包 */
+	/**
+	 * 这次操作新弄脏的包都记进列表：改名、删除、蓝图编译会连带弄脏别的包。Before 是操作前已经脏的包。
+	 * DirtyNow 内容包和关卡包都算（2.29.0 起；世界分区的外部 Actor 包也在里面），不含 /Temp 下没存过盘的
+	 */
 	TSet<UPackage*> DirtyNow();
 	void TrackNewDirty(const TSet<UPackage*>& Before, TSharedPtr<FJsonObject>& Out);
 
 	/** 按名字或路径找类：原生类名、/Script 路径、蓝图资源路径（取它生成的类） */
 	UClass* FindClassByName(const FString& Name);
+	/**
+	 * 只写短名字时，已加载的类里还有别的同名类（两个目录各有一个 BP_Base）就写 Error 列出来并返回 true：FindClassByName 只取碰到的第一个，
+	 * 拿它去换父类、加组件会改到别的类上。Picked 是 FindClassByName 找到的那个；写了完整路径的不会不清楚，返回 false
+	 */
+	bool AmbiguousClass(const FString& Name, const UClass* Picked, FString& Error);
 	UScriptStruct* FindStructByName(const FString& Name);
 	UEnum* FindEnumByName(const FString& Name);
 
@@ -39,9 +50,32 @@ namespace AgentPanelEd
 	/** 蓝图资源：/Game/BP_Hero、/Game/BP_Hero.BP_Hero、/Game/BP_Hero.BP_Hero_C 都认 */
 	UBlueprint* LoadBlueprint(const FString& Path, FString& Error);
 
+	// ---------- 动手前的检查（2.29.0） ----------
+	/**
+	 * 正在 PIE（或已经排队要开）时返回 false 并写 Error：What 是要做的事（「改蓝图」「放弃改动」），提示先 ue_editor action=pie_stop。
+	 * 重编、重载、删除运行中的世界正在用的类，编辑器可能直接崩
+	 */
+	bool RequireNoPIE(const TCHAR* What, FString& Error);
+	/** 编辑器里已经开着一个事务（用户正按着鼠标拖 Gizmo 或滑条）时返回 false 并写 Error：这时改会并进用户那一步，回滚不了 */
+	bool RequireNoActiveTx(FString& Error);
+	/** 编译蓝图的唯一入口：不自动保存（SkipSave，用户开了「编译时保存」也不写盘）、不触发垃圾回收、不记进撤销栈。Log 可以为空 */
+	void CompileQuiet(UBlueprint* BP, FCompilerResultsLog* Log = nullptr);
+
+	// ---------- 谁改的（2.29.0） ----------
+	/**
+	 * 桥接第一次动某个包之前它就已经是脏的，那里面有用户手动做的、没保存的修改。写操作动手前调一次，把这些包记下来；
+	 * FTx 的构造函数已经调了，不开事务的操作（改名、删除、导入、执行脚本）自己调
+	 */
+	void RememberOthersDirty();
+	/** 这个包里有没有不是桥接做的、没保存的修改：动手前就脏，或撤销栈里还有别人（标题不是 AgentPanel 开头）动过这个包的事务 */
+	bool OthersEdited(const FString& PackageName);
+	/** 保存或放弃改动成功后调：清掉「面板改过」和「别人改过」两份记录，撤销栈里在这之前的事务不再算没保存 */
+	void ForgetEdits(const FString& PackageName);
+
 	/**
 	 * 一次写入包在一个编辑器事务里：编辑器里 Ctrl+Z 能撤，ue_undo 按 Id 撤同一步。
 	 * Finish(false) 取消：把事务撤掉，不留改动（失败回滚和演练都走这里）。
+	 * 构造前先 RequireNoActiveTx：引擎里已经开着事务时这里不会再开（bOpen 为 false），调用方不能接着改。
 	 */
 	struct FTx
 	{
@@ -51,13 +85,48 @@ namespace AgentPanelEd
 
 		explicit FTx(const FString& Summary);
 		~FTx();
+		FTx(const FTx&) = delete;
+		FTx& operator=(const FTx&) = delete;
 		bool IsValid() const { return bOpen; }
-		/** bKeep=false 时撤掉；撤不掉返回 false 并写 Error */
+		/**
+		 * bKeep=false 时撤掉；撤不掉返回 false 并写 Error。
+		 * bKeep=true 而撤销记录没留下来（什么都没变，或中途被编辑器清掉）时 Id 变空：调用方就不要给用户一个撤不回的 tx
+		 */
 		bool Finish(bool bKeep, FString& Error);
+		/**
+		 * 编译蓝图前先 Pause，编译完再 Resume：编译会重建场上的实例，记进事务里撤的时候会把关卡里的对象换回已经废弃的旧对象。
+		 * 分成几段的算同一步（标题里是同一个 Id），Finish(false) 和 UndoTx 会一起撤。Resume 开不了返回 false，调用方要停下来
+		 */
+		void Pause();
+		bool Resume();
+
+	private:
+		FString Title;
+		/** 开这一段之前的栈顶，和这一段自己的 id：结束时靠它们分清「记下了」「什么都没变」「撤销记录被清掉了」 */
+		FGuid PrevTop;
+		FGuid Segment;
+		int32 Kept = 0;
+		bool bEver = false;
+		bool bLost = false;
 	};
 
-	/** 撤掉栈顶的事务，前提是它就是 TxId 那一步（后面又有别的修改时拒绝，免得撤错） */
+	/** 撤掉栈顶的事务，前提是它就是 TxId 那一步（后面又有别的修改时拒绝，免得撤错）；分成几段记的一起撤 */
 	bool UndoTx(const FString& TxId, FString& Error);
+	/** 接在「用放弃改动丢掉」后面的提醒：放弃是整个资源一起丢，用户自己没保存的修改也没了 */
+	const TCHAR* DiscardWarning();
+
+	/** 桥接的一步现在在撤销栈里的样子：分成几段记的可能只撤了一部分 */
+	struct FPanelTxState
+	{
+		/** 有还生效的（没撤） */
+		bool bApplied = false;
+		/** 有撤掉、还能重做的 */
+		bool bUndone = false;
+	};
+	/** 撤销栈里桥接开的每一步，键是 tx id；已经被挤出去或被新的修改冲掉的不在里面 */
+	TMap<FString, FPanelTxState> PanelTxStates();
+	/** 用户按 Ctrl+Z / Ctrl+Y 一次只动一段：把同一步剩下的几段也撤掉（bUndone）或重做，免得蓝图停在半截。做不完返回 false */
+	bool FinishPanelTx(const FString& TxId, bool bUndone);
 
 	// ---------- 蓝图图表 ----------
 	/** 节点 id：节点 GUID 的前 8 位（小写十六进制）；同一张图里撞了就加长 */
@@ -109,10 +178,18 @@ namespace AgentPanelEd
 	void RegisterMapOps();
 	/** 地图名、包名、对象路径或 .umap 路径换成地图包名（按资源注册表找短名，同名多张时报候选）；找不到返回 false 写 Error */
 	bool ResolveMapPackage(const FString& In, FString& OutPackage, FString& Error);
+	/** 2.29.0：编辑器里正开着、从没存过盘的新关卡的脏包（/Temp/ 下的世界包和它的外部 Actor 包，UELinkMapOps.cpp）；DirtyNow 不含它们。没有就是空 */
+	TArray<UPackage*> UnsavedNewLevels();
 	/** 2.23：editor.map 正在打开地图（还没加载完）：截图这类操作直接说「正在加载」，不去碰没准备好的视口 */
 	bool MapLoading();
 	/** 2.16：导入外部文件、调编辑器函数库（UELinkImportCallOps.cpp）：asset.import、asset.reimport、editor.functions、editor.call */
 	void RegisterImportCallOps();
+	/** PIE 开关、触发 Live Coding（UELinkPlayOps.cpp）：pie、livecoding */
+	void RegisterPlayOps();
+	/** 2.29.0：不让改动丢的几个操作（UELinkSafetyOps.cpp）：asset.rescue（没保存的另存一份）、python.run（执行脚本并回报改脏了哪些包） */
+	void RegisterSafetyOps();
+	/** 没保存的包另存到 Saved/UELink/Rescue/<时间>/，不碰原文件、不清脏标记。Packages 为空存全部。后台编辑器闲置退出前也调它 */
+	bool RescueDirty(const TArray<FString>& Packages, FString& OutDir, TArray<TPair<FString, FString>>& OutFiles, FString& Error);
 	/** 世界里的 Actor 增删、挂接、换文件夹时推 uelink.outliner 事件（UELinkOutlinerPush.cpp），网页的大纲据此重读，不轮询 */
 	void StartOutlinerPush();
 	void StopOutlinerPush();

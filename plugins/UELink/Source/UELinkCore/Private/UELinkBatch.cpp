@@ -2,8 +2,10 @@
 //   <操作> {paths: [...] | items: [{path, vars?, ...这一项的参数}], ...其余参数, dryRun?, onError?: "rollback"|"keep", compile?: "end"}
 //   job.batch {op, 同上}
 // 同一组参数套用到每个资源，展开成一个作业（UELinkJobOps.cpp）逐个执行，回作业号；客户端用 job.wait 等、job.get 看汇总。
-// 写操作（登记时 bWrite）且操作认 dryRun 时分两段：先每个资源演练一遍，有一个失败就整批不改；全部通过再真改。
-// 真改时有失败：onError=rollback（默认）把这批里已经改好的按倒序撤回（tx 交给 asset.undo，或用 prev 把值设回去），keep 保留成功的。
+// 写操作（登记时 bWrite）且操作认 dryRun 时分两段：先每个资源演练一遍，有一个失败（包括演练结果里 blocked 为真）就整批不改；全部通过再真改。
+// 真改或最后统一编译时有失败：onError=rollback（默认）把这批里已经改好的按倒序撤回（tx 交给 asset.undo，没有 tx 的用 prev 把值设回去），keep 保留成功的。
+// 撤不回来的（删除、改名这类没有撤销信息的，或者撤回时报错的）单独数进 cannotRollback，不算「已撤回」。
+// 什么都没改的（值本来就一样、where 对不上）单独数进 unchanged，compile="end" 时也不编译它。
 // 为什么不包成一个跨资源的大事务：几十上百个蓝图的编译装进一个事务，撤销缓冲容易爆，编辑器 Ctrl+Z 也会一下撤掉整批。
 // 字符串参数里的 {name}（资源名）、{path}、{dir}、{vars.键}（这一项 vars 里的值）逐个替换；整个字符串就是 {vars.键} 时原样换成那个值（数字、对象都行）。
 #include "UELinkBatch.h"
@@ -43,14 +45,20 @@ namespace AgentPanel
 			const FString PhaseCompile = TEXT("compile");
 			const FString PhaseUndo = TEXT("undo");
 
-			/** 一步算不算失败：操作报错，或者蓝图编译出错（bp.edit 改成功了但编不过，留着也是坏的） */
+			/** 演练说「现在做不成」（要删的还被引用、引用方有没保存的改动）：单个演练靠它列清单，所以 ok 是 true，批量里当失败 */
+			bool DryBlocked(const FStep& St)
+			{
+				return St.bOk && St.Phase == PhaseDry && St.Result.IsValid() && Bool(St.Result, TEXT("blocked"), false);
+			}
+
+			/** 一步算不算失败：操作报错、演练被挡住，或者蓝图编译出错（bp.edit 改成功了但编不过，留着也是坏的） */
 			bool StepFailed(const FStep& St)
 			{
 				if (!St.bDone)
 				{
 					return false;
 				}
-				if (!St.bOk)
+				if (!St.bOk || DryBlocked(St))
 				{
 					return true;
 				}
@@ -62,11 +70,62 @@ namespace AgentPanel
 				return false;
 			}
 
+			/** 结果里的一个名字列表：「A、B、C 等 7 个」，没有就是空 */
+			FString NamesIn(const TSharedPtr<FJsonObject>& Result, const TCHAR* Key)
+			{
+				const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+				if (!Result.IsValid() || !Result->TryGetArrayField(Key, Arr) || !Arr || Arr->Num() == 0)
+				{
+					return FString();
+				}
+				TArray<FString> Shown;
+				for (const TSharedPtr<FJsonValue>& V : *Arr)
+				{
+					FString One;
+					if (Shown.Num() < 3 && V.IsValid() && V->TryGetString(One))
+					{
+						Shown.Add(One);
+					}
+				}
+				const FString Text = FString::Join(Shown, TEXT("、"));
+				return Arr->Num() > Shown.Num() ? FString::Printf(TEXT("%s 等 %d 个"), *Text, Arr->Num()) : Text;
+			}
+
+			/** 演练被挡住的原因：按操作回的字段写（asset.delete 的引用方，asset.rename 的没保存 / 编不过的引用方） */
+			FString BlockedWhy(const TSharedPtr<FJsonObject>& Result)
+			{
+				TArray<FString> Parts;
+				const FString Unsaved = NamesIn(Result, TEXT("dirtyReferencers"));
+				if (!Unsaved.IsEmpty())
+				{
+					Parts.Add(FString::Printf(TEXT("引用它的 %s 有没保存的改动，先保存或放弃"), *Unsaved));
+				}
+				const FString Broken = NamesIn(Result, TEXT("brokenReferencers"));
+				if (!Broken.IsEmpty())
+				{
+					Parts.Add(FString::Printf(TEXT("引用它的蓝图 %s 编译不过，先修好"), *Broken));
+				}
+				if (Bool(Result, TEXT("brokenSelf"), false))
+				{
+					Parts.Add(TEXT("它自己编译不过、改动还没保存，先修好或放弃它的改动"));
+				}
+				const FString Refs = NamesIn(Result, TEXT("referencers"));
+				if (Parts.Num() == 0 && !Refs.IsEmpty())
+				{
+					Parts.Add(FString::Printf(TEXT("还被引用：%s。先改掉引用，或确认后带 force=true"), *Refs));
+				}
+				return Parts.Num() ? FString::Join(Parts, TEXT("；")) : FString(TEXT("演练说现在做不成（blocked），原因看 report 里这一步的 result"));
+			}
+
 			FString StepError(const FStep& St)
 			{
 				if (!St.bOk)
 				{
 					return St.Error;
+				}
+				if (DryBlocked(St))
+				{
+					return BlockedWhy(St.Result);
 				}
 				const TSharedPtr<FJsonObject>* Compile = nullptr;
 				if (St.Result.IsValid() && St.Result->TryGetObjectField(TEXT("compile"), Compile) && Compile && Compile->IsValid())
@@ -190,7 +249,7 @@ namespace AgentPanel
 			/** 批量自己的参数，不传给每一步 */
 			bool IsBatchKey(const FString& Key)
 			{
-				return Key == TEXT("paths") || Key == TEXT("items") || Key == TEXT("onError") || Key == TEXT("title") || Key == TEXT("op") || Key == TEXT("dryRun") || Key == TEXT("dryRunFirst");
+				return Key == TEXT("paths") || Key == TEXT("items") || Key == TEXT("onError") || Key == TEXT("title") || Key == TEXT("op") || Key == TEXT("dryRun") || Key == TEXT("dryRunFirst") || Key == TEXT("batchPaths");
 			}
 
 			struct FItem
@@ -232,6 +291,12 @@ namespace AgentPanel
 					{
 						It.Own = *Obj;
 						It.Path = Str(It.Own, TEXT("path"));
+						// 写在某一项里的话，真改那一步也会带着它变成演练，回来却算「改好了」
+						if (It.Own->HasField(TEXT("dryRun")))
+						{
+							Error = FString::Printf(TEXT("items 第 %d 项里写了 dryRun：演练是整批的，写在最外层"), i + 1);
+							return false;
+						}
 					}
 					It.Path.TrimStartAndEndInline();
 					if (It.Path.IsEmpty())
@@ -306,96 +371,147 @@ namespace AgentPanel
 				return Job.Steps.Num() - 1;
 			}
 
-			/** 回滚一个资源的那一步；不能回滚（没有 tx / prev）返回 false */
+			/** 这一步真的改了东西：做成了，也不是 where 对不上跳过的、值本来就一样的 */
+			bool Changed(const FStep& St)
+			{
+				return St.bDone && St.bOk && !Bool(St.Result, TEXT("skipped"), false) && !Bool(St.Result, TEXT("unchanged"), false);
+			}
+
+			/** 回滚一个资源的那一步；没有撤销信息（tx / prev）返回 false */
 			bool MakeUndo(const FBatchJob& B, const FStep& Applied, FString& Op, TSharedPtr<FJsonObject>& Args)
 			{
-				if (!Applied.Result.IsValid())
+				if (B.Info.Undo.IsEmpty() || !Applied.Result.IsValid() || !Applied.Args.IsValid())
 				{
 					return false;
 				}
-				if (B.Info.Undo == TEXT("tx"))
+				const FString Tx = Str(Applied.Result, TEXT("tx"));
+				if (B.Info.Undo == TEXT("tx") && !Tx.IsEmpty())
 				{
-					const FString Tx = Str(Applied.Result, TEXT("tx"));
-					if (Tx.IsEmpty())
-					{
-						return false;
-					}
 					Op = TEXT("asset.undo");
 					Args = MakeShared<FJsonObject>();
 					Args->SetStringField(TEXT("tx"), Tx);
 					Args->SetStringField(TEXT("path"), Str(Applied.Args, TEXT("path")));
 					return true;
 				}
-				if (B.Info.Undo == TEXT("prev"))
+				// 没有 tx 的（set 改运行时对象、C++ 类的默认值）用原值写回去。只认改属性的写法：别的操作结果里碰巧有 prev 不能拿来再做一遍
+				const TSharedPtr<FJsonValue> Prev = Applied.Result->TryGetField(TEXT("prev"));
+				if (!Prev.IsValid() || (B.Info.Undo != TEXT("prev") && Str(Applied.Args, TEXT("prop")).IsEmpty()))
 				{
-					const TSharedPtr<FJsonValue> Prev = Applied.Result->TryGetField(TEXT("prev"));
-					if (!Prev.IsValid())
-					{
-						return false;
-					}
-					Op = B.Op;
-					Args = CopyWith(Applied.Args, TEXT("value"), Prev);
-					return true;
+					return false;
 				}
-				return false;
+				Op = B.Op;
+				Args = MakeShared<FJsonObject>();
+				for (const auto& Pair : Applied.Args->Values)
+				{
+					// 条件和容器按钮（array / class）不带：要的是把整个值写回原来的
+					const FString Key = UELINK_JSON_KEY(Pair.Key);
+					if (Key != TEXT("where") && Key != TEXT("array") && Key != TEXT("class"))
+					{
+						Args->SetField(Key, Pair.Value);
+					}
+				}
+				Args->SetField(TEXT("value"), Prev);
+				return true;
 			}
 
-			/** 一个资源最后是什么状态，失败时带原因 */
-			FString ItemState(const FJob& Job, int32 i, FString& Error)
+			/** 一个资源最后怎么样 */
+			struct FItemState
+			{
+				FString State;
+				FString Error;
+				/** 整批要撤回，但这个资源改了没撤回来：改动还在 */
+				bool bStuck = false;
+				/** 做成了但什么都没改：值本来就一样，或者 where / ifMissing 对不上跳过了。不用保存、签出 */
+				bool bUnchanged = false;
+			};
+
+			/** 整批回滚时一个改过的资源撤得怎么样；Failure 是它自己的失败原因（没失败为空） */
+			FItemState RollbackState(const FJob& Job, int32 i, const FString& Failure)
+			{
+				FItemState Out;
+				const int32 Ui = Job.Batch->UndoStep[i];
+				if (!Job.Steps.IsValidIndex(Ui))
+				{
+					Out.State = Failure.IsEmpty() ? TEXT("ok") : TEXT("failed");
+					Out.Error = Failure + (Failure.IsEmpty() ? TEXT("") : TEXT("；")) + TEXT("没有撤销信息，撤不回，改动还在");
+					Out.bStuck = true;
+					return Out;
+				}
+				const FStep& U = Job.Steps[Ui];
+				if (U.bDone && U.bOk)
+				{
+					Out.State = TEXT("rolledBack");
+					Out.Error = Failure;
+					return Out;
+				}
+				if (!U.bDone && !Job.IsFinished())
+				{
+					Out.State = TEXT("pending");
+					Out.Error = Failure;
+					return Out;
+				}
+				const FString Why = U.bDone ? U.Error : FString(TEXT("撤回之前作业被取消了"));
+				Out.State = TEXT("failed");
+				Out.Error = Failure + (Failure.IsEmpty() ? TEXT("") : TEXT("；")) + FString::Printf(TEXT("没有撤回：%s。改动还在，没存盘的资源确认没有别人的改动后可以用 asset.revert 放弃"), *Why);
+				Out.bStuck = true;
+				return Out;
+			}
+
+			FItemState ItemState(const FJob& Job, int32 i)
 			{
 				const FBatchJob& B = *Job.Batch;
-				const int32 Order[] = {B.DryStep[i], B.ApplyStep[i], B.CompileStep[i]};
-				for (const int32 Idx : Order)
+				FItemState Out;
+				bool bFailed = false;
+				for (const int32 Idx : {B.DryStep[i], B.ApplyStep[i], B.CompileStep[i]})
 				{
-					if (Job.Steps.IsValidIndex(Idx) && StepFailed(Job.Steps[Idx]))
+					if (!bFailed && Job.Steps.IsValidIndex(Idx) && StepFailed(Job.Steps[Idx]))
 					{
-						Error = StepError(Job.Steps[Idx]);
-						if (Job.Steps.IsValidIndex(B.UndoStep[i]) && Job.Steps[B.UndoStep[i]].bDone && Job.Steps[B.UndoStep[i]].bOk)
-						{
-							return TEXT("rolledBack");
-						}
-						return TEXT("failed");
+						bFailed = true;
+						Out.Error = StepError(Job.Steps[Idx]);
 					}
 				}
-				if (Job.Steps.IsValidIndex(B.UndoStep[i]))
+				const bool bApply = Job.Steps.IsValidIndex(B.ApplyStep[i]);
+				if (B.bRolledBack && bApply && Changed(Job.Steps[B.ApplyStep[i]]))
 				{
-					const FStep& U = Job.Steps[B.UndoStep[i]];
-					if (U.bDone && !U.bOk)
-					{
-						Error = FString::Printf(TEXT("回滚失败：%s（这个资源改动还在，用 asset.revert 放弃整包）"), *U.Error);
-						return TEXT("failed");
-					}
-					return U.bDone ? TEXT("rolledBack") : TEXT("pending");
+					return RollbackState(Job, i, Out.Error);
 				}
-				if (Job.Steps.IsValidIndex(B.ApplyStep[i]))
+				if (bFailed)
 				{
-					const FStep& Ap = Job.Steps[B.ApplyStep[i]];
-					if (Ap.bDone)
+					Out.State = TEXT("failed");
+					return Out;
+				}
+				if (bApply)
+				{
+					if (Job.Steps[B.ApplyStep[i]].bDone)
 					{
-						if (B.bRolledBack && B.Info.bWrite)
-						{
-							Error = TEXT("这一步不能自动回滚（没有撤销信息），改动还在");
-						}
-						return TEXT("ok");
+						Out.State = TEXT("ok");
+						Out.bUnchanged = B.Info.bWrite && !Changed(Job.Steps[B.ApplyStep[i]]);
 					}
-					if (B.bAborted)
+					else if (B.bAborted)
 					{
-						Error = TEXT("演练时别的资源失败了，整批没有改");
-						return TEXT("skipped");
+						Out.State = TEXT("skipped");
+						Out.Error = TEXT("演练时别的资源失败了，整批没有改");
 					}
-					if (B.bRolledBack)
+					else if (B.bRolledBack)
 					{
-						Error = TEXT("前面的资源失败了，后面的没有改");
-						return TEXT("skipped");
+						Out.State = TEXT("skipped");
+						Out.Error = TEXT("前面的资源失败了，后面的没有改");
 					}
-					return Job.IsFinished() ? TEXT("skipped") : TEXT("pending");
+					else
+					{
+						Out.State = Job.IsFinished() ? TEXT("skipped") : TEXT("pending");
+					}
+					return Out;
 				}
 				// 只演练
 				if (Job.Steps.IsValidIndex(B.DryStep[i]) && Job.Steps[B.DryStep[i]].bDone)
 				{
-					return TEXT("dryRunOk");
+					Out.State = TEXT("dryRunOk");
+					Out.bUnchanged = !Changed(Job.Steps[B.DryStep[i]]);
+					return Out;
 				}
-				return Job.IsFinished() ? TEXT("skipped") : TEXT("pending");
+				Out.State = Job.IsFinished() ? TEXT("skipped") : TEXT("pending");
+				return Out;
 			}
 		}
 
@@ -415,11 +531,20 @@ namespace AgentPanel
 				}
 				return;
 			}
-			if (Phase != Batch::PhaseApply || !bFailed || !B.Info.bWrite || B.bRolledBack)
+			// 什么都没改的不用编译：编一遍会连它的子蓝图、关卡实例一起重建，把没动过的包弄脏。标成做完，RunStep 会跳过去
+			const int32 Item = Job.Steps[Index].Item;
+			if (Phase == Batch::PhaseApply && !bFailed && B.CompileStep.IsValidIndex(Item) && Job.Steps.IsValidIndex(B.CompileStep[Item]) && !Batch::Changed(Job.Steps[Index]))
 			{
-				return;
+				FStep& Compile = Job.Steps[B.CompileStep[Item]];
+				Compile.bDone = true;
+				Compile.bOk = true;
+				Compile.Result = MakeShared<FJsonObject>();
+				Compile.Result->SetStringField(TEXT("path"), B.Paths[Item]);
+				Compile.Result->SetBoolField(TEXT("skipped"), true);
+				Compile.Result->SetStringField(TEXT("why"), TEXT("没有改动，不用编译"));
 			}
-			if (!B.bRollback)
+			// 最后统一编译（compile = "end"）时编不过，和改的时候失败一样要撤：留下一批编不过的蓝图更糟
+			if ((Phase != Batch::PhaseApply && Phase != Batch::PhaseCompile) || !bFailed || !B.Info.bWrite || B.bRolledBack || !B.bRollback)
 			{
 				return;
 			}
@@ -429,7 +554,7 @@ namespace AgentPanel
 			for (int32 i = B.Paths.Num() - 1; i >= 0; --i)
 			{
 				const int32 Ai = B.ApplyStep[i];
-				if (!Job.Steps.IsValidIndex(Ai) || !Job.Steps[Ai].bDone || !Job.Steps[Ai].bOk)
+				if (!Job.Steps.IsValidIndex(Ai) || !Batch::Changed(Job.Steps[Ai]))
 				{
 					continue;
 				}
@@ -470,27 +595,44 @@ namespace AgentPanel
 			S->SetStringField(TEXT("op"), B.Op);
 			S->SetNumberField(TEXT("items"), B.Paths.Num());
 			TMap<FString, int32> Counts;
+			int32 Stuck = 0;
+			int32 Unchanged = 0;
 			TArray<TSharedPtr<FJsonValue>> Bad;
 			TArray<TSharedPtr<FJsonValue>> Good;
 			for (int32 i = 0; i < B.Paths.Num(); ++i)
 			{
-				FString Error;
-				const FString State = Batch::ItemState(Job, i, Error);
-				Counts.FindOrAdd(State) += 1;
+				const Batch::FItemState St = Batch::ItemState(Job, i);
+				Counts.FindOrAdd(St.State) += 1;
+				Stuck += St.bStuck ? 1 : 0;
+				Unchanged += St.bUnchanged ? 1 : 0;
 				const TSharedRef<FJsonObject> It = MakeShared<FJsonObject>();
 				It->SetStringField(TEXT("path"), B.Paths[i]);
 				It->SetNumberField(TEXT("item"), i);
-				It->SetStringField(TEXT("state"), State);
-				if (!Error.IsEmpty())
+				It->SetStringField(TEXT("state"), St.State);
+				if (!St.Error.IsEmpty())
 				{
-					It->SetStringField(TEXT("error"), Error);
+					It->SetStringField(TEXT("error"), St.Error);
 				}
-				// 失败、回滚的排前面：回包放不下时先丢成功的
-				(State == TEXT("ok") || State == TEXT("dryRunOk") || State == TEXT("pending") ? Good : Bad).Add(MakeShared<FJsonValueObject>(It));
+				if (St.bUnchanged)
+				{
+					It->SetBoolField(TEXT("unchanged"), true);
+				}
+				// 失败、回滚的、撤不回来的排前面：回包放不下时先丢成功的
+				const bool bGood = !St.bStuck && (St.State == TEXT("ok") || St.State == TEXT("dryRunOk") || St.State == TEXT("pending"));
+				(bGood ? Good : Bad).Add(MakeShared<FJsonValueObject>(It));
 			}
 			for (const TPair<FString, int32>& C : Counts)
 			{
 				S->SetNumberField(C.Key, C.Value);
+			}
+			if (Stuck > 0)
+			{
+				S->SetNumberField(TEXT("cannotRollback"), Stuck);
+			}
+			// 算在 ok / dryRunOk 里面，另外单独数：旧客户端只认那两个状态，换成新的状态名会当成没做成、重试一遍
+			if (Unchanged > 0)
+			{
+				S->SetNumberField(TEXT("unchanged"), Unchanged);
 			}
 			if (B.bAborted)
 			{
@@ -583,10 +725,21 @@ namespace AgentPanel
 		B->CompileStep.Init(INDEX_NONE, N);
 		B->UndoStep.Init(INDEX_NONE, N);
 		TArray<TSharedPtr<FJsonObject>> Args;
+		TArray<TSharedPtr<FJsonValue>> AllPaths;
 		for (const Batch::FItem& It : Items)
 		{
 			B->Paths.Add(It.Path);
 			Args.Add(Batch::ItemArgs(Base, It));
+			AllPaths.Add(MakeShared<FJsonValueString>(It.Path));
+		}
+		// 能演练又撤不回的（删除、改名、复制）：把整批路径带给每一步，同一批里互相引用的才分得清。几千个资源共用这一份，结果文件里不写
+		if (Info.bWrite && Info.bDryRun && Info.Undo.IsEmpty())
+		{
+			const TSharedPtr<FJsonValue> Shared = MakeShared<FJsonValueArray>(AllPaths);
+			for (const TSharedPtr<FJsonObject>& One : Args)
+			{
+				One->SetField(TEXT("batchPaths"), Shared);
+			}
 		}
 		if (bTwoPhase)
 		{
@@ -623,13 +776,14 @@ namespace AgentPanel
 
 	void RegisterBatchOps(FAgentPanelBridge& Bridge)
 	{
-		// 运行时模块里能批量的：读属性、改属性（资源上的修改没有事务，回滚靠 prev 把值设回去）
+		// 运行时模块里能批量的：读属性、改属性（资源和编辑器关卡按 tx 撤；运行时对象没有事务，MakeUndo 用 prev 把值设回去）
 		FAgentPanelBatchInfo Read;
 		Bridge.AddBatchOp(TEXT("get"), Read);
 		Bridge.AddBatchOp(TEXT("props"), Read);
 		FAgentPanelBatchInfo Write;
 		Write.bWrite = true;
-		Write.Undo = TEXT("prev");
+		Write.bDryRun = true;
+		Write.Undo = TEXT("tx");
 		Bridge.AddBatchOp(TEXT("set"), Write);
 
 		Bridge.AddOp(TEXT("job.batch"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)

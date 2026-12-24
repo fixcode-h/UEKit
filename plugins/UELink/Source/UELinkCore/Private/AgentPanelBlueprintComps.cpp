@@ -57,6 +57,18 @@ namespace AgentPanel
 				if (bInherited)
 				{
 					O->SetBoolField(TEXT("inherited"), true);
+					// path 是现在生效的模板。没覆盖过时它还是父蓝图的：对它用 set 会连父蓝图的其他子蓝图一起改，
+					// 所以写明存在哪个蓝图（owner）、这个蓝图有没有自己的一份（overridden），含义和 bp.outline 的 inheritedComponents 一样
+					if (const UClass* Holder = Tpl->GetTypedOuter<UClass>())
+					{
+						FString Owner = Holder->GetPathName();
+						Owner.RemoveFromEnd(TEXT("_C"));
+						O->SetStringField(TEXT("owner"), Owner);
+						if (Holder == Leaf)
+						{
+							O->SetBoolField(TEXT("overridden"), true);
+						}
+					}
 				}
 				Items->Add(MakeShared<FJsonValueObject>(O));
 				ByName.Add(Node->GetVariableName(), Path);

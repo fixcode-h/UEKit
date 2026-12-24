@@ -10,6 +10,7 @@
 #include "UELinkBatch.h"
 #include "AgentPanelBridge.h"
 #include "AgentPanelBridgeUtil.h"
+#include "UELinkCompat.h"
 
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
@@ -156,7 +157,8 @@ namespace AgentPanel
 			if (Job.Steps.Num() == 1)
 			{
 				const FStep& St = Job.Steps[0];
-				if (St.Result.IsValid() && St.bOk)
+				// 失败时也带：存盘存了一半、改名写了哪些文件都在里面（和直接调这个操作一样，2.29.0）
+				if (St.Result.IsValid() && (St.bOk || St.Result->Values.Num() > 0))
 				{
 					O->SetObjectField(TEXT("result"), St.Result);
 				}
@@ -187,6 +189,25 @@ namespace AgentPanel
 			FAgentPanelBridge::Get().PublishEvent(TEXT("uelink.job"), Event);
 		}
 
+		/** 写进结果文件的参数：批量带给每一步的整批路径（batchPaths）去掉，不然几千个资源的文件会有几百 MB */
+		TSharedPtr<FJsonObject> ReportArgs(const TSharedPtr<FJsonObject>& Args)
+		{
+			if (!Args->HasField(TEXT("batchPaths")))
+			{
+				return Args;
+			}
+			const TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
+			for (const auto& Pair : Args->Values)
+			{
+				const FString Key = UELINK_JSON_KEY(Pair.Key);
+				if (Key != TEXT("batchPaths"))
+				{
+					Out->SetField(Key, Pair.Value);
+				}
+			}
+			return Out;
+		}
+
 		/** 全部结果写进 Saved/UELink/jobs/<作业号>.json，只留最近 MaxReports 份 */
 		void WriteReport(FJob& Job)
 		{
@@ -198,7 +219,7 @@ namespace AgentPanel
 				const TSharedRef<FJsonObject> One = StepJson(St, true);
 				if (St.Args.IsValid())
 				{
-					One->SetObjectField(TEXT("args"), St.Args);
+					One->SetObjectField(TEXT("args"), ReportArgs(St.Args));
 				}
 				Steps.Add(MakeShared<FJsonValueObject>(One));
 			}
@@ -258,10 +279,14 @@ namespace AgentPanel
 			St.bDone = true;
 			const int32 Index = Job.Next;
 			++Job.Next;
-			// 批量作业：演练有失败就不真改、真改失败就回滚（会改 Next、往后追加撤回步骤）
+			// 批量作业：演练有失败就不真改、真改失败就回滚（会改 Next、往后追加撤回步骤）；没改动的资源那一步编译会先标成做完，跳过去
 			if (Job.Batch.IsValid())
 			{
 				AfterBatchStep(Job, Index);
+				while (Job.Steps.IsValidIndex(Job.Next) && Job.Steps[Job.Next].bDone)
+				{
+					++Job.Next;
+				}
 				return;
 			}
 			// 出错停下：后面的步骤不做了，算 skipped

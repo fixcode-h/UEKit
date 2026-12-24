@@ -1,5 +1,6 @@
 // 推送通道的服务、命令和订阅（协议说明见 UELinkStream.h）。测试和 Live Coding 在同目录的 UELinkStreamTests.cpp、UELinkStreamLiveCoding.cpp。
 #include "UELinkStream.h"
+#include "UELinkCompat.h"
 #include "UELinkStreamJson.h"
 #include "UELinkVersion.h"
 #include "AgentPanelBridge.h"
@@ -319,7 +320,7 @@ bool FUELinkStream::Tick(float DeltaTime)
 
 	// 只在用得上（测试运行中、Live Coding 编译中）时才从缓冲拷行
 	TArray<FAgentPanelLog::FEntry> Entries;
-	if (bTestRunActive || bLiveCodingCompiling)
+	if (bTestRunActive || bLiveCodingCompiling || bLiveCodingRequested)
 	{
 		int64 Dropped = 0;
 		LogCursor = FAgentPanelLog::Get().EntriesSince(LogCursor, 20000, Entries, Dropped);
@@ -428,12 +429,24 @@ bool FUELinkStream::TriggerLiveCoding(FString& Message, FString& Error)
 		Error = LiveCoding->GetEnableErrorText().ToString();
 		return false;
 	}
-	if (LiveCoding->IsCompiling())
+	if (LiveCoding->IsCompiling() || bLiveCodingRequested)
 	{
+		// 刚在编辑器里点了编译、下一次 Tick 还没来：先记成开始，客户端马上查 status 才不会读到上一次的结果
+		if (!bLiveCodingCompiling && !bLiveCodingRequested)
+		{
+			BeginLiveCoding();
+			bLiveCodingCompiling = true;
+		}
 		Message = TEXT("already compiling");
 		return true;
 	}
+	BindLiveCoding();
+	// 先记开始再触发：很快就编完的（没有改动）也不会漏掉，日志起点也在触发之前
+	BeginLiveCoding();
 	LiveCoding->Compile();
+	bLiveCodingCompiling = LiveCoding->IsCompiling();
+	bLiveCodingRequested = !bLiveCodingCompiling;
+	LiveCodingRequestTime = FPlatformTime::Seconds();
 	return true;
 #else
 	Error = TEXT("Live Coding is only available on Windows");
@@ -470,11 +483,12 @@ void FUELinkStream::OnExtensionEvent(const FString& Topic, const TSharedRef<FJso
 	}
 	const TSharedRef<FJsonObject> Line = MakeShared<FJsonObject>();
 	Line->SetStringField(TEXT("event"), Topic);
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Event->Values)
+	for (const auto& Field : Event->Values)
 	{
-		if (Field.Key != TEXT("event"))
+		const FString Key = UELINK_JSON_KEY(Field.Key);
+		if (Key != TEXT("event"))
 		{
-			Line->SetField(Field.Key, Field.Value);
+			Line->SetField(Key, Field.Value);
 		}
 	}
 	FString Json;

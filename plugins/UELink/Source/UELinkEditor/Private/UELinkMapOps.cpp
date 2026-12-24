@@ -1,5 +1,5 @@
 // 编辑器里打开 / 切换地图（2.22.0）：
-//   editor.map {"action": "status"}                                   当前编辑器地图、没保存的关卡改动、正在打开 / 上一次打开的结果
+//   editor.map {"action": "status"}                                   当前编辑器地图、没保存的关卡改动（dirty；从没存过盘的新关卡在 unsavedNew）、正在打开 / 上一次打开的结果
 //   editor.map {"action": "open", "map", "unsaved"?: "error"|"discard"} 下一帧在编辑器里打开地图，马上回 started
 // 为什么不用控制台 open：编辑器世界里的 open 立刻回「成功」，真正换没换图、有没有弹保存对话框都不知道，
 // Agent 只能 sleep 再反复查状态、日志、截图（2026-11-25 碰杯玩法实测，最后是用户自己换的图）。
@@ -25,6 +25,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 using namespace AgentPanel;
 using namespace AgentPanelEd;
@@ -43,6 +44,10 @@ namespace UELinkMapOps
 		FString Error;
 		double StartedAt = 0;
 		double Ms = 0;
+		/** unsaved=discard 时清掉了脏标记的包：引擎没换成图时要标回去，不然这些改动还在、却不再算没保存 */
+		TArray<TWeakObjectPtr<UPackage>> Discarded;
+		/** 同一批包的名字：换图成功后包已经卸载，按名字清掉「面板改过 / 别人改过」的记录 */
+		TArray<FString> DiscardedNames;
 	};
 
 	FMapLoad& LastLoad()
@@ -73,7 +78,7 @@ namespace UELinkMapOps
 		return UWorld::FindWorldInPackage(Pkg) != nullptr;
 	}
 
-	/** 改了没保存的关卡包：临时包（/Temp、PIE 复制出来的世界）不算 */
+	/** 改了没保存的关卡包：PIE 复制出来的世界、资源编辑器的预览世界不算；没存过盘的新关卡（/Temp/）另外列（UnsavedNewLevels） */
 	TArray<UPackage*> DirtyLevelPackages()
 	{
 		TArray<UPackage*> Out;
@@ -146,6 +151,11 @@ namespace UELinkMapOps
 			FString Long;
 			Map = FPackageName::TryConvertFilenameToLongPackageName(Map, Long) ? Long : FPaths::GetBaseFilename(Map);
 		}
+		if (SafeName(Map).IsNone())
+		{
+			Error = TEXT("map 太长了，或者写成了 None");
+			return false;
+		}
 		if (Map.StartsWith(TEXT("/")))
 		{
 			int32 Dot = INDEX_NONE;
@@ -195,22 +205,47 @@ namespace UELinkMapOps
 	void DoLoad(const FString& File)
 	{
 		FMapLoad& L = LastLoad();
+		bool bLoaded = false;
+		// 排到这一帧之前用户可能按了播放：PIE 跑着时换图，PIE 复制出来的世界还指着旧关卡，会崩
+		const bool bPie = PieRunning();
+		if (!bPie)
 		{
 			// 压住加载中的模态对话框（保存提示、缺资源提示）：和 Python LevelEditorSubsystem.load_level 同一做法，
 			// 弹出来没人点，编辑器就一直卡着
 			TGuardValue<bool> Unattended(GIsRunningUnattendedScript, true);
-			FEditorFileUtils::LoadMap(File, false, true);
+			bLoaded = FEditorFileUtils::LoadMap(File, false, true);
 		}
 		L.bPending = false;
 		L.bDone = true;
 		L.Ms = (FPlatformTime::Seconds() - L.StartedAt) * 1000.0;
 		const FString Now = CurrentMapPackage();
-		L.bOk = Now == L.Package;
+		// 重新打开同一张图时包名看不出成没成，要看 LoadMap 的返回值
+		L.bOk = Now == L.Package && (bLoaded || L.Previous != L.Package);
 		if (!L.bOk)
 		{
-			L.Error = FString::Printf(TEXT("没打开 %s，编辑器现在是 %s：看一下输出日志里 LogFileHelpers / LogEditorFileUtils 的报错"),
+			// 旧关卡还开着：说好丢掉的改动其实还在，把脏标记还回去，免得关编辑器时悄悄没了
+			if (Now == L.Previous)
+			{
+				for (const TWeakObjectPtr<UPackage>& Weak : L.Discarded)
+				{
+					if (UPackage* Pkg = Weak.Get())
+					{
+						Pkg->SetDirtyFlag(true);
+					}
+				}
+			}
+			L.Error = bPie ? FString::Printf(TEXT("没打开 %s：正要打开时 PIE 启动了，先停掉 PIE 再开一次"), *L.Package) : FString::Printf(TEXT("没打开 %s，编辑器现在是 %s：看一下输出日志里 LogFileHelpers / LogEditorFileUtils 的报错；也可能是当前关卡从没存过盘，引擎不肯换图"),
 				*L.Package, Now.IsEmpty() ? TEXT("（没有地图）") : *Now);
 		}
+		else
+		{
+			for (const FString& Name : L.DiscardedNames)
+			{
+				ForgetEdits(Name);
+			}
+		}
+		L.Discarded.Empty();
+		L.DiscardedNames.Empty();
 	}
 
 	void WriteStatus(TSharedPtr<FJsonObject>& Out)
@@ -224,6 +259,11 @@ namespace UELinkMapOps
 		{
 			Out->SetArrayField(TEXT("dirty"), PackageNames(Dirty, 50));
 			Out->SetNumberField(TEXT("dirtyCount"), Dirty.Num());
+		}
+		const TArray<UPackage*> UnsavedNew = UnsavedNewLevels();
+		if (UnsavedNew.Num() > 0)
+		{
+			Out->SetArrayField(TEXT("unsavedNew"), PackageNames(UnsavedNew, 50));
 		}
 		const FMapLoad& L = LastLoad();
 		if (L.bPending)
@@ -261,6 +301,11 @@ namespace UELinkMapOps
 			Error = TEXT("PIE 正在运行：先停掉 PIE 再打开地图");
 			return false;
 		}
+		// 用户正拖着关卡里的东西时换图，那一步还没做完就没了
+		if (!RequireNoActiveTx(Error))
+		{
+			return false;
+		}
 		FString Package;
 		FString File;
 		if (!ResolveMap(Str(A, TEXT("map")), Package, File, Error))
@@ -276,28 +321,47 @@ namespace UELinkMapOps
 			Out->SetBoolField(TEXT("started"), false);
 			return true;
 		}
-		const TArray<UPackage*> Dirty = DirtyLevelPackages();
-		if (Dirty.Num() > 0)
+		TArray<UPackage*> Dirty = DirtyLevelPackages();
+		const TArray<UPackage*> UnsavedNew = UnsavedNewLevels();
+		const bool bDiscard = Str(A, TEXT("unsaved"), TEXT("error")) == TEXT("discard");
+		if (UnsavedNew.Num() > 0)
 		{
-			if (Str(A, TEXT("unsaved"), TEXT("error")) != TEXT("discard"))
+			Out->SetArrayField(TEXT("unsavedNew"), PackageNames(UnsavedNew, 50));
+			if (!bDiscard)
 			{
-				TArray<FString> Names;
-				for (int32 i = 0; i < Dirty.Num() && i < 10; ++i)
-				{
-					Names.Add(Dirty[i]->GetName());
-				}
-				Error = FString::Printf(TEXT("当前关卡有 %d 个包改了没保存（%s）：要留着就先保存，不要了用 unsaved=discard 丢掉再打开"),
-					Dirty.Num(), *FString::Join(Names, TEXT("、")));
+				// 新关卡没有文件，asset.save 存不了它，只能由人在编辑器里起名字另存
+				Error = FString::Printf(TEXT("编辑器里开着一张从没存过盘的新关卡（%s），换图会把它整个丢掉：要留着就先在编辑器里另存为，不要了用 unsaved=discard 丢掉再打开"), *Current);
 				return false;
 			}
-			// 丢掉改动：清掉脏标记，LoadMap 卸载旧世界时就不会再问要不要保存
-			for (UPackage* Pkg : Dirty)
+		}
+		if (Dirty.Num() > 0 && !bDiscard)
+		{
+			TArray<FString> Names;
+			for (int32 i = 0; i < Dirty.Num() && i < 10; ++i)
 			{
-				Pkg->SetDirtyFlag(false);
+				Names.Add(Dirty[i]->GetName());
 			}
+			Error = FString::Printf(TEXT("当前关卡有 %d 个包改了没保存（%s）：要留着就先保存，不要了用 unsaved=discard 丢掉再打开"),
+				Dirty.Num(), *FString::Join(Names, TEXT("、")));
+			return false;
+		}
+		// 丢掉改动：清掉脏标记，LoadMap 卸载旧世界时就不会再问要不要保存（没存过盘的世界还脏着时引擎会直接放弃换图）
+		Dirty.Append(UnsavedNew);
+		TArray<TWeakObjectPtr<UPackage>> Discarded;
+		TArray<FString> DiscardedNames;
+		for (UPackage* Pkg : Dirty)
+		{
+			Pkg->SetDirtyFlag(false);
+			Discarded.Add(Pkg);
+			DiscardedNames.Add(Pkg->GetName());
+		}
+		if (Dirty.Num() > 0)
+		{
 			Out->SetArrayField(TEXT("discarded"), PackageNames(Dirty, 50));
 		}
 		L = FMapLoad();
+		L.Discarded = MoveTemp(Discarded);
+		L.DiscardedNames = MoveTemp(DiscardedNames);
 		L.Package = Package;
 		L.Previous = Current;
 		L.bPending = true;
@@ -311,6 +375,37 @@ namespace UELinkMapOps
 		Out->SetBoolField(TEXT("started"), true);
 		return true;
 	}
+}
+
+TArray<UPackage*> AgentPanelEd::UnsavedNewLevels()
+{
+	TArray<UPackage*> Out;
+	// 后台编辑器没有打开的关卡
+	if (!GEditor || IsRunningCommandlet())
+	{
+		return Out;
+	}
+	// 只认编辑器里正开着的那张新关卡：/Temp/ 下也有引擎自己的临时世界，那些丢了没关系
+	if (!UELinkMapOps::CurrentMapPackage().StartsWith(TEXT("/Temp/")))
+	{
+		return Out;
+	}
+	UPackage* Main = GEditor->GetEditorWorldContext().World()->GetOutermost();
+	for (TObjectIterator<UPackage> It; It; ++It)
+	{
+		UPackage* Pkg = *It;
+		if (!Pkg || !Pkg->IsDirty() || !Pkg->GetName().StartsWith(TEXT("/Temp/")))
+		{
+			continue;
+		}
+		// 世界分区的新关卡：Actor 各在自己的包里，世界包本身可能不脏
+		const FString Name = Pkg->GetName();
+		if (Pkg == Main || Name.Contains(TEXT("/__ExternalActors__/")) || Name.Contains(TEXT("/__ExternalObjects__/")))
+		{
+			Out.Add(Pkg);
+		}
+	}
+	return Out;
 }
 
 bool AgentPanelEd::MapLoading()
