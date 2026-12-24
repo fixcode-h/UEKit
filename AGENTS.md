@@ -22,7 +22,7 @@ UEKit 是放进 UE 项目 `Plugins/` 的插件合集。Agent 面板的 UE 页可
 
 ### 谁在用这些插件
 
-- **Agent 面板的 UE 插件**（`fixcode-h/agent-plugins` 的 `ue/`）：走 HTTP `/rpc`，负责安装 / 卸载、网页界面（AssetForge 页、GameTest 页），并把能力做成 MCP 工具（`ue_*`、`ue_forge`、`ue_gametest`）交给 Agent。**所有 UE 侧能力都经 UELink 到面板，再由面板给 Agent**，扩展插件不直接面向 Agent。
+- **Agent 面板的 UE 插件**（`fixcode-h/agent-plugins` 的 `ue/`）：走 HTTP `/rpc`，负责安装 / 卸载、网页界面（AssetForge 页、GameTest 页），并把能力做成 MCP 工具（`ue_*`、`ue_forge`、`ue_gametest`）交给 Agent。**所有 UE 侧能力都经 UELink 到面板，再由面板给 Agent**（包括在面板外直接打开、挂载了面板工具的 Claude Code / Codex），扩展插件不直接面向 Agent。
 - **UEToVS 不连 UE**（0.7.0 起）：它只管 VS 里的代码体验和给 Agent 的代码信息，日志、Live Coding、测试结果都不经过它。推送通道只推事件，请求一律走 HTTP `/rpc`（以前给旧版 UEToVS 留的 `openAsset`、`liveCoding`、`runTests` 命令 UELink 2.28.0 起去掉了），新功能不要往推送通道里加命令。
 - 面板按 `catalog.json` 查新版本。改了操作名、参数、返回格式，要同时在协议文档里写清楚，并去面板那边跟上（工具的说明、`useWhen` / `avoidWhen`）。
 
