@@ -289,7 +289,8 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 	// 输入修饰器这类数组）会随重建变成出包的引用，保存时被静默丢弃
 	//（2026-10-07 实测：GE_Cooldown_Primary 的授予标签配置就这么丢的）。
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
-	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	// SkipSave：属性还没写进去，用户开着「编译时保存」时这里会先把半成品写盘；存盘统一走下面的 SaveAssetPackage
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
 
 	UObject* ClassDefaultObject = ResolveClassDefaultObject(Blueprint);
 	if (ClassDefaultObject == nullptr)

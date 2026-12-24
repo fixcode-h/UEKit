@@ -1,3 +1,4 @@
+// 见 UELinkBpNames.h
 #include "UELinkBpNames.h"
 #include "AgentPanelBridgeUtil.h"
 #include "AgentPanelEditorShared.h"
@@ -7,6 +8,7 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
 
 namespace AgentPanel
 {
@@ -41,7 +43,7 @@ namespace AgentPanel
 		}
 
 		/** 这个蓝图里这一类成员的全部名字；节点不列（节点 id 太多，只支持数组） */
-		TArray<FString> Candidates(UBlueprint* BP, EKind Kind, UClass* ComponentClass)
+		TArray<FString> Candidates(UBlueprint* BP, EKind Kind, UClass* ComponentClass, bool bRemove)
 		{
 			TArray<FString> Names;
 			if (Kind == EKind::Variable)
@@ -55,7 +57,8 @@ namespace AgentPanel
 			{
 				for (const UEdGraph* G : BP->FunctionGraphs)
 				{
-					if (G)
+					// 构造脚本、动画图这类蓝图自带的图不许删，通配符也不能带上它们
+					if (G && G->bAllowDeletion && G->GetFName() != UEdGraphSchema_K2::FN_UserConstructionScript)
 					{
 						Names.Add(G->GetName());
 					}
@@ -63,9 +66,11 @@ namespace AgentPanel
 			}
 			else if (Kind == EKind::Component && BP->SimpleConstructionScript)
 			{
+				// 引擎自动给的场景根删不了，删全部组件时不带上它
+				const USCS_Node* Keep = bRemove ? BP->SimpleConstructionScript->GetDefaultSceneRootNode() : nullptr;
 				for (const USCS_Node* N : BP->SimpleConstructionScript->GetAllNodes())
 				{
-					if (N && (!ComponentClass || (N->ComponentClass && N->ComponentClass->IsChildOf(ComponentClass))))
+					if (N && N != Keep && (!ComponentClass || (N->ComponentClass && N->ComponentClass->IsChildOf(ComponentClass))))
 					{
 						Names.Add(N->GetVariableName().ToString());
 					}
@@ -78,7 +83,8 @@ namespace AgentPanel
 	bool ExpandBlueprintNames(UBlueprint* BP, const TSharedPtr<FJsonObject>& Op, TArray<TSharedPtr<FJsonObject>>& Out, FString& Error)
 	{
 		using namespace BpNames;
-		const EKind Kind = KindOf(Str(Op, TEXT("op")));
+		const FString What = Str(Op, TEXT("op"));
+		const EKind Kind = KindOf(What);
 		const TCHAR* Key = Kind == EKind::Node ? TEXT("node") : TEXT("name");
 		const FString ClassName = Kind == EKind::Component ? Str(Op, TEXT("componentClass")) : FString();
 		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
@@ -116,12 +122,17 @@ namespace AgentPanel
 					Wanted.Add(S);
 				}
 			}
+			if (!Wanted.Num())
+			{
+				Error = FString::Printf(TEXT("%s 数组是空的，不知道要改哪些"), Key);
+				return false;
+			}
 		}
 		else
 		{
 			Wanted.Add(Single.IsEmpty() ? FString(TEXT("*")) : Single);
 		}
-		const TArray<FString> All = Kind == EKind::Node ? TArray<FString>() : Candidates(BP, Kind, ComponentClass);
+		const TArray<FString> All = Kind == EKind::Node ? TArray<FString>() : Candidates(BP, Kind, ComponentClass, What.StartsWith(TEXT("remove_")));
 		TArray<FString> Names;
 		for (const FString& W : Wanted)
 		{
@@ -151,6 +162,12 @@ namespace AgentPanel
 			Error = TEXT("set_variable 一次改多个变量时不能带 rename");
 			return false;
 		}
+		// 一起删的节点互相连着不算「还有人在用」：每条都带上整组 id，remove_node 按它排除
+		TArray<TSharedPtr<FJsonValue>> Group;
+		for (const FString& N : Names)
+		{
+			Group.Add(MakeShared<FJsonValueString>(N));
+		}
 		for (const FString& N : Names)
 		{
 			const TSharedPtr<FJsonObject> One = MakeShared<FJsonObject>();
@@ -160,6 +177,10 @@ namespace AgentPanel
 			}
 			One->RemoveField(TEXT("componentClass"));
 			One->SetStringField(Key, N);
+			if (Kind == EKind::Node)
+			{
+				One->SetArrayField(TEXT("_group"), Group);
+			}
 			Out.Add(One);
 		}
 		return true;
@@ -220,6 +241,11 @@ namespace AgentPanel
 		for (const TSharedPtr<FJsonObject>& One : Named)
 		{
 			ExpandBlueprintProps(One, Out);
+		}
+		if (!Out.Num())
+		{
+			Error = TEXT("props 是空的，没有要改的属性");
+			return false;
 		}
 		return true;
 	}

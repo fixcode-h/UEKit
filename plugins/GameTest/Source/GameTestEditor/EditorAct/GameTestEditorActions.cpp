@@ -181,8 +181,13 @@ namespace GameTestEditorActionsDetail
 		}
 		UObject* Owner = Resolved.Owner != nullptr ? Resolved.Owner : Target;
 
-		// 包在事务里：回放改的属性在编辑器里 Ctrl+Z 能撤销，和人在细节面板里改的一样
-		const FScopedTransaction Transaction(FText::FromString(FString::Printf(TEXT("GameTest：改 %s.%s"), *GameTestEditorRefs::Describe(Target), *Path)));
+		// 改之前就有没保存的修改：那是谁改的 UELink 已经记着，不能算到面板头上
+		UPackage* Package = Owner->GetOutermost();
+		const bool bWasDirty = Package != nullptr && Package->IsDirty();
+
+		// 包在事务里：回放改的属性在编辑器里 Ctrl+Z 能撤销，和人在细节面板里改的一样。
+		// 标题必须以「AgentPanel 」开头：UELink 按它认出这是面板改的（UELinkEditTx.cpp），不然放弃、保存这个资源时会当成用户手动改的拦下来
+		FScopedTransaction Transaction(FText::FromString(FString::Printf(TEXT("AgentPanel GameTest：改 %s.%s"), *GameTestEditorRefs::Describe(Target), *Path)));
 		Owner->Modify();
 		Owner->PreEditChange(Resolved.Prop);
 		const bool bOk = AgentPanel::FromJson(Resolved.Prop, Resolved.Value, Value, Error);
@@ -190,9 +195,19 @@ namespace GameTestEditorActionsDetail
 		Owner->PostEditChangeProperty(ChangedEvent);
 		if (!bOk)
 		{
+			// 值没变：不留一步空的撤销，也不留 Modify 顺手标上的「没保存」
+			Transaction.Cancel();
+			if (Package != nullptr && !bWasDirty)
+			{
+				Package->SetDirtyFlag(false);
+			}
 			return Fail(InContext, FString::Printf(TEXT("%s 写不进去：%s"), *Path, *Error));
 		}
 		Owner->MarkPackageDirty();
+		if (Package != nullptr && !bWasDirty && Package->IsDirty())
+		{
+			AgentPanel::DirtyPackages().Add(Package->GetName());
+		}
 		InContext.Payload->SetField(TEXT("value"), AgentPanel::ToJson(Resolved.Prop, Resolved.Value, 2000));
 		InContext.Message = FString::Printf(TEXT("%s 的 %s 改好了"), *GameTestEditorRefs::Describe(Target), *Path);
 		return StepSucceeded;

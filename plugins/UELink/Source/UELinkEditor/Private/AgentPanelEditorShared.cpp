@@ -1,67 +1,40 @@
-// 编辑器模块共用的实现：资源寻址、事务、图表节点查找、编译回读。说明见 AgentPanelEditorShared.h。
+// 编辑器模块共用的实现：资源寻址、图表节点查找、编译回读。说明见 AgentPanelEditorShared.h；事务和「谁改的」在 UELinkEditTx.cpp。
 #include "AgentPanelEditorShared.h"
+#include "UELinkAssetPaths.h"
 
+#include "CoreGlobals.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
-#include "Editor.h"
-#include "Editor/Transactor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
-#include "FileHelpers.h"
-#include "HAL/FileManager.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Logging/TokenizedMessage.h"
-#include "Misc/PackageName.h"
+#include "Misc/ITransaction.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/Class.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
 
 using namespace AgentPanel;
 
 namespace AgentPanelEd
 {
-	void NoteDirty(UObject* Obj)
-	{
-		Obj->MarkPackageDirty();
-		DirtyPackages().Add(Obj->GetOutermost()->GetName());
-	}
-
 	FString PackageFile(UPackage* Pkg)
 	{
-		const FString Ext = Pkg->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-		return FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(Pkg->GetName(), Ext));
-	}
-
-	TSet<UPackage*> DirtyNow()
-	{
-		TArray<UPackage*> List;
-		FEditorFileUtils::GetDirtyContentPackages(List);
-		return TSet<UPackage*>(List);
-	}
-
-	void TrackNewDirty(const TSet<UPackage*>& Before, TSharedPtr<FJsonObject>& Out)
-	{
-		TArray<TSharedPtr<FJsonValue>> Names;
-		for (UPackage* Pkg : DirtyNow())
-		{
-			if (Pkg && !Before.Contains(Pkg))
-			{
-				DirtyPackages().Add(Pkg->GetName());
-				Names.Add(JStr(Pkg->GetName()));
-			}
-		}
-		if (Names.Num())
-		{
-			Out->SetArrayField(TEXT("dirtied"), Names);
-		}
+		// 和存盘、改名用同一个算法：C++ 类的包（/Script/…）、没挂载的插件没有对应的文件，回空，不能让引擎 Fatal
+		return Pkg ? UELinkAssetPaths::FileOf(Pkg->GetName()) : FString();
 	}
 
 	UClass* FindClassByName(const FString& Name)
 	{
-		if (Name.IsEmpty())
+		// 太长的名字引擎会直接断言
+		if (Name.IsEmpty() || SafeName(Name).IsNone())
 		{
 			return nullptr;
 		}
@@ -92,8 +65,42 @@ namespace AgentPanelEd
 		return C;
 	}
 
+	bool AmbiguousClass(const FString& Name, const UClass* Picked, FString& Error)
+	{
+		if (!Picked || Name.StartsWith(TEXT("/")))
+		{
+			return false;
+		}
+		TArray<FString> Paths;
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			const UClass* C = *It;
+			// 重编译留下的旧类、骨架类名字带前缀，不会同名；临时包里的不是资源
+			if (IsValid(C) && C->GetFName() == Picked->GetFName() && !C->HasAnyClassFlags(CLASS_NewerVersionExists) && C->GetOutermost() != GetTransientPackage())
+			{
+				Paths.Add(C->GetPathName());
+			}
+		}
+		if (Paths.Num() < 2)
+		{
+			return false;
+		}
+		Paths.Sort();
+		const int32 Total = Paths.Num();
+		if (Total > 10)
+		{
+			Paths.SetNum(10);
+		}
+		Error = FString::Printf(TEXT("叫 %s 的类有 %d 个，写完整路径说明要哪个：%s"), *Name, Total, *FString::Join(Paths, TEXT("、")));
+		return true;
+	}
+
 	UScriptStruct* FindStructByName(const FString& Name)
 	{
+		if (Name.IsEmpty() || SafeName(Name).IsNone())
+		{
+			return nullptr;
+		}
 		if (Name.StartsWith(TEXT("/")))
 		{
 			FString Ignored;
@@ -109,6 +116,10 @@ namespace AgentPanelEd
 
 	UEnum* FindEnumByName(const FString& Name)
 	{
+		if (Name.IsEmpty() || SafeName(Name).IsNone())
+		{
+			return nullptr;
+		}
 		if (Name.StartsWith(TEXT("/")))
 		{
 			FString Ignored;
@@ -145,88 +156,6 @@ namespace AgentPanelEd
 		}
 		Error = FString::Printf(TEXT("%s 不是蓝图（是 %s）"), *Path, *Obj->GetClass()->GetName());
 		return nullptr;
-	}
-
-	// ---------- 事务 ----------
-	FTx::FTx(const FString& Summary)
-	{
-		Id = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8).ToLower();
-		if (GEditor && GEditor->Trans)
-		{
-			Index = GEditor->BeginTransaction(FText::FromString(FString::Printf(TEXT("AgentPanel %s: %s"), *Id, *Summary.Left(120))));
-			bOpen = Index != INDEX_NONE;
-		}
-	}
-
-	FTx::~FTx()
-	{
-		if (bOpen)
-		{
-			GEditor->EndTransaction();
-		}
-	}
-
-	/** 栈顶（下一次 Ctrl+Z 会撤的那一步）是不是 TxId 这次事务 */
-	static bool TopIsTx(const FString& TxId)
-	{
-		UTransactor* T = GEditor ? ToRawPtr(GEditor->Trans) : nullptr;
-		if (!T)
-		{
-			return false;
-		}
-		const int32 Top = T->GetQueueLength() - T->GetUndoCount() - 1;
-		const FTransaction* Tr = Top >= 0 ? T->GetTransaction(Top) : nullptr;
-		return Tr && Tr->GetTitle().ToString().Contains(TxId);
-	}
-
-	bool FTx::Finish(bool bKeep, FString& Error)
-	{
-		if (!bOpen)
-		{
-			if (!bKeep)
-			{
-				Error = TEXT("这个进程里没有编辑器事务，没法回滚：改动已经留在内存里，用「放弃改动」丢掉");
-				return false;
-			}
-			return true;
-		}
-		GEditor->EndTransaction();
-		bOpen = false;
-		if (bKeep)
-		{
-			return true;
-		}
-		// 事务里什么都没记时引擎不会留下它，这时栈顶是用户自己的上一步，不能撤
-		if (!TopIsTx(Id))
-		{
-			return true;
-		}
-		if (!GEditor->UndoTransaction(false))
-		{
-			Error = TEXT("回滚没成功：改动可能还留在内存里，用「放弃改动」丢掉");
-			return false;
-		}
-		return true;
-	}
-
-	bool UndoTx(const FString& TxId, FString& Error)
-	{
-		if (TxId.IsEmpty() || !GEditor || !GEditor->Trans)
-		{
-			Error = TEXT("这个进程里没有可撤回的事务");
-			return false;
-		}
-		if (!TopIsTx(TxId))
-		{
-			Error = TEXT("这一步不在撤销栈顶：之后编辑器里又有别的修改（或已经撤过、保存后重开过）。先撤回后面的修改，或用「放弃改动」整个丢掉");
-			return false;
-		}
-		if (!GEditor->UndoTransaction(true))
-		{
-			Error = TEXT("编辑器拒绝了撤销");
-			return false;
-		}
-		return true;
 	}
 
 	// ---------- 图表 ----------
@@ -357,7 +286,7 @@ namespace AgentPanelEd
 	UEdGraphPin* FindPin(UEdGraphNode* Node, const FString& Name, FString& Error)
 	{
 		const FString Want = Name.TrimStartAndEnd();
-		if (UEdGraphPin* P = Node->FindPin(FName(*Want)))
+		if (UEdGraphPin* P = Node->FindPin(SafeName(Want)))
 		{
 			return P;
 		}
@@ -445,6 +374,18 @@ namespace AgentPanelEd
 		}
 	}
 
+	void CompileQuiet(UBlueprint* BP, FCompilerResultsLog* Log)
+	{
+		if (!BP)
+		{
+			return;
+		}
+		// 不管调用方有没有先收起事务都不记撤销；编译中途弹确认框会把 /rpc 卡在模态窗口上，按无人值守走默认选项
+		TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+		TGuardValue<bool> Unattended(GIsRunningUnattendedScript, true);
+		FKismetEditorUtilities::CompileBlueprint(BP, EBlueprintCompileOptions::SkipGarbageCollection | EBlueprintCompileOptions::SkipSave, Log);
+	}
+
 	TSharedPtr<FJsonObject> CompileReport(UBlueprint* BP, bool bCompile)
 	{
 		TSharedPtr<FJsonObject> R = MakeShared<FJsonObject>();
@@ -453,7 +394,7 @@ namespace AgentPanelEd
 			FCompilerResultsLog Log;
 			Log.bSilentMode = true;
 			Log.SetSourcePath(BP->GetPathName());
-			FKismetEditorUtilities::CompileBlueprint(BP, EBlueprintCompileOptions::SkipGarbageCollection, &Log);
+			CompileQuiet(BP, &Log);
 			R->SetNumberField(TEXT("errors"), Log.NumErrors);
 			R->SetNumberField(TEXT("warnings"), Log.NumWarnings);
 			// 编译器的原话：有些错误不挂在节点上（变量类型失效、父类问题），只在这里

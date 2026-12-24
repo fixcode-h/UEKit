@@ -297,11 +297,27 @@ namespace AgentPanelLuaImpl
 	/** 有对象路径时找对象（Lua 环境按对象选），没有时按目标世界选 */
 	bool OpenFor(const TSharedPtr<FJsonObject>& A, FLuaCtx& C, UObject*& Obj, FString& Error);
 
-	// 执行 Lua：超时钩子和收 print 的输出（lua.exec、lua.call 共用）
-	extern double GDeadline;
-	void TimeoutHook(lua_State* L, lua_Debug* Ar);
-	/** 执行完放回原来的钩子；执行期间 IDE 的 Lua 调试器换过钩子（还在用 TimeoutHook 以外的）就不动，免得把它新挂的盖掉 */
-	void RestoreHookAfterTimeout(lua_State* L, lua_Hook OldHook, int OldMask, int OldCount);
+	/**
+	 * 执行 Lua 时的时限（lua.exec、lua.call、重载模块共用，2.29.0 起一处写）：活着期间跑满时限就报错中止。
+	 * 结束时放回原来的钩子和外层的时限（执行里面又执行时外层的还算数）；执行期间 IDE 的 Lua 调试器换过钩子就不动，免得把它新挂的盖掉。
+	 * 期间创建的协程会带走这个钩子（Lua 建协程时照抄），它们之后第一次进钩子时自己摘掉，不会在游戏里跑着跑着报超时
+	 */
+	class FTimeoutGuard
+	{
+	public:
+		FTimeoutGuard(lua_State* InL, double TimeoutSec);
+		~FTimeoutGuard();
+		FTimeoutGuard(const FTimeoutGuard&) = delete;
+		FTimeoutGuard& operator=(const FTimeoutGuard&) = delete;
+
+	private:
+		lua_State* L;
+		lua_Hook OldHook;
+		int OldMask;
+		int OldCount;
+		double OuterDeadline;
+	};
+	// 执行期间 print 往这里收（lua.exec、lua.call 共用）
 	extern TArray<FString>* GPrintSink;
 	int PrintFn(lua_State* L);
 	int TracebackFn(lua_State* L);

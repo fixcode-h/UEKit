@@ -27,11 +27,17 @@ namespace AgentPanel
 	UELINKCORE_API int32 Int(const TSharedPtr<FJsonObject>& Args, const TCHAR* Key, int32 Default);
 	UELINKCORE_API bool Bool(const TSharedPtr<FJsonObject>& Args, const TCHAR* Key, bool Default);
 
+	/** 客户端给的文字做成 FName 用来查东西：太长的引擎会直接断言，这里回空名字，结果就是查不到 */
+	UELINKCORE_API FName SafeName(const FString& Text);
+	/** 路径能不能交给引擎去加载：中间有空的一段（//、/.、/:）、以 / 结尾、太长的，引擎会照着建一个包、直接 Fatal。不能时写 Error */
+	UELINKCORE_API bool SafeObjectPath(const FString& Path, FString& Error);
+
 	/** 不区分大小写的前缀匹配（Actor、对象、资源名的搜索都按前缀，用户 2026-11-10 定） */
 	UELINKCORE_API bool StartsWithNoCase(const FString& S, const FString& Prefix);
 
 	/**
 	 * 按路径找对象：完整对象路径；找不到时按资源加载（编辑器、后台编辑器里能读没打开的资源）。
+	 * 只写包名（/Game/A/B）时一律指包里的同名资源，不会返回 UPackage（2.29.0；以前资源加载过以后会拿到包本身）。
 	 * 蓝图资源默认换成它的类默认对象（读改属性看的是类默认值）；bKeepBlueprint 为真时给蓝图资源本身（读图表、变量定义、组件树用）
 	 */
 	UELINKCORE_API UObject* FindObjectByPath(const FString& Path, bool bLoad, FString& Error, bool bKeepBlueprint = false);
@@ -47,6 +53,10 @@ namespace AgentPanel
 		/** 路径上每一段都允许改（见 CanEditProp）；不允许时 ReadOnlyWhy 写原因 */
 		bool bEditable = true;
 		FString ReadOnlyWhy;
+		/** 从 Owner 起的属性路径：路径穿过对象引用时，不含引用之前的那几段（2.29.0） */
+		FString OwnerPath;
+		/** OwnerPath 第一段的属性：通知编辑器时当 MemberProperty，类按它判断改了哪个成员 */
+		FProperty* Member = nullptr;
 	};
 
 	/**
@@ -66,7 +76,11 @@ namespace AgentPanel
 	/** 2.14：两个 JSON 值算不算相同（改属性的 where 条件用）：字符串不分大小写，数字按数值，其他按紧凑 JSON 文本 */
 	UELINKCORE_API bool SameJsonValue(const TSharedPtr<FJsonValue>& A, const TSharedPtr<FJsonValue>& B);
 
-	/** JSON 写进属性：先按 JSON 转，转不了的字符串按 UE 的文本格式（ImportText）写 */
+	/**
+	 * JSON 写进属性（UELinkFromJson.cpp）。字符串先按 UE 的文本格式（ImportText）写，其他按 JSON 转。
+	 * 先核对再转换：对象引用只收路径或 null，结构体里不认识的字段、写成文字的数、超范围的数都报错，不悄悄给 0；
+	 * 在临时值上转换，失败时 Value 一个字节都不变（2.29.0）
+	 */
 	UELINKCORE_API bool FromJson(FProperty* Prop, void* Value, const TSharedPtr<FJsonValue>& Json, FString& Error);
 
 	/** 属性的类型描述：int32、float、FVector、TArray<FItem>、EItemQuality… */
@@ -78,11 +92,12 @@ namespace AgentPanel
 	/** 对象存盘的属性（跳过 Transient：两版内容一样时它也可能不一样，比版本差异时会造出假差异），每项的形状和 ListProps 一样（2.14） */
 	UELINKCORE_API TArray<TSharedPtr<FJsonValue>> ListSavedProps(UObject* Obj, int32 MaxChars);
 
-	/** 函数的参数说明：[{name, type, enum?:[]}]，不含返回值 */
+	/** 函数的参数说明：[{name, type, enum?:[], default?, worldContext?}]，不含返回值；default 是函数声明的默认值（UE 文本，只有编辑器里读得到） */
 	UELINKCORE_API TArray<TSharedPtr<FJsonValue>> ParamsOf(UFunction* Func);
 
 	/**
 	 * 调用函数：Args 是对象（按参数名）或数组（按顺序，GM 的写法），每个值可以是 JSON 或文本。
+	 * 有不认识的参数名、数组给多了时不执行，Error 列出全部参数；没给的参数用声明的默认值，没有默认值的按零值并写进 Out 的 defaulted。
 	 * 返回值和输出参数写进 Out（ret、out）
 	 */
 	UELINKCORE_API bool CallFunction(UObject* Target, UFunction* Func, const TSharedPtr<FJsonValue>& Args, TSharedPtr<FJsonObject>& Out, FString& Error);

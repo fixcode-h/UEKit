@@ -172,6 +172,12 @@ namespace AgentPanelLuaObj
 		UClass* Cls = nullptr;
 		if (!ClassName.IsEmpty())
 		{
+			// 太长的名字引擎会直接断言
+			if (SafeName(ClassName).IsNone())
+			{
+				Error = FString::Printf(TEXT("类名不对：%s"), *ClassName.Left(100));
+				return false;
+			}
 			Cls = ClassName.StartsWith(TEXT("/")) ? FindObject<UClass>(nullptr, *ClassName) : FindFirstObject<UClass>(*ClassName, EFindFirstObjectOptions::NativeFirst);
 			if (!Cls && !ClassName.EndsWith(TEXT("_C")))
 			{

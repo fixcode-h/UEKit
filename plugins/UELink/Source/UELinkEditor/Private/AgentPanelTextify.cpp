@@ -5,6 +5,7 @@
 #include "UELinkCompat.h"
 #include "AgentPanelEditorShared.h"
 
+#include "CoreGlobals.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
@@ -14,12 +15,15 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "HAL/FileManager.h"
+#include "Misc/ITransaction.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PackageTools.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 
 using namespace AgentPanel;
@@ -123,10 +127,14 @@ namespace
 		if (BP->GeneratedClass)
 		{
 			Out += TEXT("\n== 类默认值和组件模板\n");
-			UObject* CDO = BP->GeneratedClass->GetDefaultObject();
-			AddObject(Out, CDO);
+			// 只读包里存着的那个，没有就算了：现造一个会跑类的构造（损坏、父类没了的旧版本造不出来，还可能崩）
+			UObject* CDO = BP->GeneratedClass->GetDefaultObject(false);
 			TArray<UObject*> Subs;
-			CDO->GetDefaultSubobjects(Subs);
+			if (CDO)
+			{
+				AddObject(Out, CDO);
+				CDO->GetDefaultSubobjects(Subs);
+			}
 			if (BP->SimpleConstructionScript)
 			{
 				for (USCS_Node* N : BP->SimpleConstructionScript->GetAllNodes())
@@ -176,7 +184,7 @@ namespace
 		AddObject(Out, Asset);
 		TArray<UObject*> Subs;
 		GetObjectsWithOuter(Asset, Subs, UELINK_OUTER_NESTED(true));
-		Subs.RemoveAll([](const UObject* S) { return !S || S->HasAnyFlags(RF_Transient); });
+		Subs.RemoveAll([](const UObject* S) { return !IsValid(S) || S->HasAnyFlags(RF_Transient); });
 		SortByPath(Subs);
 		for (UObject* S : Subs)
 		{
@@ -263,6 +271,18 @@ bool AgentPanelEd::WithTempAsset(const FString& File, const FString& Original, T
 
 	const FString Name = FPaths::GetBaseFilename(File);
 	const FString Dir = FPaths::GetPath(File) + TEXT("/");
+	if (Name.IsEmpty())
+	{
+		Error = FString::Printf(TEXT("%s 没有文件名，不知道里面的资源叫什么"), *File);
+		return false;
+	}
+	// 给的是内容目录里的真文件：把整个目录再挂一遍，同一批资源会在注册表里出现两份。/Temp/ 是引擎给 Saved 起的名字，临时副本就放在那里
+	FString Mounted;
+	if (FPackageName::TryConvertFilenameToLongPackageName(File, Mounted) && !Mounted.StartsWith(TEXT("/Temp/")))
+	{
+		Error = FString::Printf(TEXT("%s 就是项目里的资源（%s），不是一版的临时副本：先复制到内容目录外面再读"), *File, *Mounted);
+		return false;
+	}
 	// 每次一个新挂载点：前后两版同名，挂在同一个根下会撞包名
 	const FString Root = FString::Printf(TEXT("/APTextify%s/"), *FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(12));
 	const FString TempPkg = Root + Name;
@@ -272,6 +292,9 @@ bool AgentPanelEd::WithTempAsset(const FString& File, const FString& Original, T
 	// 编译副本很慢、可能报编译错、卸载时还被引用着卸不掉，版本差异在编辑器里一直读不出来（用户 2026-11-24）。类默认值和组件模板都存在包里，不编译也读得到。
 	// 2.27.2 去掉了 2.21 加的 LOAD_ForDiff：引擎自己按这个标记加载时总会同时给原包路径（DiffPackagePath），只给标记不给路径
 	// 疑似在新引擎里让 LoadPackage 崩（用户 2026-12-07，UE 5.8 调用栈停在 LoadPackage 里）；原包路径那个参数各版本不一样，不去猜
+	// 加载、卸载都不记撤销（记下来的话临时副本会被撤销记录引用着，卸不掉），弹框走默认答案
+	TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+	TGuardValue<bool> Unattended(GIsRunningUnattendedScript, true);
 	UPackage* Pkg = LoadPackage(nullptr, *TempPkg, LOAD_NoWarn | LOAD_Quiet | LOAD_DisableCompileOnLoad);
 	UObject* Asset = Pkg ? MainAsset(Pkg, Name) : nullptr;
 	if (Asset)
@@ -285,8 +308,11 @@ bool AgentPanelEd::WithTempAsset(const FString& File, const FString& Original, T
 		Pkg->SetDirtyFlag(false);
 		TArray<UPackage*> Pkgs;
 		Pkgs.Add(Pkg);
-		FText UnloadError;
-		UPackageTools::UnloadPackages(Pkgs, UnloadError, true);
+		UPackageTools::FUnloadPackageParams Params(Pkgs);
+		Params.bUnloadDirtyPackages = true;
+		// 引擎卸载包时默认清空整个撤销记录：看一次版本差异，用户和 Agent 之前的改动就都退不回去了。临时副本不在撤销记录里，不用清
+		Params.bResetTransBuffer = false;
+		UPackageTools::UnloadPackages(Params);
 	}
 	FPackageName::UnRegisterMountPoint(Root, Dir);
 

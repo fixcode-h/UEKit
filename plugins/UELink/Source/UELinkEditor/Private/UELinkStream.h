@@ -45,8 +45,10 @@ public:
 	TSharedPtr<FJsonObject> TestsStatus() const;
 	/** 当前或最近一次 Live Coding 的状态、结果和编译器输出的末尾 */
 	TSharedPtr<FJsonObject> LiveCodingStatus() const;
-	/** 触发 Live Coding；Message 非空时是附带说明（例如 already compiling） */
+	/** 触发 Live Coding；Message 非空时是附带说明（例如 already compiling）。成功返回时 phase 已经是 compiling，查不到上一次的结果 */
 	bool TriggerLiveCoding(FString& Message, FString& Error);
+	/** 第几次编译（每开始一次加 1）：客户端触发时记下，等 livecoding.status 里同一个编号的 phase 变成 finished */
+	int32 GetLiveCodingSerial() const { return LiveCodingSerial; }
 
 private:
 	/** 自动化测试直接喂一行请求看回什么（UELinkStreamProtocolTest.cpp），不用真的连端口 */
@@ -111,6 +113,8 @@ private:
 
 	// Live Coding（UELinkStreamLiveCoding.cpp）
 	void TickLiveCoding(const TArray<FAgentPanelLog::FEntry>& Entries);
+	/** 记下一次新的编译开始：编号加 1、清掉上一次的结果和输出、phase 设成 compiling */
+	void BeginLiveCoding();
 	void BindLiveCoding();
 	void UnbindLiveCoding();
 	void OnLiveCodingPatchComplete();
@@ -149,6 +153,10 @@ private:
 	// Live Coding
 	bool bLiveCodingBound = false;
 	bool bLiveCodingCompiling = false;
+	/** 触发了、还没看到引擎开始编（IsCompiling）：过了时限还没开始就按 unknown 结束，不能让客户端一直等 */
+	bool bLiveCodingRequested = false;
+	double LiveCodingRequestTime = 0.0;
+	int32 LiveCodingSerial = 0;
 	bool bLiveCodingPatched = false;
 	double LiveCodingStart = 0.0;
 	FString LiveCodingConsolePath;

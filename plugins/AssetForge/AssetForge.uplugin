@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
-  "Version": 25,
-  "VersionName": "1.7.0",
+  "Version": 26,
+  "VersionName": "1.7.1",
   "FriendlyName": "AssetForge",
   "Description": "用 JSON 配置管理 UMG 控件蓝图、Actor / 对象蓝图、数据资产、数据表、行为树：导入、导出、演练、同步状态、属性差异。界面在 Agent 面板的 UE 页，经 UELink 通信。",
   "Category": "Developer Tools",

@@ -4,6 +4,8 @@
 
 #include "Core/GameTestJson.h"
 
+#include "AgentPanelBridge.h"
+
 #include "Dom/JsonObject.h"
 
 #if WITH_EDITOR
@@ -290,6 +292,23 @@ bool GameTestEditor::StartPIE(const FGameTestPieRequest& InRequest, UObject*& Ou
 		return false;
 	}
 
+	// 有编不过的蓝图时引擎会在下一帧弹框问要不要继续，没人点就一直卡着：先让 UELink 查一遍，有就报出来不启动。
+	// 查的时候会编译改过的蓝图，所以放在建下面的临时设置之前。旧版 UELink 不认 check，等于没查，和以前一样
+	FAgentPanelBridge& Bridge = FAgentPanelBridge::Get();
+	if (Bridge.HasOp(TEXT("pie")))
+	{
+		const TSharedPtr<FJsonObject> CheckArgs = MakeShared<FJsonObject>();
+		CheckArgs->SetStringField(TEXT("action"), TEXT("check"));
+		TSharedPtr<FJsonObject> CheckResult;
+		FString CheckError;
+		if (!Bridge.CallOp(TEXT("pie"), CheckArgs, CheckResult, CheckError))
+		{
+			const bool bBroken = CheckResult.IsValid() && CheckResult->HasField(TEXT("brokenBlueprints"));
+			OutMessage = bBroken ? CheckError + TEXT("。确实要带着错误跑，先用 ue_editor 的 pie_start（force=true）开好游戏再跑测试，会沿用它") : CheckError;
+			return false;
+		}
+	}
+
 	// 不去改 CDO：那会把本次的窗口尺寸写进编辑器配置。复制一份临时的，只影响这一次会话。
 	ULevelEditorPlaySettings* PlaySettings = DuplicateObject<ULevelEditorPlaySettings>(
 		GetMutableDefault<ULevelEditorPlaySettings>(), GetTransientPackage());
@@ -305,6 +324,8 @@ bool GameTestEditor::StartPIE(const FGameTestPieRequest& InRequest, UObject*& Ou
 		PlaySettings->SetPlayNetMode(EPlayNetMode::PIE_Standalone);
 	}
 
+	// 编辑器设置里关着「自动重新编译蓝图」时，启动那一刻还脏着的蓝图会弹框问要不要编；只管这一次启动，不改用户的设置
+	PlaySettings->AutoRecompileBlueprints = true;
 	PlaySettings->CenterNewWindow = true;
 	if (InRequest.Width > 0)
 	{

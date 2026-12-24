@@ -1,4 +1,5 @@
 #include "AgentPanelBridgeUtil.h"
+#include "UELinkPropJson.h"
 
 #include "Engine/Blueprint.h"
 #include "Misc/PackageName.h"
@@ -31,6 +32,30 @@ namespace AgentPanel
 		return Args.IsValid() && Args->TryGetBoolField(Key, V) ? V : Default;
 	}
 
+	/** FName 最长 1023 字，留点余量 */
+	static constexpr int32 GMaxNameLen = 1000;
+
+	FName SafeName(const FString& Text)
+	{
+		return Text.Len() > GMaxNameLen ? FName() : FName(*Text);
+	}
+
+	bool SafeObjectPath(const FString& Path, FString& Error)
+	{
+		if (Path.Len() > GMaxNameLen)
+		{
+			Error = FString::Printf(TEXT("路径太长了（%d 字）：%s…"), Path.Len(), *Path.Left(100));
+			return false;
+		}
+		// 引擎把第一个点或冒号前面的当包名：/Game/.X 的包名是 /Game/，和直接以 / 结尾一样会崩
+		if (Path.Contains(TEXT("//")) || Path.EndsWith(TEXT("/")) || Path.Contains(TEXT("/.")) || Path.Contains(TEXT("/:")))
+		{
+			Error = FString::Printf(TEXT("路径写法不对：%s。中间不能有空的一段（//、/. 这种），也不能以 / 结尾，要写成 /Game/目录/名字"), *Path);
+			return false;
+		}
+		return true;
+	}
+
 	bool StartsWithNoCase(const FString& S, const FString& Prefix)
 	{
 		return Prefix.IsEmpty() || S.StartsWith(Prefix, ESearchCase::IgnoreCase);
@@ -43,16 +68,30 @@ namespace AgentPanel
 			Error = TEXT("没有给对象路径");
 			return nullptr;
 		}
-		UObject* Obj = StaticFindObject(UObject::StaticClass(), nullptr, *Path);
+		if (!SafeObjectPath(Path, Error))
+		{
+			return nullptr;
+		}
+		// 只写了包名（/Game/Data/DT_Items）：先补上资源名再找。直接拿包名去找，包加载过以后命中的是 UPackage 本身，
+		// 蓝图会被当成「不是蓝图」，保存前的编译检查就跳过去了
+		const bool bPackageOnly = Path.StartsWith(TEXT("/")) && !Path.Contains(TEXT(".")) && !Path.Contains(TEXT(":"));
+		const FString Full = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+		UObject* Obj = StaticFindObject(UObject::StaticClass(), nullptr, bPackageOnly ? *Full : *Path);
 		if (!Obj && bLoad)
 		{
-			// 资源路径可能只写了包名（/Game/Data/DT_Items），补上对象名再试
-			FString Full = Path;
-			if (!Full.Contains(TEXT(".")))
-			{
-				Full = Path + TEXT(".") + FPackageName::GetShortName(Path);
-			}
 			Obj = LoadObject<UObject>(nullptr, *Full, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		if (!Obj && bPackageOnly)
+		{
+			// 资源名和包名不一样的包（世界分区的外部 Actor 包、改名改了一半的）：取包里的主资源
+			UPackage* Pkg = FindPackage(nullptr, *Path);
+			Obj = Pkg ? Pkg->FindAssetInPackage() : nullptr;
+			// 加载一个不存在的路径，引擎会在内存里留下一个空包：文件真的在，才是「包里没有同名资源」，否则就是写错了
+			if (Pkg && !Obj && FPackageName::DoesPackageExist(Path))
+			{
+				Error = FString::Printf(TEXT("包 %s 里没有同名资源：path 写完整的对象路径（%s 这种写法）"), *Path, *Full);
+				return nullptr;
+			}
 		}
 		if (!Obj)
 		{
@@ -173,12 +212,20 @@ namespace AgentPanel
 		}
 		UStruct* CurStruct = Struct;
 		void* CurContainer = Container;
+		// 值所在对象上的第一段从哪里开始：每穿过一个对象引用就往后挪
+		int32 OwnerFrom = 0;
 		for (int32 i = 0; i < Segs.Num(); ++i)
 		{
 			FString Name;
 			TArray<FString> Subs;
 			if (!SplitSegment(Segs[i], Name, Subs, Error))
 			{
+				return false;
+			}
+			// 属性名、映射的键都会做成 FName
+			if (Segs[i].Len() > GMaxNameLen)
+			{
+				Error = FString::Printf(TEXT("属性路径里有一段太长了：%s…"), *Segs[i].Left(100));
 				return false;
 			}
 			FProperty* Prop = CurStruct ? CurStruct->FindPropertyByName(FName(*Name)) : nullptr;
@@ -204,12 +251,22 @@ namespace AgentPanel
 				Out.bEditable = false;
 				Out.ReadOnlyWhy = FString::Printf(TEXT("%s：%s"), *Name, *Out.ReadOnlyWhy);
 			}
+			if (i == OwnerFrom)
+			{
+				Out.Member = Prop;
+			}
 			void* Value = Prop->ContainerPtrToValuePtr<void>(CurContainer);
 			for (const FString& Sub : Subs)
 			{
 				if (FArrayProperty* AP = CastField<FArrayProperty>(Prop))
 				{
 					FScriptArrayHelper H(AP, Value);
+					// Atoi 对认不出的文字回 0，不拦就会悄悄改到第一个元素
+					if (!Sub.IsNumeric())
+					{
+						Error = FString::Printf(TEXT("%s 是数组，方括号里要写下标数字，不是 [%s]"), *Name, *Sub);
+						return false;
+					}
 					const int32 Idx = FCString::Atoi(*Sub);
 					if (!H.IsValidIndex(Idx))
 					{
@@ -248,6 +305,7 @@ namespace AgentPanel
 				Out.Value = Value;
 				Out.Owner = Owner;
 				Out.Container = Subs.Num() == 0 ? CurContainer : nullptr;
+				Out.OwnerPath = FString::Join(TArray<FString>(Segs.GetData() + OwnerFrom, Segs.Num() - OwnerFrom), TEXT("."));
 				return true;
 			}
 			// 还有下一段：结构体往里走，对象引用跟到那个对象上
@@ -267,6 +325,7 @@ namespace AgentPanel
 				CurStruct = Next->GetClass();
 				CurContainer = Next;
 				Owner = Next;
+				OwnerFrom = i + 1;
 			}
 			else
 			{
@@ -277,7 +336,7 @@ namespace AgentPanel
 		return false;
 	}
 
-	static FString JsonString(const TSharedPtr<FJsonValue>& V)
+	FString JsonText(const TSharedPtr<FJsonValue>& V)
 	{
 		FString S;
 		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> W = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&S);
@@ -323,7 +382,8 @@ namespace AgentPanel
 
 	TSharedPtr<FJsonValue> ToJson(FProperty* Prop, const void* Value, int32 MaxChars)
 	{
-		TSharedPtr<FJsonValue> V = ExportObjectRef(Prop, Value);
+		// C++ 定长数组（UObject* Slots[4]）的一个属性有好几项，在这里直接取只看得到第一项：交给引擎逐项转，每一项还走同一个回调
+		TSharedPtr<FJsonValue> V = Prop->ArrayDim == 1 ? ExportObjectRef(Prop, Value) : TSharedPtr<FJsonValue>();
 		if (!V.IsValid())
 		{
 			// 结构体、数组、Map 里的对象引用也走同一个回调（引擎把回调一路传给里面每一层）
@@ -338,7 +398,7 @@ namespace AgentPanel
 		}
 		if (MaxChars > 0)
 		{
-			const FString S = JsonString(V);
+			const FString S = JsonText(V);
 			if (S.Len() > MaxChars)
 			{
 				// 太大：只回摘要，Agent / 网页再按路径取具体字段，免得一次把上下文撑满
@@ -360,31 +420,6 @@ namespace AgentPanel
 			}
 		}
 		return V;
-	}
-
-	bool FromJson(FProperty* Prop, void* Value, const TSharedPtr<FJsonValue>& Json, FString& Error)
-	{
-		if (!Json.IsValid())
-		{
-			Error = TEXT("没有给值");
-			return false;
-		}
-		// 字符串类属性和字符串值：JSON 转换就够了；其他类型给的是字符串时，按 UE 文本格式（"(X=1,Y=2,Z=3)"、枚举名）写
-		const bool bTextual = Prop->IsA<FStrProperty>() || Prop->IsA<FNameProperty>() || Prop->IsA<FTextProperty>();
-		if (Json->Type == EJson::String && !bTextual)
-		{
-			const FString Text = Json->AsString();
-			if (Prop->ImportText_Direct(*Text, Value, nullptr, PPF_None) != nullptr)
-			{
-				return true;
-			}
-		}
-		if (FJsonObjectConverter::JsonValueToUProperty(Json, Prop, Value))
-		{
-			return true;
-		}
-		Error = FString::Printf(TEXT("值写不进 %s（类型 %s）：%s"), *Prop->GetName(), *TypeOf(Prop), *JsonString(Json));
-		return false;
 	}
 
 	FString TypeOf(FProperty* Prop)
@@ -508,170 +543,6 @@ namespace AgentPanel
 			Out.Add(MakeShared<FJsonValueObject>(PropInfo(Prop, Obj, MaxChars, Obj)));
 		}
 		return Out;
-	}
-
-	TArray<TSharedPtr<FJsonValue>> ParamsOf(UFunction* Func)
-	{
-		TArray<TSharedPtr<FJsonValue>> Out;
-		for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
-		{
-			if (It->HasAnyPropertyFlags(CPF_ReturnParm))
-			{
-				continue;
-			}
-			TSharedPtr<FJsonObject> P = MakeShared<FJsonObject>();
-			P->SetStringField(TEXT("name"), It->GetName());
-			P->SetStringField(TEXT("type"), TypeOf(*It));
-			P->SetBoolField(TEXT("out"), It->HasAnyPropertyFlags(CPF_OutParm) && !It->HasAnyPropertyFlags(CPF_ReferenceParm));
-			UEnum* Enum = nullptr;
-			if (const FEnumProperty* EP = CastField<FEnumProperty>(*It))
-			{
-				Enum = EP->GetEnum();
-			}
-			else if (const FByteProperty* BP = CastField<FByteProperty>(*It))
-			{
-				Enum = BP->Enum;
-			}
-			if (Enum)
-			{
-				TArray<TSharedPtr<FJsonValue>> Names;
-				for (int32 i = 0; i < Enum->NumEnums() - 1; ++i)
-				{
-					Names.Add(MakeShared<FJsonValueString>(Enum->GetNameStringByIndex(i)));
-				}
-				P->SetArrayField(TEXT("enum"), Names);
-			}
-			// 对象参数（UObject*、TObjectPtr、接口）：带上能赋给它的类，面板的执行弹窗按它搜对象、只列能赋值的（桥接 1.9.0 起）
-			UClass* ObjClass = nullptr;
-			if (const FObjectPropertyBase* OP = CastField<FObjectPropertyBase>(*It))
-			{
-				if (!CastField<FClassProperty>(*It) && !CastField<FSoftClassProperty>(*It))
-				{
-					ObjClass = OP->PropertyClass;
-				}
-			}
-			else if (const FInterfaceProperty* IP = CastField<FInterfaceProperty>(*It))
-			{
-				ObjClass = IP->InterfaceClass;
-			}
-			if (ObjClass)
-			{
-				P->SetStringField(TEXT("objectClass"), ObjClass->GetName());
-				P->SetStringField(TEXT("objectClassPath"), ObjClass->GetPathName());
-			}
-			Out.Add(MakeShared<FJsonValueObject>(P));
-		}
-		return Out;
-	}
-
-	bool CallFunction(UObject* Target, UFunction* Func, const TSharedPtr<FJsonValue>& Args, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		TArray<uint8> Buf;
-		Buf.SetNumZeroed(FMath::Max<int32>(Func->ParmsSize, 1));
-		for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
-		{
-			It->InitializeValue_InContainer(Buf.GetData());
-		}
-		bool bOk = true;
-		int32 Index = 0;
-		for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
-		{
-			FProperty* P = *It;
-			if (P->HasAnyPropertyFlags(CPF_ReturnParm))
-			{
-				continue;
-			}
-			TSharedPtr<FJsonValue> V;
-			if (Args.IsValid() && Args->Type == EJson::Array)
-			{
-				const TArray<TSharedPtr<FJsonValue>>& Arr = Args->AsArray();
-				if (Arr.IsValidIndex(Index))
-				{
-					V = Arr[Index];
-				}
-			}
-			else if (Args.IsValid() && Args->Type == EJson::Object)
-			{
-				if (const TSharedPtr<FJsonObject> ArgsObj = Args->AsObject())
-				{
-					V = ArgsObj->TryGetField(P->GetName());
-				}
-			}
-			++Index;
-			if (!V.IsValid() || V->IsNull())
-			{
-				continue; // 没给的参数用默认值（零值）
-			}
-			// 对象参数给的是路径：自己找（没加载的资源这时加载），并检查类型对不对，比 ImportText 报的错看得懂
-			if (V->Type == EJson::String && (CastField<FObjectProperty>(P) || CastField<FInterfaceProperty>(P)) && !CastField<FClassProperty>(P))
-			{
-				const FString Ref = V->AsString().TrimStartAndEnd();
-				void* Dest = P->ContainerPtrToValuePtr<void>(Buf.GetData());
-				UObject* Obj = nullptr;
-				if (!Ref.IsEmpty() && Ref != TEXT("None"))
-				{
-					Obj = FindObjectByPath(Ref, true, Error, true);
-					if (!Obj)
-					{
-						bOk = false;
-						break;
-					}
-				}
-				if (FObjectProperty* OP = CastField<FObjectProperty>(P))
-				{
-					if (Obj && !Obj->IsA(OP->PropertyClass))
-					{
-						Error = FString::Printf(TEXT("参数 %s 要 %s，%s 是 %s"), *P->GetName(), *OP->PropertyClass->GetName(), *Obj->GetName(), *Obj->GetClass()->GetName());
-						bOk = false;
-						break;
-					}
-					OP->SetObjectPropertyValue(Dest, Obj);
-				}
-				else if (FInterfaceProperty* IP = CastField<FInterfaceProperty>(P))
-				{
-					if (Obj && !Obj->GetClass()->ImplementsInterface(IP->InterfaceClass))
-					{
-						Error = FString::Printf(TEXT("参数 %s 要实现 %s 接口，%s 没实现"), *P->GetName(), *IP->InterfaceClass->GetName(), *Obj->GetName());
-						bOk = false;
-						break;
-					}
-					FScriptInterface* SI = static_cast<FScriptInterface*>(Dest);
-					SI->SetObject(Obj);
-					SI->SetInterface(Obj ? Obj->GetInterfaceAddress(IP->InterfaceClass) : nullptr);
-				}
-				continue;
-			}
-			if (!FromJson(P, P->ContainerPtrToValuePtr<void>(Buf.GetData()), V, Error))
-			{
-				bOk = false;
-				break;
-			}
-		}
-		if (bOk)
-		{
-			const double Start = FPlatformTime::Seconds();
-			Target->ProcessEvent(Func, Buf.GetData());
-			Out->SetNumberField(TEXT("ms"), (FPlatformTime::Seconds() - Start) * 1000.0);
-			TSharedPtr<FJsonObject> OutParams = MakeShared<FJsonObject>();
-			for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
-			{
-				void* V = It->ContainerPtrToValuePtr<void>(Buf.GetData());
-				if (It->HasAnyPropertyFlags(CPF_ReturnParm))
-				{
-					Out->SetField(TEXT("ret"), ToJson(*It, V));
-				}
-				else if (It->HasAnyPropertyFlags(CPF_OutParm))
-				{
-					OutParams->SetField(It->GetName(), ToJson(*It, V));
-				}
-			}
-			Out->SetObjectField(TEXT("out"), OutParams);
-		}
-		for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
-		{
-			It->DestroyValue_InContainer(Buf.GetData());
-		}
-		return bOk;
 	}
 
 	TSet<FString>& DirtyPackages()

@@ -4,6 +4,7 @@
 // 快照可能上 MB（大蓝图几百个节点），按 ADR 0067 写进面板给的 out 文件，只回路径和大小。
 #include "UELinkCompat.h"
 #include "AgentPanelEditorShared.h"
+#include "UELinkAssetPaths.h"
 #include "UELinkUmgView.h"
 
 #include "Components/ActorComponent.h"
@@ -193,7 +194,8 @@ namespace
 		O->SetArrayField(TEXT("variables"), Vars);
 
 		TArray<TSharedPtr<FJsonValue>> Comps;
-		UObject* CDO = BP->GeneratedClass ? BP->GeneratedClass->GetDefaultObject() : nullptr;
+		// 只读已有的默认对象，不现造：旧版本的父类可能没了，造一个会跑类的构造
+		UObject* CDO = BP->GeneratedClass ? BP->GeneratedClass->GetDefaultObject(false) : nullptr;
 		if (CDO)
 		{
 			Props = ListSavedProps(CDO, GSnapshotMaxChars);
@@ -278,7 +280,7 @@ namespace
 			Props = ListSavedProps(Asset, GSnapshotMaxChars);
 			TArray<UObject*> Subs;
 			GetObjectsWithOuter(Asset, Subs, UELINK_OUTER_NESTED(true));
-			Subs.RemoveAll([](const UObject* S) { return !S || S->HasAnyFlags(RF_Transient); });
+			Subs.RemoveAll([](const UObject* S) { return !IsValid(S) || S->HasAnyFlags(RF_Transient); });
 			Subs.Sort([](const UObject& A, const UObject& B) { return A.GetPathName() < B.GetPathName(); });
 			TArray<TSharedPtr<FJsonValue>> SubOut;
 			for (UObject* S : Subs)
@@ -342,11 +344,28 @@ void AgentPanelEd::RegisterSnapshotOps()
 			Error = TEXT("asset.snapshot 要 out（快照写到哪）和 package（资源包名，如 /Game/Dir/Name）");
 			return false;
 		}
+		// 只新建 .json：路径写错时不能把项目里的资源、文档盖掉
+		if (!FPaths::GetExtension(OutFile).Equals(TEXT("json"), ESearchCase::IgnoreCase) || IFileManager::Get().FileExists(*OutFile))
+		{
+			Error = FString::Printf(TEXT("out 要是一个还不存在的 .json 文件：%s"), *OutFile);
+			return false;
+		}
 		const FString FileArg = Str(A, TEXT("file"));
 		if (FileArg.IsEmpty())
 		{
-			const FString Name = FPackageName::GetShortName(Package);
-			UObject* Asset = LoadAsset(Package + TEXT(".") + Name, Error);
+			FString AssetPackage;
+			FString Name;
+			if (!UELinkAssetPaths::SplitAssetPath(Package, AssetPackage, Name, Error))
+			{
+				return false;
+			}
+			// 关卡当普通资源加载会在内存里多一个没初始化的世界，之后再打开这张地图会出错；内容也太大
+			if (UELinkAssetPaths::FileOf(AssetPackage).EndsWith(FPackageName::GetMapPackageExtension()))
+			{
+				Error = FString::Printf(TEXT("%s 是关卡，不在编辑器里读快照（面板会直接读文件）；看关卡里的 Actor 先打开这张地图，再用 outliner、actors"), *AssetPackage);
+				return false;
+			}
+			UObject* Asset = LoadAsset(AssetPackage + TEXT(".") + Name, Error);
 			if (!Asset)
 			{
 				return false;

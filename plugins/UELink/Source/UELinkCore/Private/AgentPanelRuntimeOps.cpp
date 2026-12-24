@@ -8,7 +8,7 @@
 #include "UELinkAssetFilter.h"
 #include "UELinkConfigOps.h"
 #include "UELinkJobOps.h"
-#include "UELinkPropEdit.h"
+#include "UELinkWriteOps.h"
 #include "AgentPanelGMLibrary.h"
 #include "AgentPanelLog.h"
 #include "AgentPanelLuaOps.h"
@@ -49,7 +49,8 @@ using namespace AgentPanel;
 // 按名字或 /Script 路径找类；assets 和 assets.children（AgentPanelAssetTree.cpp）共用
 UClass* AgentPanel::FindClassByName(const FString& Name)
 {
-	if (Name.IsEmpty())
+	// 太长的名字引擎会直接断言
+	if (Name.IsEmpty() || SafeName(Name).IsNone())
 	{
 		return nullptr;
 	}
@@ -428,7 +429,7 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 		if (OwnerClass && OwnerClass->IsChildOf(UAgentPanelGMLibrary::StaticClass()))
 		{
 			// GM 库：在目标世界里建一个临时对象执行
-			UFunction* F = OwnerClass->FindFunctionByName(FName(*Name));
+			UFunction* F = OwnerClass->FindFunctionByName(SafeName(Name));
 			if (!F)
 			{
 				Error = FString::Printf(TEXT("%s 上没有 %s"), *Owner, *Name);
@@ -486,7 +487,14 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 		const FString Prefix = Str(A, TEXT("prefix")).TrimStartAndEnd();
 		// 2.14：按类（含子类）、Actor 标签筛（批量改关卡里的一类 Actor 用）；给了其中一个时前缀可以空
 		const FString ClassName = Str(A, TEXT("class"));
-		const FName Tag(*Str(A, TEXT("tag")));
+		const FString TagText = Str(A, TEXT("tag")).TrimStartAndEnd();
+		const FName Tag = SafeName(TagText);
+		if (!TagText.IsEmpty() && Tag.IsNone())
+		{
+			// 太长的做成 FName 引擎会断言；当成没给又会把所有 Actor 都列出来，接着批量改就改错了
+			Error = FString::Printf(TEXT("tag 不是 Actor 标签：%s"), *TagText.Left(100));
+			return false;
+		}
 		UClass* Class = nullptr;
 		if (!ClassName.IsEmpty())
 		{
@@ -623,101 +631,6 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 		return true;
 	});
 
-	AddOp(TEXT("set"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		UObject* Target = FindObjectByPath(Str(A, TEXT("path")), Bool(A, TEXT("load"), true), Error);
-		if (!Target)
-		{
-			return false;
-		}
-		if (Cast<UClass>(Target))
-		{
-			Error = TEXT("这是类本身，不能改：改默认值打开它的资源，改运行中的表现选运行时实例");
-			return false;
-		}
-		FResolved R;
-		if (!ResolvePath(Target->GetClass(), Target, Target, Str(A, TEXT("prop")), R, Error))
-		{
-			return false;
-		}
-		if (!R.bEditable)
-		{
-			Error = FString::Printf(TEXT("不能改 %s"), *R.ReadOnlyWhy);
-			return false;
-		}
-		Out->SetField(TEXT("prev"), ToJson(R.Prop, R.Value, 0));
-		// 2.14：where 给了且当前值对不上时不改（「是 A 的才改成 B」，批量时按资源挑）
-		const TSharedPtr<FJsonValue> Where = A->TryGetField(TEXT("where"));
-		if (Where.IsValid() && !SameJsonValue(Out->TryGetField(TEXT("prev")), Where))
-		{
-			Out->SetBoolField(TEXT("skipped"), true);
-			Out->SetStringField(TEXT("why"), TEXT("当前值和 where 对不上，没改"));
-			return true;
-		}
-		UObject* Owner = R.Owner ? R.Owner : Target;
-		// 三种写法：array 给了是容器按钮（数组 add / insert / duplicate / remove / clear，集合和映射按 key add / remove / clear）；
-		// 只给 class 是给对象属性新建内嵌子对象（2.13.0）；都没有就按 value 整体写
-		const FString ArrayOp = Str(A, TEXT("array"));
-		const FString NewClass = Str(A, TEXT("class"));
-		EPropertyChangeType::Type Change = EPropertyChangeType::ValueSet;
-		// 资源（不在任何世界里、包不是临时的）：编辑器里按编辑器的方式改（可撤销、通知编辑器刷新、标脏）
-		const bool bAsset = !Owner->GetWorld() && !Owner->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor) && Owner->GetOutermost() != GetTransientPackage();
-		auto Apply = [&]() -> bool
-		{
-			if (!ArrayOp.IsEmpty())
-			{
-				return EditContainer(R.Prop, R.Value, Owner, A, Change, Out, Error);
-			}
-			if (!NewClass.IsEmpty())
-			{
-				FObjectPropertyBase* OP = CastField<FObjectPropertyBase>(R.Prop);
-				if (!OP)
-				{
-					Error = FString::Printf(TEXT("%s 是 %s，不是对象属性，不能按 class 新建子对象"), *R.Prop->GetName(), *TypeOf(R.Prop));
-					return false;
-				}
-				UObject* Created = NewInstance(OP, Owner, NewClass, Error);
-				if (!Created)
-				{
-					return false;
-				}
-				OP->SetObjectPropertyValue(R.Value, Created);
-				Out->SetStringField(TEXT("created"), Created->GetPathName());
-				return true;
-			}
-			// 运行时对象走属性的 setter，界面和逻辑才会跟着变（UMG 的 Visibility、颜色等只写内存不会刷新到屏幕上）
-			return bAsset ? FromJson(R.Prop, R.Value, A->TryGetField(TEXT("value")), Error) : SetRuntimeValue(Owner, R, A->TryGetField(TEXT("value")), Error);
-		};
-		bool bOk = false;
-		if (bAsset)
-		{
-#if WITH_EDITOR
-			Owner->Modify();
-			Owner->PreEditChange(R.Prop);
-#endif
-			bOk = Apply();
-#if WITH_EDITOR
-			FPropertyChangedEvent Ev(R.Prop, Change);
-			Owner->PostEditChangeProperty(Ev);
-#endif
-			if (bOk)
-			{
-				Owner->MarkPackageDirty();
-				DirtyPackages().Add(Owner->GetOutermost()->GetName());
-			}
-		}
-		else
-		{
-			bOk = Apply();
-		}
-		Out->SetField(TEXT("value"), ToJson(R.Prop, R.Value, 0));
-		Out->SetBoolField(TEXT("asset"), bAsset);
-		Out->SetBoolField(TEXT("replicated"), R.Prop->HasAnyPropertyFlags(CPF_Net));
-		UWorld* W = Owner->GetWorld();
-		Out->SetBoolField(TEXT("client"), W && W->GetNetMode() == NM_Client);
-		return bOk;
-	});
-
 	AddOp(TEXT("watch"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
@@ -757,6 +670,8 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 		// all=true（面板网页，桥接 1.9.0 起）：列所有 UFUNCTION，按公有 / 受保护 / 私有分组，标出不是蓝图可调的；
 		// 不给 all（Agent 的 ue_call、旧面板）照旧只列蓝图开放的
 		const bool bAll = Bool(A, TEXT("all"), false);
+		// 类默认对象上只能调静态和只读的（call 会拒绝其余的），列出来的里面有调不了的就说一声
+		bool bNeedsInstance = false;
 		TArray<TSharedPtr<FJsonValue>> Items;
 		for (TFieldIterator<UFunction> F(Target->GetClass()); F; ++F)
 		{
@@ -779,36 +694,15 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 			FProperty* Ret = F->GetReturnProperty();
 			O->SetStringField(TEXT("ret"), Ret ? TypeOf(Ret) : FString());
 			O->SetBoolField(TEXT("pure"), F->HasAnyFunctionFlags(FUNC_BlueprintPure | FUNC_Const));
+			bNeedsInstance |= !F->HasAnyFunctionFlags(FUNC_Static | FUNC_BlueprintPure | FUNC_Const);
 			Items.Add(Obj(O));
+		}
+		if (bNeedsInstance && Target->IsTemplate())
+		{
+			Out->SetStringField(TEXT("note"), TEXT("这是类默认对象：上面只能调静态、const 和纯函数，其余的要先找到 PIE 里的实例再调"));
 		}
 		Out->SetArrayField(TEXT("items"), Items);
 		return true;
-	});
-
-	AddOp(TEXT("call"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		UObject* Target = FindObjectByPath(Str(A, TEXT("path")), true, Error);
-		if (!Target)
-		{
-			return false;
-		}
-		const FString Name = Str(A, TEXT("function"));
-		UFunction* F = Target->FindFunction(FName(*Name));
-		if (!F)
-		{
-			Error = FString::Printf(TEXT("%s 上没有函数 %s"), *Target->GetClass()->GetName(), *Name);
-			return false;
-		}
-		bool bAllowed = F->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_Exec) || Bool(A, TEXT("any"), false);
-#if WITH_EDITORONLY_DATA
-		bAllowed = bAllowed || F->HasMetaData(TEXT("AgentPanel"));
-#endif
-		if (!bAllowed)
-		{
-			Error = FString::Printf(TEXT("%s 不是 BlueprintCallable / Exec 函数，也没标 AgentPanel，不开放调用"), *Name);
-			return false;
-		}
-		return CallFunction(Target, F, A->TryGetField(TEXT("args")), Out, Error);
 	});
 
 	// ---------- 运行时对象（按类、名字前缀） ----------
@@ -1266,12 +1160,12 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 		{
 			for (const FString& Dir : Dirs)
 			{
-				Filter.PackagePaths.Add(FName(*Dir));
+				Filter.PackagePaths.Add(SafeName(Dir));
 			}
 		}
 		else
 		{
-			Filter.PackagePaths.Add(FName(*Str(A, TEXT("path"), TEXT("/Game"))));
+			Filter.PackagePaths.Add(SafeName(Str(A, TEXT("path"), TEXT("/Game"))));
 		}
 		const FString ClassName = Str(A, TEXT("class"));
 		if (!ClassName.IsEmpty())
@@ -1412,7 +1306,7 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 			}
 			return false;
 		}
-		uint8* Row = DT->FindRowUnchecked(FName(*Str(A, TEXT("row"))));
+		uint8* Row = DT->FindRowUnchecked(SafeName(Str(A, TEXT("row"))));
 		if (!Row)
 		{
 			Error = FString::Printf(TEXT("%s 里没有行 %s"), *DT->GetName(), *Str(A, TEXT("row")));
@@ -1458,6 +1352,8 @@ void FAgentPanelBridge::RegisterRuntimeOps()
 	// ---------- Lua（项目里有 UnLua 才编进来，见 AgentPanelLua.cpp） ----------
 	AgentPanelRegisterLuaOps(*this);
 	RegisterUmgOps(*this);
+	// 改属性（set）、调函数（call）：UELinkWriteOps.cpp
+	RegisterWriteOps(*this);
 	RegisterOutlinerOps(*this);
 	RegisterAssetTreeOps(*this);
 	RegisterPerfOps(*this);

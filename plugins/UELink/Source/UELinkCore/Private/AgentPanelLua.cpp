@@ -882,22 +882,36 @@ namespace AgentPanelLuaImpl
 
 	// ---------- 执行 Lua：print 收进输出、超时中止 ----------
 
+	/** 正在执行的那段 Lua 到什么时候为止；0 是没有在执行 */
 	double GDeadline = 0;
 
 	void TimeoutHook(lua_State* L, lua_Debug*)
 	{
+		if (GDeadline <= 0)
+		{
+			// 执行早就结束了，是当时创建的协程带走的钩子：摘掉，后面照常跑
+			lua_sethook(L, nullptr, 0, 0);
+			return;
+		}
 		if (FPlatformTime::Seconds() > GDeadline)
 		{
 			luaL_error(L, "执行超过时限，已中止（是不是死循环？）");
 		}
 	}
 
-	void RestoreHookAfterTimeout(lua_State* L, lua_Hook OldHook, int OldMask, int OldCount)
+	FTimeoutGuard::FTimeoutGuard(lua_State* InL, double TimeoutSec) : L(InL), OldHook(lua_gethook(InL)), OldMask(lua_gethookmask(InL)), OldCount(lua_gethookcount(InL)), OuterDeadline(GDeadline)
+	{
+		GDeadline = FPlatformTime::Seconds() + TimeoutSec;
+		lua_sethook(L, TimeoutHook, LUA_MASKCOUNT, 10000);
+	}
+
+	FTimeoutGuard::~FTimeoutGuard()
 	{
 		if (lua_gethook(L) == &TimeoutHook)
 		{
 			lua_sethook(L, OldHook, OldMask, OldCount);
 		}
+		GDeadline = OuterDeadline;
 	}
 
 	/** 执行期间 print 往这里收；执行完置空。Lua 代码可能把 print 存起来以后再调，那时只写日志，不碰已经释放的数组 */
@@ -1173,18 +1187,17 @@ void AgentPanelRegisterLuaOps(FAgentPanelBridge& B)
 		lua_pushvalue(L, OldPrint - 3);
 		lua_pushvalue(L, OldPrint - 2);
 		const int CallBase = lua_gettop(L) - 1;
-		lua_Hook OldHook = lua_gethook(L);
-		const int OldMask = lua_gethookmask(L);
-		const int OldCount = lua_gethookcount(L);
 		const double Timeout = FMath::Clamp(Int(A, TEXT("timeoutMs"), 5000), 100, 60000) / 1000.0;
-		GDeadline = FPlatformTime::Seconds() + Timeout;
 		GPrintSink = &Printed;
-		lua_sethook(L, TimeoutHook, LUA_MASKCOUNT, 10000);
 		const uint64 LogBefore = FAgentPanelLog::Get().LastSeq();
-		const double Start = FPlatformTime::Seconds();
-		const int Status = lua_pcall(L, 1, LUA_MULTRET, Msgh);
-		const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
-		RestoreHookAfterTimeout(L, OldHook, OldMask, OldCount);
+		int Status = LUA_OK;
+		double Ms = 0;
+		{
+			const FTimeoutGuard Limit(L, Timeout);
+			const double Start = FPlatformTime::Seconds();
+			Status = lua_pcall(L, 1, LUA_MULTRET, Msgh);
+			Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+		}
 		GPrintSink = nullptr;
 		lua_pushstring(L, "print");
 		lua_pushvalue(L, OldPrint);

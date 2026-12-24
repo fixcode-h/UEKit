@@ -1,33 +1,31 @@
-// 编辑器模块的操作：DataTable 行编辑、资源保存 / 放弃改动 / 列出改过的、PIE、Live Coding、在编辑器里打开资源、编辑器视口截图。
+// 编辑器模块的入口和几个小操作：DataTable 改行（做法在 UELinkTableMulti.cpp）、在编辑器里打开资源、编辑器视口截图。
+// 列出没保存的 / 保存 / 放弃改动在 UELinkAssetSave.cpp，改名 / 删除 / 撤回在 UELinkAssetMove.cpp，PIE 和 Live Coding 在 UELinkPlayOps.cpp。
 // 推送通道（扩展和 UELink 的实时事件）、自动化测试和 Live Coding 的跟踪在 UELinkStream*.cpp，HTTP 操作在 UELinkStreamOps.cpp。
 // 资源通用层和蓝图读写在同目录的 AgentPanelAssetOps.cpp、AgentPanelBlueprint*.cpp（共用的东西在 AgentPanelEditorShared.h）。
 // 后台编辑器（-run=AgentPanel，见 AgentPanelCommandlet）也加载这个模块，所以资源写入在编辑器没开时同样可用。
 #include "AgentPanelBridge.h"
 #include "AgentPanelBridgeUtil.h"
 #include "AgentPanelEditorShared.h"
+#include "UELinkAssetMove.h"
+#include "UELinkAssetPaths.h"
+#include "UELinkAssetSave.h"
 #include "UELinkLuaDecl.h"
 #include "UELinkTableMulti.h"
 #include "UELinkStream.h"
+#include "UELinkWrite.h"
 
-#include "DataTableEditorUtils.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "LevelEditorViewport.h"
+#include "Engine/CompositeDataTable.h"
 #include "Engine/DataTable.h"
-#include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Runtime/Launch/Resources/Version.h"
-#include "PackageTools.h"
-#include "Settings/LevelEditorPlaySettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
 #include "UnrealClient.h"
-#if AGENT_PANEL_LIVE_CODING
-#include "ILiveCodingModule.h"
-#endif
 
 #include "UELinkCompat.h"
 
@@ -36,6 +34,7 @@ using namespace AgentPanelEd;
 
 namespace
 {
+	/** 要改的 DataTable；引擎自带内容里的不给改（只有两个写操作用它） */
 	UDataTable* LoadTable(const TSharedPtr<FJsonObject>& A, FString& Error)
 	{
 		UDataTable* DT = Cast<UDataTable>(FindObjectByPath(Str(A, TEXT("path")), true, Error));
@@ -43,36 +42,13 @@ namespace
 		{
 			Error = TEXT("这不是 DataTable");
 		}
-		return DT;
-	}
-
-	UPackage* PackageOf(const FString& Name)
-	{
-		FString Pkg = Name;
-		int32 Dot = INDEX_NONE;
-		if (Pkg.FindChar(TEXT('.'), Dot))
+		if (DT && DT->IsA<UCompositeDataTable>())
 		{
-			Pkg = Pkg.Left(Dot);
+			// 组合表的行是加载时从父表拼出来的，写在它身上重开就没了，看着却像改成了
+			Error = FString::Printf(TEXT("%s 是组合表（Composite DataTable），行来自它的父表，改在这里重开编辑器就没了：去改 ParentTables 里的那张表"), *DT->GetName());
+			return nullptr;
 		}
-		return FindPackage(nullptr, *Pkg);
-	}
-
-	TArray<FString> PackagesArg(const TSharedPtr<FJsonObject>& A)
-	{
-		TArray<FString> Out;
-		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
-		if (A->TryGetArrayField(TEXT("packages"), Arr))
-		{
-			for (const TSharedPtr<FJsonValue>& V : *Arr)
-			{
-				Out.Add(V->AsString());
-			}
-		}
-		else
-		{
-			Out = DirtyPackages().Array();
-		}
-		return Out;
+		return DT && !RejectEngineContent(DT, Error) ? DT : nullptr;
 	}
 }
 
@@ -89,175 +65,13 @@ static void RegisterEditorOps()
 			return false;
 		}
 		// 2.14：row 给数组 / 通配符、或带 where 时一次改多行（UELinkTableMulti.cpp）
-		if (IsMultiRowSet(A))
-		{
-			return SetTableRows(DT, A, Out, Error);
-		}
-		const FName RowName(*Str(A, TEXT("row")));
-		uint8* Row = DT->FindRowUnchecked(RowName);
-		if (!Row)
-		{
-			Error = FString::Printf(TEXT("%s 里没有行 %s"), *DT->GetName(), *RowName.ToString());
-			return false;
-		}
-		FResolved R;
-		if (!ResolvePath(const_cast<UScriptStruct*>(DT->GetRowStruct()), Row, DT, Str(A, TEXT("column")), R, Error))
-		{
-			return false;
-		}
-		Out->SetField(TEXT("prev"), ToJson(R.Prop, R.Value, 0));
-		// 包进编辑器事务：编辑器里 Ctrl+Z 能撤，ue_undo 按 tx 撤同一步
-		FTx Tx(FString::Printf(TEXT("%s %s.%s"), *DT->GetName(), *RowName.ToString(), *Str(A, TEXT("column"))));
-		DT->Modify();
-		FDataTableEditorUtils::BroadcastPreChange(DT, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
-		const bool bOk = FromJson(R.Prop, R.Value, A->TryGetField(TEXT("value")), Error);
-		DT->HandleDataTableChanged(RowName);
-		FDataTableEditorUtils::BroadcastPostChange(DT, FDataTableEditorUtils::EDataTableChangeInfo::RowData);
-		NoteDirty(DT);
-		Out->SetField(TEXT("value"), ToJson(R.Prop, R.Value, 0));
-		FString TxError;
-		if (Tx.IsValid() && Tx.Finish(true, TxError))
-		{
-			Out->SetStringField(TEXT("tx"), Tx.Id);
-		}
-		return bOk;
+		return IsMultiRowSet(A) ? SetTableRows(DT, A, Out, Error) : SetTableCell(DT, A, Out, Error);
 	});
 
 	B.AddOp(TEXT("datatable.rows"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
 	{
 		UDataTable* DT = LoadTable(A, Error);
-		if (!DT)
-		{
-			return false;
-		}
-		const FString Action = Str(A, TEXT("action"));
-		const FName Row(*Str(A, TEXT("row")));
-		const FName To(*Str(A, TEXT("to")));
-		bool bOk = false;
-		if (Action == TEXT("add"))
-		{
-			bOk = FDataTableEditorUtils::AddRow(DT, Row) != nullptr;
-		}
-		else if (Action == TEXT("remove"))
-		{
-			bOk = FDataTableEditorUtils::RemoveRow(DT, Row);
-		}
-		else if (Action == TEXT("duplicate"))
-		{
-			bOk = FDataTableEditorUtils::DuplicateRow(DT, Row, To) != nullptr;
-		}
-		else if (Action == TEXT("rename"))
-		{
-			bOk = FDataTableEditorUtils::RenameRow(DT, Row, To);
-		}
-		else
-		{
-			Error = TEXT("action 只能是 add / remove / duplicate / rename");
-			return false;
-		}
-		if (!bOk)
-		{
-			Error = FString::Printf(TEXT("%s 行 %s 没成功（行名可能已存在或不存在）"), *Action, *Row.ToString());
-			return false;
-		}
-		NoteDirty(DT);
-		return true;
-	});
-
-	// ---------- 资源保存 ----------
-	B.AddOp(TEXT("asset.dirty"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		TArray<TSharedPtr<FJsonValue>> Items;
-		for (const FString& Name : DirtyPackages().Array())
-		{
-			UPackage* Pkg = PackageOf(Name);
-			if (!Pkg || !Pkg->IsDirty())
-			{
-				DirtyPackages().Remove(Name);
-				continue;
-			}
-			TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
-			const FString File = PackageFile(Pkg);
-			O->SetStringField(TEXT("package"), Name);
-			O->SetStringField(TEXT("file"), File);
-			O->SetBoolField(TEXT("readOnly"), IFileManager::Get().IsReadOnly(*File));
-			// 还没存过盘的新资源：P4 项目保存后要 p4 add
-			O->SetBoolField(TEXT("isNew"), !IFileManager::Get().FileExists(*File));
-			Items.Add(MakeShared<FJsonValueObject>(O));
-		}
-		Out->SetArrayField(TEXT("items"), Items);
-		return true;
-	});
-
-	B.AddOp(TEXT("asset.save"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		TArray<TSharedPtr<FJsonValue>> Saved;
-		TArray<FString> Failed;
-		for (const FString& Name : PackagesArg(A))
-		{
-			UPackage* Pkg = PackageOf(Name);
-			if (!Pkg)
-			{
-				Failed.Add(Name + TEXT("（没加载）"));
-				continue;
-			}
-			const FString File = PackageFile(Pkg);
-			if (IFileManager::Get().IsReadOnly(*File))
-			{
-				// 面板保存前会先 p4 edit；还是只读说明没签出成功，不去改文件属性
-				Failed.Add(File + TEXT("（只读，没签出）"));
-				continue;
-			}
-			FSavePackageArgs Args;
-			Args.TopLevelFlags = RF_Public | RF_Standalone;
-			Args.SaveFlags = SAVE_NoError;
-			if (UPackage::SavePackage(Pkg, nullptr, *File, Args))
-			{
-				DirtyPackages().Remove(Pkg->GetName());
-				Saved.Add(MakeShared<FJsonValueString>(File));
-			}
-			else
-			{
-				Failed.Add(File);
-			}
-		}
-		Out->SetArrayField(TEXT("saved"), Saved);
-		if (Failed.Num())
-		{
-			Error = TEXT("没保存成功：") + FString::Join(Failed, TEXT("；"));
-			return false;
-		}
-		return true;
-	});
-
-	B.AddOp(TEXT("asset.revert"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		TArray<UPackage*> Pkgs;
-		for (const FString& Name : PackagesArg(A))
-		{
-			if (UPackage* Pkg = PackageOf(Name))
-			{
-				Pkgs.Add(Pkg);
-				DirtyPackages().Remove(Pkg->GetName());
-			}
-		}
-		if (Pkgs.Num() == 0)
-		{
-			return true;
-		}
-		// 从磁盘重新加载：内存里没保存的改动丢掉
-		for (UPackage* Pkg : Pkgs)
-		{
-			Pkg->SetDirtyFlag(false);
-		}
-		FText ErrorText;
-		if (!UPackageTools::ReloadPackages(Pkgs, ErrorText, EReloadPackagesInteractionMode::AssumePositive))
-		{
-			Error = ErrorText.ToString();
-			return false;
-		}
-		Out->SetNumberField(TEXT("reverted"), Pkgs.Num());
-		return true;
+		return DT && EditTableRows(DT, A, Out, Error);
 	});
 
 	B.AddOp(TEXT("asset.open"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
@@ -267,100 +81,30 @@ static void RegisterEditorOps()
 			Error = TEXT("后台编辑器里不能打开资源编辑器");
 			return false;
 		}
+		// 地图走 editor.map：从资源编辑器那个入口开，当前关卡有没保存的改动时会弹框问要不要存，没人点编辑器就一直卡着
 		const FString Path = Str(A, TEXT("path"));
-		UObject* Obj = StaticFindObject(UObject::StaticClass(), nullptr, *Path);
+		const FString Package = UELinkAssetPaths::PackageNameOf(Path);
+		int32 Colon = INDEX_NONE;
+		if (!Path.FindChar(TEXT(':'), Colon) && UELinkAssetPaths::CanLookUp(Package) && UELinkAssetPaths::FileOf(Package).EndsWith(FPackageName::GetMapPackageExtension()))
+		{
+			const TSharedPtr<FJsonObject> MapArgs = MakeShared<FJsonObject>();
+			MapArgs->SetStringField(TEXT("action"), TEXT("open"));
+			MapArgs->SetStringField(TEXT("map"), Package);
+			return FAgentPanelBridge::Get().CallOp(TEXT("editor.map"), MapArgs, Out, Error);
+		}
+		// 走统一的找法：以前只写包名时找到的是包本身，什么都没打开却回成功
+		UObject* Obj = LoadAsset(Path, Error);
 		if (!Obj)
 		{
-			Obj = LoadObject<UObject>(nullptr, *Path);
-		}
-		if (!Obj)
-		{
-			Error = FString::Printf(TEXT("找不到资源 %s"), *Path);
 			return false;
 		}
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Obj);
-		return true;
-	});
-
-	// ---------- PIE ----------
-	B.AddOp(TEXT("pie"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		if (!GEditor || IsRunningCommandlet())
+		UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		if (!Editors)
 		{
-			Error = TEXT("只有编辑器能开 PIE");
+			Error = TEXT("编辑器还没准备好，等启动完再开");
 			return false;
 		}
-		const FString Action = Str(A, TEXT("action"), TEXT("status"));
-		if (Action == TEXT("start"))
-		{
-			if (GEditor->PlayWorld)
-			{
-				Error = TEXT("PIE 已经在运行");
-				return false;
-			}
-			// 2.22：map 只在 PIE 里玩那张图（GlobalMapOverride，和 GameTest 的 pie.start 一样），不换编辑器里打开的图，
-			// 不碰没保存的关卡改动；测试换图优先用它，要编辑器本身换图才用 editor.map
-			FString MapPackage;
-			const FString MapArg = Str(A, TEXT("map"));
-			if (!MapArg.IsEmpty() && !ResolveMapPackage(MapArg, MapPackage, Error))
-			{
-				return false;
-			}
-			FRequestPlaySessionParams Params;
-			if (!MapPackage.IsEmpty())
-			{
-				Params.GlobalMapOverride = MapPackage;
-				Out->SetStringField(TEXT("map"), MapPackage);
-			}
-			ULevelEditorPlaySettings* Settings = DuplicateObject(GetDefault<ULevelEditorPlaySettings>(), GetTransientPackage());
-			const int32 Players = FMath::Clamp(Int(A, TEXT("players"), 1), 1, 8);
-			Settings->SetPlayNumberOfClients(Players);
-			const FString Net = Str(A, TEXT("netMode"), TEXT("standalone"));
-			Settings->SetPlayNetMode(Net == TEXT("listen") ? EPlayNetMode::PIE_ListenServer : Net == TEXT("client") ? EPlayNetMode::PIE_Client : EPlayNetMode::PIE_Standalone);
-			Params.EditorPlaySettings = Settings;
-			Params.WorldType = EPlaySessionWorldType::PlayInEditor;
-			// 2.24：window=viewport（默认）开进选中的视口，new 开独立窗口；找不到可用的关卡视口时退回新窗口并说明
-			const FString Window = Str(A, TEXT("window"), TEXT("viewport"));
-			if (Window != TEXT("viewport") && Window != TEXT("new"))
-			{
-				Error = TEXT("window 只能是 viewport（选中的视口，默认）或 new（独立窗口）");
-				return false;
-			}
-			const bool bInViewport = Window == TEXT("viewport") && AgentPanelEd::PieIntoSelectedViewport(Params);
-			Out->SetStringField(TEXT("window"), bInViewport ? TEXT("viewport") : TEXT("new"));
-			if (Window == TEXT("viewport") && !bInViewport)
-			{
-				Out->SetStringField(TEXT("note"), TEXT("没找到看得见的关卡视口（关卡编辑器页签关着或编辑器最小化），PIE 开在了独立窗口"));
-			}
-			GEditor->RequestPlaySession(Params);
-		}
-		else if (Action == TEXT("stop"))
-		{
-			GEditor->RequestEndPlayMap();
-		}
-		Out->SetBoolField(TEXT("running"), GEditor->PlayWorld != nullptr || GEditor->IsPlaySessionRequestQueued());
-		return true;
-	});
-
-	// ---------- Live Coding ----------
-	B.AddOp(TEXT("livecoding"), [](const TSharedPtr<FJsonObject>& A, TSharedPtr<FJsonObject>& Out, FString& Error)
-	{
-		// 编译结果用 livecoding.status 查
-		if (IsRunningCommandlet())
-		{
-			Error = TEXT("Live Coding 不可用（后台编辑器里没有）");
-			return false;
-		}
-		FString Message;
-		if (!FUELinkStream::Get().TriggerLiveCoding(Message, Error))
-		{
-			return false;
-		}
-		Out->SetBoolField(TEXT("started"), Message.IsEmpty());
-		if (!Message.IsEmpty())
-		{
-			Out->SetStringField(TEXT("message"), Message);
-		}
+		Editors->OpenEditorForAsset(Obj);
 		return true;
 	});
 
@@ -424,7 +168,8 @@ static void RegisterEditorBatchOps()
 	Edit.bCompile = true;
 	Edit.Undo = TEXT("tx");
 	B.AddBatchOp(TEXT("bp.edit"), Edit);
-	// 复制、改名、删除：能演练，但没有事务，回滚不了（失败时结果里写明哪些已经做了）
+	// 复制、改名、删除：能演练，但没有事务，回滚不了（失败时结果里写明哪些已经做了）。演练结果里 blocked 为真算失败，
+	// 免得真做到一半才停；删除还会收到整批路径 batchPaths，互相引用的一组才删得掉
 	FAgentPanelBatchInfo Structural;
 	Structural.bWrite = true;
 	Structural.bDryRun = true;
@@ -432,9 +177,10 @@ static void RegisterEditorBatchOps()
 	{
 		B.AddBatchOp(Op, Structural);
 	}
-	// DataTable 改单元格：同一张表可以在一批里出现多次（每项改不同的行和列）；多行写法认 dryRun
+	// DataTable 改单元格：同一张表可以在一批里出现多次（每项改不同的行和列）
 	FAgentPanelBatchInfo Cell;
 	Cell.bWrite = true;
+	Cell.bDryRun = true;
 	Cell.Undo = TEXT("tx");
 	Cell.bRepeatPaths = true;
 	B.AddBatchOp(TEXT("datatable.set"), Cell);
@@ -450,8 +196,11 @@ public:
 	virtual void StartupModule() override
 	{
 		// 运行时模块的服务在引擎初始化后起；编辑器的操作先登记好，起服务时一起可用
+		InstallEditHooks();
 		RegisterEditorOps();
 		RegisterAssetOps();
+		UELinkAssetSave::RegisterOps();
+		UELinkAssetMove::RegisterOps();
 		RegisterBlueprintReadOps();
 		RegisterBlueprintEditOps();
 		RegisterTraceOps();
@@ -462,6 +211,8 @@ public:
 		RegisterEditorToolsOps();
 		RegisterMapOps();
 		RegisterImportCallOps();
+		RegisterPlayOps();
+		RegisterSafetyOps();
 		RegisterEditorBatchOps();
 		RegisterUmgViewOps();
 		RegisterAssetPreviewOps();

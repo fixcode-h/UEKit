@@ -1,5 +1,6 @@
 // 桥接服务的对外接口：编辑器模块、后台编辑器（commandlet）通过它登记自己的操作、启动服务。
 // 协议：POST /rpc，请求头 X-AgentPanel-Token，正文 {"op": "...", "args": {...}}，回 {"ok": true, ...} 或 {"ok": false, "error": "..."}；
+// 正文可以带 expiresAt（UTC 毫秒，2.29.0）：轮到处理时已经过了就不执行，回 {"ok": false, "expired": true, ...}。失败时操作已经填好的字段也一起带回。
 // GET /info 回进程和世界列表。只监听 127.0.0.1，令牌每次启动随机生成、写在 Saved/UELink/instances/<PID>.json 的名片里（兼容旧面板，Saved/AgentPanel/instances 下也写一份）。
 #pragma once
 
@@ -34,13 +35,18 @@ struct FAgentPanelBatchInfo
 {
 	/** 会改资源：先整批演练（操作支持 dryRun 时）、失败默认回滚 */
 	bool bWrite = false;
-	/** 操作认 dryRun 参数：真实执行后撤销，不留改动 */
+	/** 操作认 dryRun 参数：不留改动，只回会怎样。演练成功但结果里 blocked 为真（现在做不成）时批量当失败，整批不做（2.29.0） */
 	bool bDryRun = false;
 	/** 操作认 compile 参数（bp.edit）：compile = "end" 时逐个改完不编译，整批改完再逐个 bp.compile */
 	bool bCompile = false;
 	/** 同一个资源可以在一批里出现多次（datatable.set：同一张表改不同的行和列）；默认不行，免得第二次改的是第一次的结果 */
 	bool bRepeatPaths = false;
-	/** 回滚怎么做：tx（结果里的 tx 交给 asset.undo）、prev（同一个操作把 value 设回结果里的 prev）、空表示不能回滚 */
+	/**
+	 * 回滚怎么做：
+	 * tx：结果里的 tx 交给 asset.undo；结果里没有 tx、但有 prev 且参数里有 prop 的（set 改运行时对象），用同一个操作把 value 设回 prev（2.29.0）。
+	 * prev：同一个操作把 value 设回结果里的 prev。
+	 * 空：不能回滚，失败时改过的数进汇总的 cannotRollback；又能演练的话，每一步参数里会多一个 batchPaths（整批的路径，2.29.0）
+	 */
 	FString Undo;
 };
 

@@ -289,7 +289,7 @@ GameTest（C++）、面板 UE 插件（`agent-plugins` 的 `ue/`：编辑页、�
 - `obj`：引用（`objects` 里的名字、内联引用、`$var`），或第 4.3 节的来源字符串（`@sub.X`、`@luaMod.路径`：模块表，`function` 是模块上的函数）；`part` 调部件上的函数。省略 `obj` 且 `function` 写成 `类名.函数` 时调静态函数（蓝图函数库、`static UFUNCTION`）。`each: true` 时引用命中几个就每个都调（见 game-test-ref.md 5.3）。
 - 能调的：`BlueprintCallable`、`BlueprintPure`、`Exec`（含 CheatManager）UFUNCTION；Lua 表上的函数（`_settings.json` `allowLuaInvoke`，默认 true）。私有、`DevelopmentOnly` 在 Shipping、编辑器专用函数在游戏进程里报 `fn_not_callable`。
 - `WorldContextObject` / `meta=(WorldContext=…)` 参数自动填当前世界。
-- `args` 按参数名给（Lua 函数按顺序，也可以给数组）。参数类型：
+- `args` 按参数名给（Lua 函数按顺序，也可以给数组）。没给的参数用函数声明的默认值，没有默认值的是 0 / 空（要 UELink 2.29.0；以前没给的一律是 0 / 空）；值的类型不对、超范围、结构体字段名写错时这一步报 `arg_type`。参数类型：
 
 | 类型 | 写法 |
 | --- | --- |
