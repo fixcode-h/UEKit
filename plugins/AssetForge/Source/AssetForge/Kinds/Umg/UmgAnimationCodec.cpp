@@ -3,6 +3,8 @@
 #include "Kinds/Umg/UmgAnimationCodec.h"
 #include "AssetForgeCompat.h"
 
+#include "Animation/MovieScene2DTransformSection.h"
+#include "Animation/MovieScene2DTransformTrack.h"
 #include "Animation/MovieSceneMarginSection.h"
 #include "Animation/MovieSceneMarginTrack.h"
 #include "Animation/WidgetAnimation.h"
@@ -27,7 +29,7 @@ namespace
 	 * 受支持的通道白名单。
 	 *
 	 * 第一版只开这些——它们都落在 `UWidget` 自己或它的 slot 上，且各对应一类
-	 * 现成的 Sequencer 轨道（float / margin）。要加通道时：先确认属性在
+	 * 现成的 Sequencer 轨道（float / margin / 二维变换）。要加通道时：先确认属性在
 	 * `UWidget` 或 `UPanelSlot` 上、再确认值类型有对应的 Track 类。
 	 */
 	struct FChannelSpec
@@ -310,6 +312,71 @@ namespace
 		return nullptr;
 	}
 
+	const TCHAR* const GTransformPath = TEXT("RenderTransform");
+
+	bool IsTransformPath(const FString& InPropertyPath)
+	{
+		return InPropertyPath.StartsWith(FString(GTransformPath) + TEXT("."));
+	}
+
+	/** 按属性路径取二维变换段的对应通道，以及它在掩码里是哪一位。 */
+	FMovieSceneFloatChannel* PickTransformChannel(UMovieScene2DTransformSection& InSection, const FString& InPropertyPath, EMovieScene2DTransformChannel& OutMask)
+	{
+		const TTuple<const TCHAR*, FMovieSceneFloatChannel*, EMovieScene2DTransformChannel> Channels[] =
+		{
+			{ TEXT("RenderTransform.Translation.X"), &InSection.Translation[0], EMovieScene2DTransformChannel::TranslationX },
+			{ TEXT("RenderTransform.Translation.Y"), &InSection.Translation[1], EMovieScene2DTransformChannel::TranslationY },
+			{ TEXT("RenderTransform.Scale.X"), &InSection.Scale[0], EMovieScene2DTransformChannel::ScaleX },
+			{ TEXT("RenderTransform.Scale.Y"), &InSection.Scale[1], EMovieScene2DTransformChannel::ScaleY },
+			{ TEXT("RenderTransform.Shear.X"), &InSection.Shear[0], EMovieScene2DTransformChannel::ShearX },
+			{ TEXT("RenderTransform.Shear.Y"), &InSection.Shear[1], EMovieScene2DTransformChannel::ShearY },
+			{ TEXT("RenderTransform.Angle"), &InSection.Rotation, EMovieScene2DTransformChannel::Rotation },
+		};
+		for (const TTuple<const TCHAR*, FMovieSceneFloatChannel*, EMovieScene2DTransformChannel>& Channel : Channels)
+		{
+			if (InPropertyPath == Channel.Get<0>())
+			{
+				OutMask = Channel.Get<2>();
+				return Channel.Get<1>();
+			}
+		}
+		return nullptr;
+	}
+
+	/**
+	 * 控件的位移、缩放、角度要用 UMG 自己的二维变换轨道，引擎才会调 SetRenderTransform。
+	 * 用 float 轨道写 `RenderTransform.Translation.Y` 这种路径，只改了内存里的数，画面不动。
+	 * 同一个控件的几个分量放进同一条轨道，分成几条会互相混合。
+	 */
+	bool WriteTransformKeys(UMovieScene& InScene, const FGuid& InGuid, const FString& InPropertyPath, const TArray<FUmgKey>& InKeys)
+	{
+		UMovieScene2DTransformTrack* Track = InScene.FindTrack<UMovieScene2DTransformTrack>(InGuid);
+		if (Track == nullptr)
+		{
+			Track = InScene.AddTrack<UMovieScene2DTransformTrack>(InGuid);
+			Track->SetPropertyNameAndPath(GTransformPath, GTransformPath);
+			UMovieScene2DTransformSection* NewSection = CastChecked<UMovieScene2DTransformSection>(Track->CreateNewSection());
+			NewSection->SetMask(EMovieScene2DTransformChannel::None);
+			NewSection->SetRange(KeysToRange(InKeys));
+			Track->AddSection(*NewSection);
+		}
+
+		UMovieScene2DTransformSection* Section = CastChecked<UMovieScene2DTransformSection>(Track->GetAllSections()[0]);
+		EMovieScene2DTransformChannel Mask = EMovieScene2DTransformChannel::None;
+		FMovieSceneFloatChannel* Channel = PickTransformChannel(*Section, InPropertyPath, Mask);
+		if (Channel == nullptr)
+		{
+			return false;
+		}
+		Section->SetMask(Section->GetMask().GetChannels() | Mask);
+		Section->SetRange(TRange<FFrameNumber>::Hull(Section->GetRange(), KeysToRange(InKeys)));
+		for (const FUmgKey& Key : InKeys)
+		{
+			AddKey(*Channel, Key);
+		}
+		return true;
+	}
+
 	void ReadKeys(FMovieSceneFloatChannel& InChannel, TArray<FUmgKey>& OutKeys)
 	{
 		// 通道的数据是「时间 + 值结构体」两张平行数组（引擎自己的 TMovieSceneChannelData）。
@@ -401,7 +468,7 @@ namespace
 
 	bool AreAnimationsEqual(const FUmgAnimation& InLeft, const FUmgAnimation& InRight)
 	{
-		if (InLeft.Name != InRight.Name || InLeft.Tracks.Num() != InRight.Tracks.Num())
+		if (InLeft.Name != InRight.Name || InLeft.Tracks.Num() != InRight.Tracks.Num() || InLeft.bOutdated || InRight.bOutdated)
 		{
 			return false;
 		}
@@ -438,7 +505,13 @@ namespace
 			return false;
 		}
 
-		UMovieScene* Scene = NewObject<UMovieScene>(&InAnimation, NAME_None, RF_Transactional);
+		// 名字必须和动画一样：引擎给动画变量赋值时，是拿 MovieScene 的名字去找变量的（UWidgetBlueprintGeneratedClass::BindAnimationsStatic）。
+		// 不一样的话变量一直是空的，脚本和蓝图里放这个动画都没有反应，也不报错。重建时先把旧的挪开，让出名字。
+		if (InAnimation.MovieScene != nullptr)
+		{
+			InAnimation.MovieScene->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+		}
+		UMovieScene* Scene = NewObject<UMovieScene>(&InAnimation, InAnimation.GetFName(), RF_Transactional);
 		// 显示帧率只影响编辑器时间轴刻度；求值基准是 tick 分辨率（保持引擎默认 60000/1）。
 		Scene->SetDisplayRate(FFrameRate(20, 1));
 		InAnimation.MovieScene = Scene;
@@ -522,6 +595,15 @@ namespace
 				for (const FUmgKey& Key : Track.Keys)
 				{
 					AddKey(*Channel, Key);
+				}
+			}
+			else if (IsTransformPath(Spec->PropertyPath))
+			{
+				if (!WriteTransformKeys(*Scene, PossessableGuid, Spec->PropertyPath, Track.Keys))
+				{
+					OutDiagnostics.Emplace(EForgeSeverity::Error, TrackPath + TEXT(".channel"), FString::Printf(TEXT("二维变换没有这个分量：%s"), Spec->PropertyPath));
+					bOk = false;
+					continue;
 				}
 			}
 			else
@@ -914,6 +996,8 @@ void ReadAnimations(UWidgetBlueprint& InBlueprint, TArray<FUmgAnimation>& OutAni
 
 		FUmgAnimation Out;
 		Out.Name = Animation->GetFName().ToString();
+		// MovieScene 和动画不同名的，动画变量是空的，放不出来，见 RebuildAnimation
+		Out.bOutdated = Animation->MovieScene->GetFName() != Animation->GetFName();
 
 		TMap<FGuid, const FWidgetAnimationBinding*> BindingByGuid;
 		for (const FWidgetAnimationBinding& Binding : Animation->AnimationBindings)
@@ -956,8 +1040,32 @@ void ReadAnimations(UWidgetBlueprint& InBlueprint, TArray<FUmgAnimation>& OutAni
 					continue;
 				}
 
+				if (UMovieScene2DTransformTrack* TransformTrack = Cast<UMovieScene2DTransformTrack>(SceneTrack))
+				{
+					UMovieScene2DTransformSection* Section = TransformTrack->GetAllSections().Num() > 0 ? Cast<UMovieScene2DTransformSection>(TransformTrack->GetAllSections()[0]) : nullptr;
+					for (const FChannelSpec& Spec : GSupportedChannels)
+					{
+						EMovieScene2DTransformChannel Mask = EMovieScene2DTransformChannel::None;
+						FMovieSceneFloatChannel* Channel = Section != nullptr ? PickTransformChannel(*Section, Spec.PropertyPath, Mask) : nullptr;
+						FUmgTrack Track;
+						if (Channel != nullptr && EnumHasAllFlags(Section->GetMask().GetChannels(), Mask))
+						{
+							ReadKeys(*Channel, Track.Keys);
+						}
+						if (Track.Keys.Num() > 0)
+						{
+							Track.Target = TargetPath;
+							Track.Channel = Spec.ConfigPath;
+							Out.Tracks.Add(MoveTemp(Track));
+						}
+					}
+					continue;
+				}
+
 				// 实测点：从 property track 读回属性路径的接口名。
 				const FString PropertyPath = PropertyTrack->GetPropertyPath().ToString();
+				// 旧写法：用 float 轨道写变换的一个分量，见 WriteTransformKeys
+				Out.bOutdated |= IsTransformPath(PropertyPath);
 				const FChannelSpec* Spec = FindChannelSpecByPropertyPath(PropertyPath, /*bInOnSlot=*/Cast<UMovieSceneMarginTrack>(SceneTrack) != nullptr);
 				if (Spec == nullptr)
 				{

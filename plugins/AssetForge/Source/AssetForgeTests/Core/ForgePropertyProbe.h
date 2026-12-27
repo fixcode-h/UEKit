@@ -22,4 +22,8 @@ class UForgePropertyProbe : public UObject
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, meta = (BlueprintProtected))
 	int32 ProtectedValue = 0;
+
+	/** 带键的文字怎么读写 */
+	UPROPERTY(EditAnywhere)
+	FText Label;
 };
