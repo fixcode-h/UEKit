@@ -411,7 +411,9 @@ namespace UELinkLuaDecl
 			const FString Name = TypeName(Enum);
 			FString Out = Header;
 			Out += DocBlock(MetaToolTip(Enum));
-			Out += TEXT("---@class ") + Name + TEXT("\n");
+			// 值的类型写枚举自己：写成 integer 的话，传给要这个枚举的参数会报类型不对。
+			// 枚举再继承 integer，拿枚举值比较、相加、当表的键才不报
+			Out += TEXT("---@class ") + Name + TEXT(" : integer\n");
 			const bool bUser = Cast<UUserDefinedEnum>(Enum) != nullptr;
 			// 最后一项是引擎自动加的 _MAX，UnLua 也能取到，照样列出
 			for (int32 i = 0; i < Enum->NumEnums(); ++i)
@@ -424,7 +426,7 @@ namespace UELinkLuaDecl
 					// 用户定义枚举的内部名是 NewEnumerator0 这种，显示名写进说明
 					Doc = TEXT(" @") + Enum->GetDisplayNameTextByIndex(i).ToString();
 				}
-				Out += FString::Printf(TEXT("---@field %s integer%s\n"), *Key, *Doc);
+				Out += FString::Printf(TEXT("---@field %s %s%s\n"), *Key, *Name, *Doc);
 			}
 			Out += FString::Printf(TEXT("local %s = {}\n"), *SafeIdent(Name));
 			return Out;
