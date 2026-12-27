@@ -56,6 +56,9 @@ namespace UmgAnimationCodec
 	{
 		FString Name;
 		TArray<FUmgTrack> Tracks;
+
+		/** 资产里的这个动画是旧写法，放起来没有反应或看不到位移。数值和配置一样也要重建。从配置读的都是 false。 */
+		bool bOutdated = false;
 	};
 
 	/** tick 分辨率（引擎默认，1 秒 = 60000 帧）。 */

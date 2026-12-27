@@ -307,6 +307,17 @@ TEST_CLASS_WITH_FLAGS(UmgAnimationCodecTest, "AssetForge.UmgAnimation",
 		ASSERT_THAT(IsTrue(Plan.Num() == 0, TEXT("配置与资产一致时计划为空（收敛）")));
 	}
 
+	TEST_METHOD(旧写法的动画数值相同也要重建)
+	{
+		const TArray<UmgAnimationCodec::FUmgAnimation> Target = { MakeFadeAnimation(TEXT("Anim_In"), 0.3, 1.0) };
+		TArray<UmgAnimationCodec::FUmgAnimation> Current = Target;
+		Current[0].bOutdated = true;
+
+		TArray<FForgePlanEntry> Plan;
+		UmgAnimationCodec::ComputePlan(Target, Current, Plan);
+		ASSERT_THAT(IsTrue(Plan.Num() == 1 && CountAction(Plan, EForgeAction::Update) == 1));
+	}
+
 	TEST_METHOD(帧层比较抵消浮点假差异)
 	{
 		// 0.6 与 0.6000000001 落在同一帧（36000），计划不该因此判为「要重建」。
