@@ -129,6 +129,49 @@ TEST_CLASS_WITH_FLAGS(ForgePropertyCodecTest, "AssetForge.PropertyCodec",
 		ASSERT_THAT(IsTrue(Diagnostics.Num() == 0,
 			TEXT("结构体内的无 Edit 字段不该产生诊断")));
 	}
+
+	/** 把配置里的字写进探针，再导出来 */
+	FString RoundTrip(UForgePropertyProbe& InProbe, const FString& InSource, TArray<FForgeDiagnostic>& OutDiagnostics)
+	{
+		const TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("Label"), InSource);
+		ForgePropertyCodec::ImportProperties(&InProbe, Json, OutDiagnostics, TEXT("test"));
+		TSharedPtr<FJsonObject> Exported;
+		ForgePropertyCodec::ExportDeltaProperties(&InProbe, Exported, OutDiagnostics, TEXT("test"));
+		FString Result;
+		if (Exported.IsValid())
+		{
+			Exported->TryGetStringField(TEXT("Label"), Result);
+		}
+		return Result;
+	}
+
+	TEST_METHOD(带键的文字能写进去也能原样导出来)
+	{
+		TArray<FForgeDiagnostic> Diagnostics;
+		UForgePropertyProbe* Probe = NewObject<UForgePropertyProbe>();
+
+		const FString Keyed = TEXT("NSLOCTEXT(\"UI\", \"WBP_Sample/确定\", \"确定\")");
+		ASSERT_THAT(AreEqual(Keyed, RoundTrip(*Probe, Keyed, Diagnostics)));
+		ASSERT_THAT(AreEqual(FString(TEXT("确定")), Probe->Label.ToString()));
+		ASSERT_THAT(AreEqual(FString(TEXT("WBP_Sample/确定")), FTextInspector::GetKey(Probe->Label).Get(FString())));
+
+		const FString Sample = TEXT("INVTEXT(\"12 / 20\")");
+		ASSERT_THAT(AreEqual(Sample, RoundTrip(*Probe, Sample, Diagnostics)));
+		ASSERT_THAT(IsTrue(Probe->Label.IsCultureInvariant()));
+
+		const FString Plain = TEXT("普通的字");
+		ASSERT_THAT(AreEqual(Plain, RoundTrip(*Probe, Plain, Diagnostics)));
+		ASSERT_THAT(IsTrue(Diagnostics.Num() == 0, TEXT("三种写法都不该有诊断")));
+	}
+
+	TEST_METHOD(带键的文字写错了要报错)
+	{
+		TArray<FForgeDiagnostic> Diagnostics;
+		UForgePropertyProbe* Probe = NewObject<UForgePropertyProbe>();
+		RoundTrip(*Probe, TEXT("NSLOCTEXT(\"UI\" \"少了逗号\")"), Diagnostics);
+		ASSERT_THAT(IsTrue(Diagnostics.Num() == 1, TEXT("读不出来的写法应报错")));
+	}
 };
 
 #endif // WITH_AUTOMATION_WORKER
