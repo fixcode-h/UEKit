@@ -7,8 +7,10 @@
 
 #include "Dom/JsonValue.h"
 #include "Engine/AssetUserData.h"
+#include "Internationalization/Text.h"
 #include "UObject/Class.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 #include "JsonObjectConverter.h"
 
@@ -55,6 +57,43 @@ namespace
 		const TSharedPtr<FJsonObject> Wrapper = MakeShared<FJsonObject>();
 		Wrapper->SetField(TEXT("v"), InValue);
 		return ForgeJsonText::ToCanonicalString(Wrapper);
+	}
+
+	/**
+	 * 是不是带键的文字：`NSLOCTEXT("命名空间", "键", "原文")`、`LOCTABLE("字符串表", "键")`、`INVTEXT("不用翻译的字")`。
+	 *
+	 * `FJsonObjectConverter` 把字符串一律当成没有键的字：引擎的多语言没法给它配译文，
+	 * 也分不出哪些是占位的示例。所以这几种写法自己读写，普通字符串照旧。
+	 */
+	bool IsTextMacro(const FString& InString)
+	{
+		return InString.EndsWith(TEXT("\")"))
+			&& (InString.StartsWith(TEXT("NSLOCTEXT(\"")) || InString.StartsWith(TEXT("LOCTABLE(\"")) || InString.StartsWith(TEXT("INVTEXT(\"")));
+	}
+
+	/** 属性值转 JSON。带命名空间的、来自字符串表的、标明不用翻译的文字写成上面那几种写法，其余交给引擎。 */
+	TSharedPtr<FJsonValue> ToJsonValue(FProperty* InProperty, const void* InValue)
+	{
+		if (const FTextProperty* TextProperty = CastField<FTextProperty>(InProperty))
+		{
+			const FText Text = TextProperty->GetPropertyValue(InValue);
+			FString Buffer;
+			// 包自己的命名空间是引擎存盘时加的，不是配置写的，去掉
+			FTextStringHelper::WriteToBuffer(Buffer, Text, /*bRequiresQuotes=*/false, /*bStripPackageNamespace=*/true);
+			// 没有写键的字，引擎存盘时会给一个随机的键，命名空间是空的，仍然按普通字符串写
+			if (IsTextMacro(Buffer) && !Buffer.StartsWith(TEXT("NSLOCTEXT(\"\"")))
+			{
+				return MakeShared<FJsonValueString>(Buffer);
+			}
+		}
+		return FJsonObjectConverter::UPropertyToJsonValue(
+			InProperty,
+			InValue,
+			/*CheckFlags=*/0,
+			/*SkipFlags=*/0,
+			/*ExportCb=*/nullptr,
+			/*OuterProperty=*/nullptr,
+			EJsonObjectConversionFlags::None);
 	}
 }
 
@@ -232,9 +271,7 @@ void PruneDefaults(const UStruct* InStruct, const TSharedPtr<FJsonObject>& InOut
 			continue;
 		}
 
-		const TSharedPtr<FJsonValue> DefaultValue = FJsonObjectConverter::UPropertyToJsonValue(
-			Property,
-			Property->ContainerPtrToValuePtr<const void>(DefaultData));
+		const TSharedPtr<FJsonValue> DefaultValue = ToJsonValue(Property, Property->ContainerPtrToValuePtr<const void>(DefaultData));
 
 		if (DefaultValue.IsValid() && ValueToKey(DefaultValue) == ValueToKey(Pair.Value))
 		{
@@ -390,14 +427,7 @@ void ExportStructDelta(const UStruct* InStruct, const void* InData, const void* 
 			}
 		}
 
-		const TSharedPtr<FJsonValue> JsonValue = FJsonObjectConverter::UPropertyToJsonValue(
-			Property,
-			ValuePtr,
-			/*CheckFlags=*/0,
-			/*SkipFlags=*/0,
-			/*ExportCb=*/nullptr,
-			/*OuterProperty=*/nullptr,
-			EJsonObjectConversionFlags::None);
+		const TSharedPtr<FJsonValue> JsonValue = ToJsonValue(Property, ValuePtr);
 
 		if (!JsonValue.IsValid())
 		{
@@ -446,14 +476,7 @@ void ExportForcedProperties(const UObject* InObject, const TArray<FName>& InProp
 		}
 
 		const void* ValuePtr = Property->ContainerPtrToValuePtr<const void>(InObject);
-		const TSharedPtr<FJsonValue> JsonValue = FJsonObjectConverter::UPropertyToJsonValue(
-			Property,
-			ValuePtr,
-			/*CheckFlags=*/0,
-			/*SkipFlags=*/0,
-			/*ExportCb=*/nullptr,
-			/*OuterProperty=*/nullptr,
-			EJsonObjectConversionFlags::None);
+		const TSharedPtr<FJsonValue> JsonValue = ToJsonValue(Property, ValuePtr);
 
 		if (!JsonValue.IsValid())
 		{
@@ -634,6 +657,29 @@ void ImportStructProperties(const UStruct* InStruct, void* InData, const TShared
 						Pair.Value->AsArray(), OutDiagnostics, PropertyPath);
 					continue;
 				}
+			}
+		}
+
+		if (const FTextProperty* TextProperty = CastField<FTextProperty>(Property))
+		{
+			FString Source;
+			if (Pair.Value.IsValid() && Pair.Value->TryGetString(Source) && IsTextMacro(Source))
+			{
+				// 要求带引号：不然引擎读不懂时会把整串当成普通的字收下，不算失败。
+				// 读完后面还有东西也算写错。
+				FText Text;
+				const TCHAR* End = FTextStringHelper::ReadFromBuffer(
+					*Source, Text, /*TextNamespace=*/nullptr, /*PackageNamespace=*/nullptr, /*bRequiresQuotes=*/true);
+				if (End == nullptr || *End != TEXT('\0'))
+				{
+					OutDiagnostics.Emplace(
+						EForgeSeverity::Error,
+						PropertyPath,
+						FString::Printf(TEXT("带键的文字写错了，引擎读不出来：%s"), *Source));
+					continue;
+				}
+				TextProperty->SetPropertyValue(ValuePtr, Text);
+				continue;
 			}
 		}
 
