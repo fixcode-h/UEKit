@@ -30,7 +30,7 @@ namespace UmgForge
 
 namespace
 {
-	// SyncWidget 管「一个控件的属性 + 它的子节点」，SyncChildren 管「面板的子控件集合」。
+	// SyncWidget 管「一个控件的属性 + 它的子节点」，SyncChildren 管「面板的子控件集合」：只建和改，要删的由 RemoveStaleChildren 先摘掉。
 	// 两者互相递归（面板要同步子控件，子控件又要同步自己的子树），所以先声明后定义。
 	bool SyncWidget(UWidget* InWidget, const FForgeNode& InTarget, UWidgetTree* InTree, FForgeReport& OutReport, const FString& InNodePath);
 
@@ -311,6 +311,18 @@ namespace
 			}
 		}
 
+		const UPanelWidget* PanelCDO = Cast<UPanelWidget>(WidgetClass->GetDefaultObject());
+		if (PanelCDO != nullptr && !PanelCDO->CanHaveMultipleChildren() && InNode.Children.Num() > 1)
+		{
+			OutReport.AddError(
+				FString::Printf(TEXT("%s.children"), *InNodePath),
+				FString::Printf(
+					TEXT("`%s`（%s）只能装一个子控件，配置里写了 %d 个；外面套一层 VerticalBox、Overlay 之类的面板"),
+					*InNode.Name,
+					*InNode.ClassName,
+					InNode.Children.Num()));
+		}
+
 		// UMG 用控件名做匹配键，所以重名在这里是**硬错误**（通用层只给警告，见 ForgeDoc 那段注释）。
 		TSet<FString> SeenNames;
 		for (const FForgeNode& ChildConfig : InNode.Children)
@@ -350,8 +362,15 @@ namespace
 			return nullptr;
 		}
 
-		InParent->AddChild(Widget);
 		NotifyVariableAdded(InTree, Widget);
+
+		// 放不进去时引擎只返回空、不报错，不查就会显示导入成功而控件丢了
+		if (InParent->AddChild(Widget) == nullptr)
+		{
+			DetachWidgetSubtree(InTree, Widget);
+			OutReport.AddError(InNodePath, FString::Printf(TEXT("控件 `%s` 放不进父控件 `%s`（%s）"), *InNode.Name, *InParent->GetName(), *InParent->GetClass()->GetName()));
+			return nullptr;
+		}
 
 		UmgWidgetCodec::ImportWidgetInto(Widget, InNode, OutReport.Diagnostics, InNodePath);
 
@@ -364,6 +383,47 @@ namespace
 		}
 
 		return Widget;
+	}
+
+	/**
+	 * 把这一层往下不留的控件全摘掉：配置里没有的，和类型变了要重建的（子控件会随旧控件一起消失，计划里也标成「先删后建」）。
+	 *
+	 * 「配置是唯一真源」在这里执行：想保留在编辑器里手工加的控件，得先把它导出回配置。
+	 *
+	 * 必须在整棵树动手新建之前一次摘完，不能一边建一边删：
+	 * - SizeBox、Border 这类只装一个子控件的，旧的没走新的就放不进去；
+	 * - 控件名在整棵树里共用，一个名字从这个父控件换到那个父控件时，旧的还在，同名构造会就地覆盖它或直接 fatal。
+	 */
+	void RemoveStaleChildren(UPanelWidget* InPanel, UWidgetTree* InTree, const FForgeNode& InTarget)
+	{
+		for (int32 Index = InPanel->GetChildrenCount() - 1; Index >= 0; --Index)
+		{
+			UWidget* Child = InPanel->GetChildAt(Index);
+			if (Child == nullptr)
+			{
+				continue;
+			}
+
+			const FString ChildName = Child->GetName();
+			const FForgeNode* ChildNode = InTarget.Children.FindByPredicate([&ChildName](const FForgeNode& InNode) { return InNode.Name == ChildName; });
+			if (ChildNode == nullptr)
+			{
+				DetachWidgetSubtree(InTree, Child);
+				continue;
+			}
+
+			// 类解析不了时留着旧的，由 SyncChildren 报错
+			FString ClassError;
+			const UClass* DesiredClass = UmgWidgetCodec::ResolveWidgetClass(ChildNode->ClassName, ClassError);
+			if (DesiredClass != nullptr && !Child->IsA(DesiredClass))
+			{
+				DetachWidgetSubtree(InTree, Child);
+			}
+			else if (UPanelWidget* ChildPanel = Cast<UPanelWidget>(Child))
+			{
+				RemoveStaleChildren(ChildPanel, InTree, *ChildNode);
+			}
+		}
 	}
 
 	bool ReorderChildren(UPanelWidget* InPanel, const FForgeNode& InTarget)
@@ -439,12 +499,8 @@ namespace
 			}
 		}
 
-		TSet<FString> TargetNames;
-		TargetNames.Reserve(InTarget.Children.Num());
-
 		for (const FForgeNode& ChildNode : InTarget.Children)
 		{
-			TargetNames.Add(ChildNode.Name);
 			const FString ChildPath = JoinNodePath(InNodePath, ChildNode.Name);
 
 			UWidget** Existing = CurrentByName.Find(ChildNode.Name);
@@ -464,31 +520,7 @@ namespace
 				continue;
 			}
 
-			// 类型变了没法就地改：删掉重建。子控件会随旧控件一起消失——这是换类型的必然代价，
-			// 计划里也如实标成「先删后建」，不假装能保留。
-			if (!ExistingWidget->IsA(DesiredClass))
-			{
-				// 先摘干净：只从面板里 RemoveChild 不够，对象与名字还在，同名构造会 fatal。
-				DetachWidgetSubtree(InTree, ExistingWidget);
-				bChanged |= CreateChildWidget(InPanel, InTree, ChildNode, OutReport, ChildPath) != nullptr;
-				continue;
-			}
-
 			bChanged |= SyncWidget(ExistingWidget, ChildNode, InTree, OutReport, ChildPath);
-		}
-
-		// 配置里没有的控件：删。
-		// 这一步是「配置是唯一真源」的执行点——想在编辑器里保留手工加的控件，
-		// 就得先把它导出回配置，而不是指望导入时被放过。
-		for (int32 Index = InPanel->GetChildrenCount() - 1; Index >= 0; --Index)
-		{
-			UWidget* Child = InPanel->GetChildAt(Index);
-			if (Child != nullptr && !TargetNames.Contains(Child->GetName()))
-			{
-				NotifyVariableRemoved(InTree, Child);
-				InPanel->RemoveChildAt(Index);
-				bChanged = true;
-			}
 		}
 
 		bChanged |= ReorderChildren(InPanel, InTarget);
@@ -687,6 +719,10 @@ bool ImportDocument(FForgeDocument& InDocument, bool bDryRun, FForgeReport& OutR
 		return false;
 	}
 
+	if (UPanelWidget* RootPanel = Cast<UPanelWidget>(Root))
+	{
+		RemoveStaleChildren(RootPanel, Tree, InDocument.Root);
+	}
 	SyncWidget(Root, InDocument.Root, Tree, OutReport, TEXT("root"));
 
 	if (OutReport.HasErrors())
